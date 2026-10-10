@@ -1,4 +1,4 @@
-"""Drum stem separation via Demucs."""
+"""Drum stem separation: Demucs, or any UVR-community model (e.g. BS-RoFormer) via audio-separator."""
 
 from pathlib import Path
 
@@ -15,10 +15,32 @@ def _device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+MODEL_DIR = Path.home() / ".cache" / "audio-separator"
+
+
+def _separate_uvr(audio_path: Path, out_path: Path, model_file: str) -> Path:
+    from audio_separator.separator import Separator
+
+    # Keep all stems next to the output (multi-stem models ignore output_single_stem).
+    stem_dir = out_path.parent / f"stems.{Path(model_file).stem}"
+    sep = Separator(output_dir=str(stem_dir), model_file_dir=str(MODEL_DIR), output_format="WAV", output_single_stem="drums")
+    sep.load_model(model_filename=model_file)
+    files = [stem_dir / Path(f).name for f in sep.separate(str(audio_path))]
+    (drums,) = [f for f in files if "drums" in f.name.lower() and "no drums" not in f.name.lower()]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    drums.replace(out_path)
+    return out_path
+
+
 def separate_drums(audio_path: Path, out_path: Path, model_name: str = "htdemucs") -> Path:
-    """Write the drum stem of `audio_path` to `out_path` (wav). Skips if it exists."""
+    """Write the drum stem of `audio_path` to `out_path` (wav). Skips if it exists.
+
+    `model_name` is a Demucs model name, or a UVR model filename (e.g. "BS-Roformer-SW.ckpt").
+    """
     if out_path.exists():
         return out_path
+    if model_name.endswith((".ckpt", ".onnx", ".pth")):
+        return _separate_uvr(audio_path, out_path, model_name)
     model = get_model(model_name)
     model.eval()
     audio, sr = sf.read(audio_path, dtype="float32", always_2d=True)

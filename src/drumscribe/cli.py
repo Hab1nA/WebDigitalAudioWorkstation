@@ -11,11 +11,13 @@ def main() -> None:
     ap.add_argument("audio", type=Path)
     ap.add_argument("-o", "--out", type=Path, default=Path("work"))
     ap.add_argument("--adt-input", choices=["stem", "mix"], default="stem", help="feed ADTOF the drum stem or the full mix")
+    ap.add_argument("--separator", default="BS-Roformer-SW.ckpt", help='UVR model file (default, ~4 min/song on M3) or a Demucs model name, e.g. "htdemucs" (~1 min, worse cymbals)')
     ap.add_argument("--stem", type=Path, help="use this drum stem (e.g. from Logic) instead of running Demucs")
     ap.add_argument("--tag", help="name for this run's outputs (default: stem / mix / ext)")
     ap.add_argument("--no-pdf", action="store_true")
     args = ap.parse_args()
-    tag = args.tag or ("ext" if args.stem else args.adt_input)
+    default_tag = "ext" if args.stem else "mix" if args.adt_input == "mix" else Path(args.separator).stem
+    tag = args.tag or default_tag
 
     out = args.out / args.audio.stem
     out.mkdir(parents=True, exist_ok=True)
@@ -29,7 +31,8 @@ def main() -> None:
         from .transcribe import activations, pick_hits
 
         print("[1/3] separating drums")
-        stem = args.stem or separate_drums(args.audio, out / "drums.wav")
+        stem_file = f"drums.{Path(args.separator).stem}.wav"
+        stem = args.stem or separate_drums(args.audio, out / stem_file, args.separator)
         print("[2/3] tracking beats")
         beats, downbeats = track_beats(args.audio)
         print("[3/3] transcribing hits")

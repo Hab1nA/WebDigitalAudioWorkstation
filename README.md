@@ -10,12 +10,14 @@
 ## 用法
 ```bash
 uv sync                      # 依赖；另需 `brew install lilypond` 生成 PDF
-uv run drumscribe "song.flac"            # -> work/<song>/ 下的 drums.wav, transcription.*.json, drums.*.mid, score.*.pdf
+uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<song>/ 下的 drums.*.wav, transcription.*.json, drums.*.mid, score.*.pdf
+uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（~1 分钟，镲片较差）
+uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使用外部分好的鼓轨
 uv run drumscribe "song.flac" --adt-input mix   # 用原曲而不是鼓 stem 做转录（对比用）
 uv run python -m drumscribe.evaluate work/<song>/transcription.stem.json reference.mid   # 对照手扒 MIDI 打分
 ```
 
-流水线：Demucs(htdemucs) 分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
+流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
 
 ## 文档
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图
@@ -44,7 +46,8 @@ uv run python -m drumscribe.evaluate work/<song>/transcription.stem.json referen
   | **Logic Pro 鼓轨** | 0.94 | 0.92 | **0.83** | **0.85** | **0.88** |
   | 原曲 mix | 0.94 | 0.93 | 0.80 | 0.69 | 0.73 |
 
-  - 分轨质量主要影响踩镲/镲片：Demucs 版在 ride 段把 ride 报成 hihat，Logic 版正确报成 cymbal → 下一步试 BS-RoFormer 等更强的分轨
+  - 分轨质量主要影响踩镲/镲片：Demucs 版在 ride 段把 ride 报成 hihat，Logic 版正确报成 cymbal
+  - 追加 BS-RoFormer-SW：kick 0.94 / snare 0.92 / tom 0.83 / hihat 0.84 / cymbal 0.87，与 Logic 持平 → 设为默认分轨（M3 上约 4 分钟/首，首次需下载 ~700 MB 权重）
   - 系统性误报：**反拍只有底鼓的位置**常多出 hihat/cymbal（用户确认第 11/13 小节只有正拍开镲、36–43 只有正拍 ride）。
     推测是 ADTOF 的 BiRNN 从音游谱里学到了"底鼓常伴随踩镲"的共现先验。这些误报置信度偏低（中位 ~0.5 vs 真值 ~0.7）
   - 实验：与底鼓重合的 hihat 要求 conf ≥ 0.55 → hihat F1 0.85→0.88（Logic）/ 0.74→0.80（Demucs），cymbal 无益。只在单曲上调过，暂未进默认流程
