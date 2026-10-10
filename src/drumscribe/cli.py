@@ -11,12 +11,15 @@ def main() -> None:
     ap.add_argument("audio", type=Path)
     ap.add_argument("-o", "--out", type=Path, default=Path("work"))
     ap.add_argument("--adt-input", choices=["stem", "mix"], default="stem", help="feed ADTOF the drum stem or the full mix")
+    ap.add_argument("--stem", type=Path, help="use this drum stem (e.g. from Logic) instead of running Demucs")
+    ap.add_argument("--tag", help="name for this run's outputs (default: stem / mix / ext)")
     ap.add_argument("--no-pdf", action="store_true")
     args = ap.parse_args()
+    tag = args.tag or ("ext" if args.stem else args.adt_input)
 
     out = args.out / args.audio.stem
     out.mkdir(parents=True, exist_ok=True)
-    tj = out / f"transcription.{args.adt_input}.json"
+    tj = out / f"transcription.{tag}.json"
 
     if tj.exists():
         tr = Transcription.load(tj)
@@ -26,7 +29,7 @@ def main() -> None:
         from .transcribe import activations, pick_hits
 
         print("[1/3] separating drums")
-        stem = separate_drums(args.audio, out / "drums.wav")
+        stem = args.stem or separate_drums(args.audio, out / "drums.wav")
         print("[2/3] tracking beats")
         beats, downbeats = track_beats(args.audio)
         print("[3/3] transcribing hits")
@@ -39,8 +42,8 @@ def main() -> None:
     from .quantize import quantize
 
     bars = quantize(tr)
-    write_midi(bars, out / f"drums.{args.adt_input}.mid")
-    ly = out / f"score.{args.adt_input}.ly"
+    write_midi(bars, out / f"drums.{tag}.mid")
+    ly = out / f"score.{tag}.ly"
     write_lilypond(bars, ly, title=args.audio.stem)
     if not args.no_pdf:
         print(render_pdf(ly))

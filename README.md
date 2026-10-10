@@ -36,3 +36,15 @@ uv run python -m drumscribe.evaluate work/<song>/transcription.stem.json referen
   | 量化后 F1（±30 ms） | 0.94 | 0.92 | 0.77 | 0.74 | 0.79 |
 
   量化几乎无损，误差全在检测/分类：踩镲误报（多在底鼓位置、ride 段落）、嗵鼓漏检（落地嗵/高嗵）、底鼓在军鼓/落地嗵处误报。
+- 2026-10-10：分轨来源对比（同一首，ADTOF 原始检测 F1 ±50 ms）：
+
+  | 输入 | kick | snare | tom | hihat | cymbal |
+  |---|---|---|---|---|---|
+  | Demucs htdemucs 鼓轨 | 0.94 | 0.93 | 0.78 | 0.74 | 0.80 |
+  | **Logic Pro 鼓轨** | 0.94 | 0.92 | **0.83** | **0.85** | **0.88** |
+  | 原曲 mix | 0.94 | 0.93 | 0.80 | 0.69 | 0.73 |
+
+  - 分轨质量主要影响踩镲/镲片：Demucs 版在 ride 段把 ride 报成 hihat，Logic 版正确报成 cymbal → 下一步试 BS-RoFormer 等更强的分轨
+  - 系统性误报：**反拍只有底鼓的位置**常多出 hihat/cymbal（用户确认第 11/13 小节只有正拍开镲、36–43 只有正拍 ride）。
+    推测是 ADTOF 的 BiRNN 从音游谱里学到了"底鼓常伴随踩镲"的共现先验。这些误报置信度偏低（中位 ~0.5 vs 真值 ~0.7）
+  - 实验：与底鼓重合的 hihat 要求 conf ≥ 0.55 → hihat F1 0.85→0.88（Logic）/ 0.74→0.80（Demucs），cymbal 无益。只在单曲上调过，暂未进默认流程
