@@ -11,6 +11,7 @@ import numpy as np
 import pretty_midi
 
 from .events import INSTRUMENTS, Transcription
+from .quantize import quantize
 
 # GM drum note -> 5-class scheme
 GM_TO_CLASS = {
@@ -37,24 +38,40 @@ def best_offset(ref: np.ndarray, est: np.ndarray, search: float = 5.0) -> float:
     cands = np.arange(-search, search, 0.01)
     scores = [mir_eval.onset.f_measure(ref + c, est, window=0.05)[0] for c in cands[::5]]
     coarse = cands[::5][int(np.argmax(scores))]
-    fine = np.arange(coarse - 0.05, coarse + 0.05, 0.002)
-    return float(fine[int(np.argmax([mir_eval.onset.f_measure(ref + c, est, window=0.05)[0] for c in fine]))])
+    # Refine with a narrow window: a 50 ms window is flat over a ~±30 ms plateau.
+    fine = np.arange(coarse - 0.06, coarse + 0.06, 0.002)
+    return float(fine[int(np.argmax([mir_eval.onset.f_measure(ref + c, est, window=0.015)[0] for c in fine]))])
+
+
+def quantized_times(tr: Transcription) -> dict[str, np.ndarray]:
+    q: dict[str, list[float]] = {i: [] for i in INSTRUMENTS}
+    for bar in quantize(tr):
+        for b in bar.beats:
+            for s, cell in b.slots.items():
+                for inst in cell:
+                    q[inst].append(b.start + s / b.subdiv * (b.end - b.start))
+    return {k: np.sort(v) for k, v in q.items()}
+
+
+def report(ref: dict[str, np.ndarray], est: dict[str, np.ndarray], window: float, label: str) -> None:
+    all_ref = np.sort(np.concatenate(list(ref.values())))
+    all_est = np.sort(np.concatenate(list(est.values())))
+    off = best_offset(all_ref, all_est)
+    print(f"\n== {label} (window ±{window * 1000:.0f} ms, reference shifted {off:+.3f}s)")
+    print(f"{'inst':8} {'ref':>5} {'est':>5}  {'P':>5} {'R':>5} {'F1':>5}")
+    for i in INSTRUMENTS:
+        if len(ref[i]) == 0 and len(est[i]) == 0:
+            continue
+        f, p, r = mir_eval.onset.f_measure(ref[i] + off, est[i], window=window)
+        print(f"{i:8} {len(ref[i]):5d} {len(est[i]):5d}  {p:5.2f} {r:5.2f} {f:5.2f}")
 
 
 def main() -> None:
     tr = Transcription.load(Path(sys.argv[1]))
     ref = load_reference(Path(sys.argv[2]))
-    est = {i: np.array([h.time for h in tr.hits if h.inst == i]) for i in INSTRUMENTS}
-    all_ref = np.sort(np.concatenate(list(ref.values())))
-    all_est = np.sort(np.concatenate(list(est.values())))
-    off = best_offset(all_ref, all_est)
-    print(f"offset applied to reference: {off:+.3f}s")
-    print(f"{'inst':8} {'ref':>5} {'est':>5}  {'P':>5} {'R':>5} {'F1':>5}")
-    for i in INSTRUMENTS:
-        if len(ref[i]) == 0 and len(est[i]) == 0:
-            continue
-        f, p, r = mir_eval.onset.f_measure(ref[i] + off, est[i], window=0.05)
-        print(f"{i:8} {len(ref[i]):5d} {len(est[i]):5d}  {p:5.2f} {r:5.2f} {f:5.2f}")
+    report(ref, {i: np.array([h.time for h in tr.hits if h.inst == i]) for i in INSTRUMENTS}, 0.05, "raw onsets")
+    # A tighter window for the quantized score: a 16th at 180 BPM is ~83 ms.
+    report(ref, quantized_times(tr), 0.03, "quantized score")
 
 
 if __name__ == "__main__":

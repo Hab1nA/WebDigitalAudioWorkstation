@@ -30,11 +30,28 @@ class Bar:
     beats: list[Beat]
 
 
+def smooth_grid(beats: list[float], half_window: int = 8) -> list[float]:
+    """Denoise tracker beats (quantized to its 20 ms frames) with a local linear fit.
+
+    Beats are first indexed against the median period so a missed beat leaves a gap in the
+    index rather than bending the fit; the gap is then filled by the fit itself.
+    """
+    t = np.asarray(beats)
+    period = float(np.median(np.diff(t)))
+    k = np.concatenate([[0], np.cumsum(np.maximum(1, np.round(np.diff(t) / period)))]).astype(int)
+    out = []
+    for kk in range(k[-1] + 1):
+        m = np.abs(k - kk) <= half_window
+        slope, icpt = np.polyfit(k[m], t[m], 1)
+        out.append(float(slope * kk + icpt))
+    return out
+
+
 def _extend_grid(beats: list[float], t_min: float, t_max: float) -> list[float]:
     """Extrapolate the beat grid so it covers [t_min, t_max]."""
     beats = list(beats)
     period = float(np.median(np.diff(beats)))
-    while beats[0] > t_min:
+    while beats[0] - period >= t_min - 1e-6:
         beats.insert(0, beats[0] - period)
     while beats[-1] <= t_max:
         beats.append(beats[-1] + period)
@@ -57,7 +74,8 @@ def _best_subdiv(fracs: list[float], beat_len: float) -> int:
 def quantize(tr: Transcription, beats_per_bar: int = 4) -> list[Bar]:
     if not tr.hits:
         return []
-    grid = _extend_grid(tr.beats, tr.hits[0].time - 0.05, tr.hits[-1].time)
+    # Grid starts at t=0 so bar numbers match the song (silent intro bars included).
+    grid = _extend_grid(smooth_grid(tr.beats), 0.0, tr.hits[-1].time)
     n = len(grid) - 1
     beats = [Beat(grid[i], grid[i + 1]) for i in range(n)]
 

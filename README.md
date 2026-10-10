@@ -24,6 +24,15 @@ uv run python -m drumscribe.evaluate work/<song>/transcription.stem.json referen
 - 2026-10-10：立项，完成可行性分析
 - 2026-10-10：M1 骨架跑通（两首测试曲出 PDF + MIDI）。已知问题：
   - 只有 5 类（kick/snare/tom/hihat/cymbal），没有开合镲、ride/crash、嗵鼓高低区分
-  - 节拍跟踪可能出现速度翻倍（Star-mine 识别为 200 BPM，待确认）；目前固定 4/4，相位由重拍投票
+  - 固定 4/4，相位由重拍投票；Star-mine 200 BPM 已确认正确，但主歌 16 分踩镲偏多，待查
   - 鬼音只按力度阈值加括号，未校准
   - 下一步：从 Logic 导出手扒 MIDI → evaluate 打分；stem vs mix 输入对比
+- 2026-10-10：节拍网格做局部线性平滑（Beat This! 输出量化在 20 ms 帧上，导致速度偏到 176，实际 182），网格从 t=0 开始。
+  いつだって僕らは 对照手扒谱（MuseScore 导出 MIDI）：
+
+  | | kick | snare | tom | hihat | cymbal |
+  |---|---|---|---|---|---|
+  | 原始检测 F1（±50 ms） | 0.94 | 0.93 | 0.78 | 0.74 | 0.80 |
+  | 量化后 F1（±30 ms） | 0.94 | 0.92 | 0.77 | 0.74 | 0.79 |
+
+  量化几乎无损，误差全在检测/分类：踩镲误报（多在底鼓位置、ride 段落）、嗵鼓漏检（落地嗵/高嗵）、底鼓在军鼓/落地嗵处误报。
