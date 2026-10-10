@@ -1,0 +1,25 @@
+[
+  {
+    "id": "itsudatte",
+    "title": "いつだって僕らは",
+    "audio": "/Users/andy/Music/04. いつだって僕らは.flac",
+    "reference": "/Users/andy/Documents/MuseScore4/Scores/いつだって僕らは-Drum_Kit.mid",
+    "notes": "182 BPM, hand transcription by the user (MuseScore)"
+  },
+  {
+    "id": "sunfaded",
+    "title": "SUNFADED",
+    "audio": "/Users/andy/Music/02. SUNFADED.flac",
+    "audio_inst": "/Users/andy/Music/02. SUNFADED (inst).flac",
+    "reference": "/Users/andy/Documents/MuseScore4/Scores/SUNFADED.mid",
+    "notes": "205 BPM"
+  },
+  {
+    "id": "ittai",
+    "title": "一体いつから",
+    "audio": "/Users/andy/Music/download/[2026.01.17] 学園アイドルマスター 月村手毬 - 一体いつから [FLAC 96kHz／24bit]/03. 一体いつから.flac",
+    "audio_inst": "/Users/andy/Music/download/[2026.01.17] 学園アイドルマスター 月村手毬 - 一体いつから [FLAC 96kHz／24bit]/03. 一体いつから (inst).flac",
+    "reference": "/Users/andy/Documents/MuseScore4/Scores/一体いつから.mid",
+    "notes": "175 BPM"
+  }
+]

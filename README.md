@@ -14,13 +14,16 @@ uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<so
 uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（~1 分钟，镲片较差）
 uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使用外部分好的鼓轨
 uv run drumscribe "song.flac" --adt-input mix   # 用原曲而不是鼓 stem 做转录（对比用）
-uv run python -m drumscribe.evaluate work/<song>/transcription.stem.json reference.mid   # 对照手扒 MIDI 打分
+uv run python -m drumscribe.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
+uv run python -m drumscribe.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
 ```
 
 流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
 
 ## 文档
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图
+- [docs/benchmark-findings.md](docs/benchmark-findings.md) — Benchmark 第一轮问题归纳（3 首手扒谱）
+- [docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲详细分析（`python -m drumscribe.benchmark`）
 
 ## 状态
 - 2026-10-10：立项，完成可行性分析

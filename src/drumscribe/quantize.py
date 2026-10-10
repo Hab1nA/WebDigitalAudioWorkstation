@@ -41,7 +41,8 @@ def smooth_grid(beats: list[float], half_window: int = 8) -> list[float]:
     k = np.concatenate([[0], np.cumsum(np.maximum(1, np.round(np.diff(t) / period)))]).astype(int)
     out = []
     for kk in range(k[-1] + 1):
-        m = np.abs(k - kk) <= half_window
+        # Nearest beats by index (not a fixed index range: tracker gaps can exceed the window).
+        m = np.argsort(np.abs(k - kk), kind="stable")[: 2 * half_window + 1]
         slope, icpt = np.polyfit(k[m], t[m], 1)
         out.append(float(slope * kk + icpt))
     return out
