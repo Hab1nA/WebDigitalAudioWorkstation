@@ -1,0 +1,30 @@
+[project]
+name = "drumscribe"
+version = "0.1.0"
+description = "Automatic drum transcription: audio -> MIDI / drum score"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "adtof-pytorch",
+    "beat-this",
+    "demucs>=4.0.1",
+    "librosa>=0.11.0",
+    "mir-eval>=0.8.2",
+    "numpy>=2.4.6",
+    "pretty-midi>=0.2.11.post0",
+    "scipy>=1.17.1",
+    "soundfile>=0.14.0",
+    "torch>=2.4,<2.9",
+    "torchaudio>=2.4,<2.9",
+]
+
+[project.scripts]
+drumscribe = "drumscribe.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+beat-this = { url = "https://github.com/CPJKU/beat_this/archive/main.zip" }
+adtof-pytorch = { git = "https://github.com/xavriley/ADTOF-pytorch", rev = "85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9" }
