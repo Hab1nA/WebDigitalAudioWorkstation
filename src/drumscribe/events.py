@@ -4,9 +4,23 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-# Instrument classes (ADTOF 5-class scheme for now) and their GM drum notes.
+# Coarse instrument classes (ADTOF 5-class scheme).
 INSTRUMENTS = ["kick", "snare", "tom", "hihat", "cymbal"]
-GM_NOTE = {"kick": 36, "snare": 38, "tom": 47, "hihat": 42, "cymbal": 49}
+
+# Fine labels refine a coarse class; a hit's notation key is its fine label if set, else its coarse class.
+FINE = {
+    "hh_closed": "hihat", "hh_open": "hihat",
+    "ride": "cymbal", "crash": "cymbal",
+    "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom",
+}
+GM_NOTE = {
+    "kick": 36, "snare": 38, "tom": 47, "hihat": 42, "cymbal": 49,
+    "hh_closed": 42, "hh_open": 46, "ride": 51, "crash": 49, "tom_high": 48, "tom_mid": 45, "tom_low": 43,
+}
+
+
+def coarse_of(key: str) -> str:
+    return FINE.get(key, key)
 
 
 @dataclass
@@ -15,6 +29,12 @@ class Hit:
     inst: str
     velocity: int
     confidence: float
+    fine: str | None = None
+
+    @property
+    def key(self) -> str:
+        """Notation key: fine label when known, else the coarse class."""
+        return self.fine or self.inst
 
 
 @dataclass

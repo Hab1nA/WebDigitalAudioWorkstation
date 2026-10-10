@@ -10,7 +10,7 @@ import mir_eval
 import numpy as np
 import pretty_midi
 
-from .events import INSTRUMENTS, Transcription
+from .events import INSTRUMENTS, Transcription, coarse_of
 from .quantize import quantize
 
 # GM drum note -> 5-class scheme
@@ -48,8 +48,8 @@ def quantized_times(tr: Transcription) -> dict[str, np.ndarray]:
     for bar in quantize(tr):
         for b in bar.beats:
             for s, cell in b.slots.items():
-                for inst in cell:
-                    q[inst].append(b.start + s / b.subdiv * (b.end - b.start))
+                for key in cell:
+                    q[coarse_of(key)].append(b.start + s / b.subdiv * (b.end - b.start))
     return {k: np.sort(v) for k, v in q.items()}
 
 

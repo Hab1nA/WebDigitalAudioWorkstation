@@ -14,6 +14,7 @@ def main() -> None:
     ap.add_argument("--separator", default="BS-Roformer-SW.ckpt", help='UVR model file (default, ~4 min/song on M3) or a Demucs model name, e.g. "htdemucs" (~1 min, worse cymbals)')
     ap.add_argument("--stem", type=Path, help="use this drum stem (e.g. from Logic) instead of running Demucs")
     ap.add_argument("--tag", help="name for this run's outputs (default: stem / mix / ext)")
+    ap.add_argument("--no-fine", action="store_true", help="skip fine labels (open/closed hat, ride/crash, tom pitch)")
     ap.add_argument("--no-pdf", action="store_true")
     args = ap.parse_args()
     default_tag = "ext" if args.stem else "mix" if args.adt_input == "mix" else Path(args.separator).stem
@@ -40,6 +41,21 @@ def main() -> None:
         tr = Transcription(str(args.audio), hits, beats, downbeats)
         tr.save(tj)
     print(f"{len(tr.hits)} hits, {len(tr.beats)} beats, {len(tr.downbeats)} bars")
+
+    if not args.no_fine and not any(h.fine for h in tr.hits):
+        from .substems import split_drums
+        from .timbre.fine import MODEL_PATH, label_hits
+
+        stem_wav = args.stem or out / f"drums.{Path(args.separator).stem}.wav"
+        if not MODEL_PATH.exists():
+            print(f"(no {MODEL_PATH}; run `python -m drumscribe.timbre.fine train` for fine labels)")
+        elif stem_wav.exists():
+            print("[fine] splitting kit pieces + labelling hats / cymbals / toms")
+            label_hits(tr, split_drums(stem_wav, out / "drumsep"))
+            tr.save(tj)
+    if args.no_fine:
+        for h in tr.hits:
+            h.fine = None
 
     from .export import render_pdf, write_lilypond, write_midi
     from .quantize import quantize

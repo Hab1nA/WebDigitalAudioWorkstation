@@ -6,7 +6,7 @@ from pathlib import Path
 import mido
 import numpy as np
 
-from .events import GM_NOTE, INSTRUMENTS
+from .events import GM_NOTE
 from .quantize import Bar, Beat
 
 TPB = 480  # MIDI ticks per beat
@@ -48,9 +48,13 @@ def write_midi(bars: list[Bar], path: Path) -> None:
 
 # ---------------------------------------------------------------- LilyPond
 
-LY_NAME = {"kick": "bd", "snare": "sn", "tom": "tommh", "hihat": "hh", "cymbal": "cymc"}
-UPPER = ["snare", "tom", "hihat", "cymbal"]
+LY_NAME = {
+    "kick": "bd", "snare": "sn", "tom": "tommh", "hihat": "hh", "cymbal": "cymc",
+    "hh_closed": "hh", "hh_open": "hho", "ride": "cymr", "crash": "cymc",
+    "tom_high": "tomh", "tom_mid": "tomml", "tom_low": "tomfh",
+}
 LOWER = ["kick"]
+UPPER = [k for k in LY_NAME if k not in LOWER]
 # subdiv -> (slot duration denominator, tuplet wrapper)
 SUBDIV_UNIT = {1: (4, None), 2: (8, None), 4: (16, None), 8: (32, None), 3: (8, "3/2"), 6: (16, "6/4")}
 GHOST_VEL = 55
@@ -145,4 +149,4 @@ def render_pdf(ly_path: Path) -> Path:
     return ly_path.with_suffix(".pdf")
 
 
-assert set(LY_NAME) == set(INSTRUMENTS)
+assert set(LY_NAME) == set(GM_NOTE)

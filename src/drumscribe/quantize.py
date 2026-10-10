@@ -87,7 +87,7 @@ def quantize(tr: Transcription, beats_per_bar: int = 4) -> list[Bar]:
     for h, i in zip(tr.hits, idx):
         i = int(np.clip(i, 0, n - 1))
         b = beats[i]
-        per_beat[i].append(((h.time - b.start) / (b.end - b.start), h.inst, h.velocity))
+        per_beat[i].append(((h.time - b.start) / (b.end - b.start), h.key, h.velocity))
 
     for i, b in enumerate(beats):
         b.subdiv = _best_subdiv([f for f, _, _ in per_beat[i]], b.end - b.start)

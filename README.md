@@ -16,9 +16,11 @@ uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使�
 uv run drumscribe "song.flac" --adt-input mix   # 用原曲而不是鼓 stem 做转录（对比用）
 uv run python -m drumscribe.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
 uv run python -m drumscribe.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
+uv run python -m drumscribe.timbre.fine train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
+uv run python -m drumscribe.timbre.fine loso    # 留一首验证细分效果
 ```
 
-流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
+流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → MDX23C-DrumSep 鼓内部分离 + 细分（开/闭镲、ride/crash、嗵鼓高/中/低）→ 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
 
 ## 文档
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图

@@ -14,7 +14,7 @@ import numpy as np
 import pretty_midi
 
 from .evaluate import GM_TO_CLASS, best_offset
-from .events import INSTRUMENTS, Transcription
+from .events import INSTRUMENTS, Transcription, coarse_of
 from .quantize import quantize
 
 FINE = {
@@ -75,8 +75,8 @@ def _quantized(tr: Transcription):
     for bar in quantize(tr):
         for b in bar.beats:
             for s, cell in b.slots.items():
-                for inst in cell:
-                    out.append((b.start + s / b.subdiv * (b.end - b.start), inst, s / b.subdiv))
+                for key in cell:
+                    out.append((b.start + s / b.subdiv * (b.end - b.start), coarse_of(key), s / b.subdiv))
     return out
 
 
