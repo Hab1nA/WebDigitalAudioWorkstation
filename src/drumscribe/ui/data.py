@@ -1,0 +1,128 @@
+"""Assemble everything the viewer shows for one song from the work dir (no recomputation of models)."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from ..events import Transcription
+from ..quantize import quantize
+
+WORK = Path("work")
+SONGS_JSON = Path("benchmark/songs.json")
+DEFAULT_TAG = "BS-Roformer-SW"
+
+# Piano-roll rows, top to bottom.
+ROWS = ["crash", "ride", "hh_open", "hh_closed", "tom_high", "tom_mid", "tom_low", "snare", "kick"]
+# Coarse ADTOF classes (no fine label) go to a representative row.
+COARSE_ROW = {"cymbal": "crash", "hihat": "hh_closed", "tom": "tom_mid"}
+COARSE = {"crash": "cymbal", "ride": "cymbal", "hh_open": "hihat", "hh_closed": "hihat",
+          "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom", "snare": "snare", "kick": "kick"}
+# Reference GM pitch -> (row, fine name shown in the tooltip)
+GM_ROW = {
+    35: ("kick", "kick"), 36: ("kick", "kick"), 37: ("snare", "cross stick"), 38: ("snare", "snare"), 40: ("snare", "snare"),
+    39: ("snare", "clap"), 42: ("hh_closed", "hh closed"), 44: ("hh_closed", "hh pedal"), 46: ("hh_open", "hh open"),
+    49: ("crash", "crash"), 57: ("crash", "crash 2"), 52: ("crash", "china"), 55: ("crash", "splash"),
+    51: ("ride", "ride"), 59: ("ride", "ride 2"), 53: ("ride", "ride bell"),
+    48: ("tom_high", "tom high"), 50: ("tom_high", "tom high"), 45: ("tom_mid", "tom mid"), 47: ("tom_mid", "tom mid"),
+    41: ("tom_low", "tom floor"), 43: ("tom_low", "tom floor"),
+}
+MATCH = 0.05
+
+
+def _row(key: str) -> str:
+    return COARSE_ROW.get(key, key)
+
+
+def song_dirs() -> list[Path]:
+    return sorted(d for d in WORK.iterdir() if d.is_dir() and not d.name.startswith("_") and list(d.glob("transcription.*.json")))
+
+
+def _benchmark_entry(song_dir: Path) -> dict | None:
+    if not SONGS_JSON.exists():
+        return None
+    for s in json.loads(SONGS_JSON.read_text()):
+        for key in ("audio", "audio_inst"):
+            if key in s and Path(s[key]).stem == song_dir.name:
+                return s
+    return None
+
+
+def transcription_path(song_dir: Path) -> Path:
+    p = song_dir / f"transcription.{DEFAULT_TAG}.json"
+    return p if p.exists() else sorted(song_dir.glob("transcription.*.json"))[0]
+
+
+def audio_sources(song_dir: Path, tr: Transcription) -> dict[str, Path]:
+    src = {"mix": Path(tr.audio)}
+    for name in (f"drums.{DEFAULT_TAG}.wav", "drums.wav"):
+        if (song_dir / name).exists():
+            src["drums"] = song_dir / name
+            break
+    for p in sorted((song_dir / "drumsep").glob("*.wav")):
+        part = p.name.split("_(")[1].split(")")[0] if "_(" in p.name else p.stem
+        src[part] = p
+    return {k: v for k, v in src.items() if v.exists()}
+
+
+def song_list() -> list[dict]:
+    return [{"id": d.name, "has_reference": _benchmark_entry(d) is not None} for d in song_dirs()]
+
+
+def song_payload(song_dir: Path) -> dict:
+    tr = Transcription.load(transcription_path(song_dir))
+    bars = quantize(tr)
+
+    hits = [{"t": h.time, "row": _row(h.key), "key": h.key, "inst": h.inst, "vel": h.velocity, "conf": h.confidence}
+            for h in tr.hits]
+    notes = []
+    for bi, bar in enumerate(bars):
+        for b in bar.beats:
+            for s, cell in b.slots.items():
+                for key, vel in cell.items():
+                    notes.append({"t": b.start + s / b.subdiv * (b.end - b.start), "key": key, "row": _row(key),
+                                  "vel": vel, "subdiv": b.subdiv, "bar": bi})
+    bar_list = [{"start": bar.beats[0].start, "end": bar.beats[-1].end, "beats": [b.start for b in bar.beats],
+                 "subdivs": [b.subdiv for b in bar.beats]} for bar in bars]
+
+    reference = None
+    entry = _benchmark_entry(song_dir)
+    if entry:
+        from ..analyze import load_reference
+
+        ref = load_reference(Path(entry["reference"]), tr)
+        reference = [{"t": t, "row": GM_ROW[p][0], "name": GM_ROW[p][1], "pitch": p} for t, p in ref.notes if p in GM_ROW]
+        _mark_status(hits, reference)
+
+    return {
+        "id": song_dir.name,
+        "title": song_dir.name,
+        "rows": ROWS,
+        "duration": max([h.time for h in tr.hits] + [bar_list[-1]["end"] if bar_list else 0]) + 2,
+        "sources": list(audio_sources(song_dir, tr)),
+        "hits": hits,
+        "notes": notes,
+        "bars": bar_list,
+        "reference": reference,
+        "reference_title": entry["title"] if entry else None,
+    }
+
+
+def _mark_status(hits: list[dict], reference: list[dict]) -> None:
+    """ok / wrong (right kit piece family, wrong fine label) / fp for hits; miss / hit for reference notes."""
+    by_coarse: dict[str, np.ndarray] = {}
+    for c in set(COARSE.values()):
+        by_coarse[c] = np.array(sorted(r["t"] for r in reference if COARSE[r["row"]] == c))
+    hit_times: dict[str, np.ndarray] = {c: np.array(sorted(h["t"] for h in hits if COARSE[h["row"]] == c)) for c in set(COARSE.values())}
+    for h in hits:
+        c = COARSE[h["row"]]
+        rt = by_coarse[c]
+        if len(rt) and np.min(np.abs(rt - h["t"])) < MATCH:
+            same_row = any(abs(r["t"] - h["t"]) < MATCH and r["row"] == h["row"] for r in reference)
+            fine_known = h["key"] not in COARSE_ROW
+            h["status"] = "ok" if same_row or not fine_known else "wrong"
+        else:
+            h["status"] = "fp"
+    for r in reference:
+        ht = hit_times[COARSE[r["row"]]]
+        r["status"] = "hit" if len(ht) and np.min(np.abs(ht - r["t"])) < MATCH else "miss"

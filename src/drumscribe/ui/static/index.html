@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>drumscribe viewer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="toolbar">
+    <select id="song" title="歌曲"></select>
+    <button id="play" title="播放 / 暂停（空格）">▶</button>
+    <span id="clock">0:00.00</span>
+    <span class="sep"></span>
+    <button id="zoom-out" title="缩小（-）">−</button>
+    <button id="zoom-in" title="放大（+）">+</button>
+    <label><input type="checkbox" id="follow" checked> 跟随播放头</label>
+    <label><input type="checkbox" id="show-ref" checked> 显示参考谱</label>
+    <span class="sep"></span>
+    <label>频谱 <select id="spec-src"></select></label>
+    <label><input type="checkbox" id="show-stems"> 鼓内子轨</label>
+    <span id="status"></span>
+  </header>
+  <main id="lanes"></main>
+  <div id="tooltip" hidden></div>
+  <footer id="legend"></footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
