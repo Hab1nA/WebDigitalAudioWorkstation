@@ -18,6 +18,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
+from pydantic import BaseModel
+
+from .. import templates as tpl
 from ..events import Transcription
 from . import data
 
@@ -113,6 +116,122 @@ def spec_tile(song_id: str, src: str, tile: int):
         Image.fromarray(_LUT[(seg * 255).astype(np.uint8)]).save(buf, format="PNG", optimize=True)
         cache.write_bytes(buf.getvalue())
     return Response(cache.read_bytes(), media_type="image/png")
+
+
+# ------------------------------------------------------------------ timbre templates
+
+
+def _tr(song_id: str) -> Transcription:
+    return Transcription.load(data.transcription_path(_song_dir(song_id)))
+
+
+def _templates_payload(song_id: str) -> dict:
+    d = _song_dir(song_id)
+    tr = _tr(song_id)
+    result, fresh = tpl.cached_result(d, tr)
+    return {"state": tpl.load_state(d, tr), "result": result, "fresh": fresh}
+
+
+@app.get("/api/songs/{song_id}/templates")
+def templates(song_id: str):
+    return _templates_payload(song_id)
+
+
+@app.post("/api/songs/{song_id}/templates/run")
+def templates_run(song_id: str):
+    tpl.compute(_song_dir(song_id), _tr(song_id))
+    return _templates_payload(song_id)
+
+
+@app.get("/api/songs/{song_id}/templates/activations")
+def templates_activations(song_id: str):
+    f = tpl.cache_dir(_song_dir(song_id)) / "activations.u8"
+    if not f.exists():
+        raise HTTPException(404, "not computed")
+    return Response(f.read_bytes(), media_type="application/octet-stream")
+
+
+@app.get("/api/songs/{song_id}/templates/audio/{k}")
+def templates_audio(song_id: str, k: int):
+    f = tpl.cache_dir(_song_dir(song_id)) / f"sep.{k}.wav"
+    if not f.exists():
+        raise HTTPException(404, "not computed")
+    return FileResponse(f)
+
+
+class Exemplar(BaseModel):
+    template: str
+    t: float | None = None
+    t0: float | None = None
+    t1: float | None = None
+
+
+def _edit_state(song_id: str, fn) -> dict:
+    d = _song_dir(song_id)
+    state = tpl.load_state(d, _tr(song_id))
+    fn(state)
+    tpl.save_state(d, state)
+    return _templates_payload(song_id)
+
+
+def _template(state: dict, name: str) -> dict:
+    for t in state["templates"]:
+        if t["name"] == name:
+            return t
+    raise HTTPException(404, f"unknown template {name}")
+
+
+@app.post("/api/songs/{song_id}/templates/exemplars")
+def add_exemplar(song_id: str, ex: Exemplar):
+    if ex.t is None and (ex.t0 is None or ex.t1 is None or ex.t1 <= ex.t0):
+        raise HTTPException(400, "need t, or t0 < t1")
+    item = {"t": round(ex.t, 3)} if ex.t is not None else {"t0": round(ex.t0, 3), "t1": round(ex.t1, 3)}
+    return _edit_state(song_id, lambda st: _template(st, ex.template)["exemplars"].append({**item, "source": "user"}))
+
+
+class ExemplarRef(BaseModel):
+    template: str
+    index: int
+
+
+@app.post("/api/songs/{song_id}/templates/exemplars/delete")
+def delete_exemplar(song_id: str, ref: ExemplarRef):
+    def fn(st):
+        exs = _template(st, ref.template)["exemplars"]
+        if not 0 <= ref.index < len(exs):
+            raise HTTPException(404, "no such exemplar")
+        exs.pop(ref.index)
+    return _edit_state(song_id, fn)
+
+
+class NewTemplate(BaseModel):
+    name: str
+    from_component: int | None = None  # name a free component: its strongest hits become exemplars
+
+
+@app.post("/api/songs/{song_id}/templates/new")
+def new_template(song_id: str, req: NewTemplate):
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(400, "empty name")
+    exemplars = []
+    if req.from_component is not None:
+        result, _ = tpl.cached_result(_song_dir(song_id), _tr(song_id))
+        if not result or not 0 <= req.from_component < len(result["components"]):
+            raise HTTPException(404, "no such component")
+        pk = sorted(result["components"][req.from_component]["peaks"], key=lambda p: -p[1])[: tpl.AUTO_PER_CLASS]
+        exemplars = [{"t": t, "source": "component"} for t, _ in sorted(pk)]
+
+    def fn(st):
+        if any(t["name"] == name for t in st["templates"]):
+            raise HTTPException(409, f"template {name} exists")
+        st["templates"].append({"name": name, "coarse": None, "exemplars": exemplars})
+    return _edit_state(song_id, fn)
+
+
+@app.post("/api/songs/{song_id}/templates/delete")
+def delete_template(song_id: str, req: NewTemplate):
+    return _edit_state(song_id, lambda st: st.update(templates=[t for t in st["templates"] if t["name"] != req.name]))
 
 
 @app.get("/api/config")
