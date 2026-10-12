@@ -8,7 +8,6 @@ from pathlib import Path
 
 import mir_eval
 import numpy as np
-import pretty_midi
 
 from .events import INSTRUMENTS, Transcription, coarse_of
 from .quantize import quantize
@@ -24,12 +23,13 @@ GM_TO_CLASS = {
 
 
 def load_reference(path: Path) -> dict[str, np.ndarray]:
-    pm = pretty_midi.PrettyMIDI(str(path))
+    """`path` may be a MIDI file or a MuseScore score (.mscz/.mscx)."""
+    from .labels import reference_notes
+
     out = {i: [] for i in INSTRUMENTS}
-    for inst in pm.instruments:
-        for n in inst.notes:
-            if n.pitch in GM_TO_CLASS:
-                out[GM_TO_CLASS[n.pitch]].append(n.start)
+    for t, p in reference_notes(path):
+        if p in GM_TO_CLASS:
+            out[GM_TO_CLASS[p]].append(t)
     return {k: np.sort(v) for k, v in out.items()}
 
 

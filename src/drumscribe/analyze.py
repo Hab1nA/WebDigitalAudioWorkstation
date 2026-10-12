@@ -14,6 +14,7 @@ import numpy as np
 import pretty_midi
 
 from .evaluate import GM_TO_CLASS, best_offset
+from .labels import reference_midi, reference_notes
 from .events import INSTRUMENTS, Transcription, coarse_of
 from .quantize import quantize
 
@@ -42,8 +43,9 @@ class Reference:
 
 
 def load_reference(midi: Path, tr: Transcription) -> Reference:
-    pm = pretty_midi.PrettyMIDI(str(midi))
-    notes = sorted((n.start, n.pitch) for i in pm.instruments for n in i.notes)
+    """`midi` may also be a MuseScore score (.mscz/.mscx); see labels.py."""
+    pm = pretty_midi.PrettyMIDI(str(reference_midi(midi)))
+    notes = reference_notes(midi)
     est = np.array([h.time for h in tr.hits])
     off = best_offset(np.array([t for t, _ in notes]), est)
     end = max(t for t, _ in notes) + 4
