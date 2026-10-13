@@ -1,7 +1,7 @@
 """Reference labels: a MuseScore score (.mscz/.mscx) or a MIDI file per song.
 
 MuseScore files are exported to MIDI (and PDF, for viewing) with the MuseScore CLI and cached
-under work/_references/<score name>/; the cache is refreshed whenever the score is newer.
+under work/_references/<folder>-<score name>/; the cache is refreshed whenever the score is newer.
 """
 
 import os
@@ -27,18 +27,23 @@ def _export(score: Path, out: Path) -> Path:
     return out
 
 
+def _cache_dir(ref: Path) -> Path:
+    # folder + name: dataset scores are all called score.mscz
+    return CACHE / f"{ref.parent.name}-{ref.stem}"
+
+
 def reference_midi(reference: str | Path) -> Path:
     """MIDI path for a reference: the file itself, or a cached export of a MuseScore score."""
     ref = Path(reference)
     if ref.suffix.lower() in SCORE_SUFFIXES:
-        return _export(ref, CACHE / ref.stem / "reference.mid")
+        return _export(ref, _cache_dir(ref) / "reference.mid")
     return ref
 
 
 def reference_pdf(reference: str | Path) -> Path | None:
     ref = Path(reference)
     if ref.suffix.lower() in SCORE_SUFFIXES:
-        return _export(ref, CACHE / ref.stem / "reference.pdf")
+        return _export(ref, _cache_dir(ref) / "reference.pdf")
     pdf = ref.with_suffix(".pdf")
     return pdf if pdf.exists() else None
 

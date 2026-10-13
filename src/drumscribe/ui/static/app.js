@@ -14,7 +14,7 @@ const ROW_COLOR = {
 };
 const SRC_COLOR = { mix: "#8fa3c8", drums: "#6aa8ff", kick: "#ff5f8f", snare: "#ff8a65", toms: "#a070f0",
   hh: "#4aa8e8", ride: "#e8a33d", crash: "#f5c542" };
-const STATUS_COLOR = { ok: "#4fd08a", wrong: "#f0b43c", fp: "#ff5c6c" };
+const STATUS_COLOR = { ok: "#4fd08a", wrong: "#f0b43c", fp: "#ff5c6c", masked: "#8a90a0" };
 
 const S = {
   cfg: null, song: null, songId: null,
@@ -167,7 +167,23 @@ function visibleBars(w) {
   return S.song.bars.map((bar, i) => ({ ...bar, n: i + 1 })).filter((bar) => bar.end >= a && bar.start <= b);
 }
 
+function drawMasks(c, w, h) {
+  for (const [a, b] of S.song.masks || []) {
+    const x0 = Math.max(0, xOf(a)), x1 = Math.min(w, xOf(b));
+    if (x1 <= x0) continue;
+    c.save();
+    c.fillStyle = "rgba(138,144,160,0.14)";
+    c.fillRect(x0, 0, x1 - x0, h);
+    c.strokeStyle = "rgba(138,144,160,0.25)";
+    c.beginPath();
+    for (let x = x0 - h; x < x1; x += 10) { c.moveTo(Math.max(x, x0), Math.max(0, x0 - x)); c.lineTo(Math.min(x + h, x1), h - Math.max(0, x + h - x1)); }
+    c.stroke();
+    c.restore();
+  }
+}
+
 function drawGrid(c, w, h, { beats = true } = {}) {
+  drawMasks(c, w, h);
   for (const bar of visibleBars(w)) {
     if (beats && S.pps * (bar.end - bar.start) > 60) {
       c.strokeStyle = "rgba(255,255,255,0.07)";
@@ -425,10 +441,11 @@ async function loadSong(id) {
   specSel.value = S.specSrc;
   $("#show-ref").disabled = !S.song.reference;
   buildLanes();
+  const maskInfo = (S.song.masks || []).length ? ` · 不参与评测的区间 ${S.song.masks.length} 段（灰色斜纹）` : "";
   const refInfo = S.song.reference
     ? `参考谱：${S.song.reference_title}，多报 ${S.song.hits.filter((h) => h.status === "fp").length}，漏报 ${S.song.reference.filter((r) => r.status === "miss").length}，类别错 ${S.song.hits.filter((h) => h.status === "wrong").length}`
     : "无参考谱";
-  setStatus(`${S.song.hits.length} 个事件，${S.song.bars.length} 小节 · ${refInfo}`);
+  setStatus(`${S.song.hits.length} 个事件，${S.song.bars.length} 小节 · ${refInfo}${maskInfo}`);
 }
 
 // ------------------------------------------------------------------ audio

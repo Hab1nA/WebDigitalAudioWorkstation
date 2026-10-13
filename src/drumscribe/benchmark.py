@@ -31,7 +31,7 @@ def main() -> None:
             stem_dir = args.work / Path(song[key]).stem
             for tj in sorted(stem_dir.glob("transcription.*.json")):
                 variant = f"{'inst' if key == 'audio_inst' else 'mix'}/{tj.stem.split('.', 1)[1]}"
-                rep = analyze(Transcription.load(tj), Path(song["reference"]), f"{song['title']} — {variant}")
+                rep = analyze(Transcription.load(tj), Path(song["reference"]), f"{song['title']} — {variant}", song.get("mask"))
                 f1 = [rep.scores[i]["F1"] for i in INSTRUMENTS]
                 bars = rep.scores["_bars"]
                 summary.append((song["title"], variant, f1, rep.scores, bars))

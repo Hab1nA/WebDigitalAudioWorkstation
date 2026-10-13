@@ -23,7 +23,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from ..analyze import load_reference
+from ..analyze import load_reference, unmasked
 from ..events import Hit, Transcription
 from ..substems import load_substems, split_drums
 
@@ -114,7 +114,8 @@ def _ref_label(ref, rt, t, table) -> str | None:
 
 
 def _training_rows(song, tr, paths):
-    ref = load_reference(Path(song["reference"]), tr)
+    ref = load_reference(Path(song["reference"]), tr, song.get("mask"))
+    tr = unmasked(tr, ref)
     rt = np.array([t for t, _ in ref.notes])
     cym = [h for h in tr.hits if h.inst in ("hihat", "cymbal")]
     X = cymbal_features(cym, load_substems(paths, SR))

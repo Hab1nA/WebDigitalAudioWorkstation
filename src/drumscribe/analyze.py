@@ -6,6 +6,7 @@ what the reference actually has where we are wrong.
 """
 
 import collections
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,6 +34,13 @@ class Reference:
     beats: np.ndarray
     downbeats: np.ndarray
     offset: float
+    masks: list[tuple[float, float]] = field(default_factory=list)  # excluded time ranges (audio timeline)
+
+    def masked(self, t: float) -> bool:
+        return any(a <= t < b for a, b in self.masks)
+
+    def masked_bars(self) -> set[int]:
+        return {self.bar_of(d) for d in self.downbeats if self.masked(d + 1e-3)}
 
     def times(self, inst: str) -> np.ndarray:
         return np.array(sorted(t for t, p in self.notes if GM_TO_CLASS.get(p) == inst))
@@ -42,8 +50,11 @@ class Reference:
         return int(np.searchsorted(self.downbeats, t + 1e-3, side="right"))
 
 
-def load_reference(midi: Path, tr: Transcription) -> Reference:
-    """`midi` may also be a MuseScore score (.mscz/.mscx); see labels.py."""
+def load_reference(midi: Path, tr: Transcription, mask: list[dict] | None = None) -> Reference:
+    """`midi` may also be a MuseScore score (.mscz/.mscx); see labels.py.
+
+    `mask` (from benchmark/songs.json) lists reference bar ranges to exclude, e.g. [{"bars": [5, 10]}].
+    Alignment uses every note; masked notes are dropped afterwards."""
     pm = pretty_midi.PrettyMIDI(str(reference_midi(midi)))
     notes = reference_notes(midi)
     est = np.array([h.time for h in tr.hits])
@@ -55,7 +66,19 @@ def load_reference(midi: Path, tr: Transcription) -> Reference:
     beats = np.concatenate([beats, np.arange(beats[-1] + period, end, period)])
     bar = downbeats[-1] - downbeats[-2] if len(downbeats) > 1 else 4 * period
     downbeats = np.concatenate([downbeats, np.arange(downbeats[-1] + bar, end, bar)])
-    return Reference([(t + off, p) for t, p in notes], beats + off, downbeats + off, off)
+    downbeats = downbeats + off
+    ranges = []
+    for m in mask or []:
+        a, b = m["bars"]
+        ranges.append((float(downbeats[a - 1]), float(downbeats[b]) if b < len(downbeats) else np.inf))
+    ref = Reference([(t + off, p) for t, p in notes], beats + off, downbeats, off, ranges)
+    ref.notes = [(t, p) for t, p in ref.notes if not ref.masked(t)]
+    return ref
+
+
+def unmasked(tr: Transcription, ref: Reference) -> Transcription:
+    """The transcription without hits inside the reference's masked ranges."""
+    return dataclasses.replace(tr, hits=[h for h in tr.hits if not ref.masked(h.time)])
 
 
 @dataclass
@@ -99,8 +122,9 @@ def _ref_positions(ref: Reference) -> list[tuple[str, str]]:
     return out
 
 
-def analyze(tr: Transcription, midi: Path, name: str = "") -> Report:
-    ref = load_reference(midi, tr)
+def analyze(tr: Transcription, midi: Path, name: str = "", mask: list[dict] | None = None) -> Report:
+    ref = load_reference(midi, tr, mask)
+    tr = unmasked(tr, ref)
     rep = Report(name)
     est = {i: np.array([h.time for h in tr.hits if h.inst == i]) for i in INSTRUMENTS}
     q = _quantized(tr)
@@ -205,9 +229,10 @@ def analyze(tr: Transcription, midi: Path, name: str = "") -> Report:
             if k not in me:
                 errs[ref.bar_of(t)] += 1
                 detail[ref.bar_of(t)][f"+{inst}"] += 1
-    n_bars = len(ref.downbeats)
+    masked_bars = ref.masked_bars()
+    n_bars = len(ref.downbeats) - len(masked_bars)
     rep.add("")
-    clean = sum(1 for b in range(1, n_bars + 1) if errs[b] == 0)
+    clean = sum(1 for b in range(1, len(ref.downbeats) + 1) if errs[b] == 0 and b not in masked_bars)
     rep.add(f"Bars with zero errors (quantized, ±30 ms): {clean}/{n_bars}. Worst bars (ref numbering; -missed +extra):")
     rep.add("")
     for b, n in errs.most_common(8):

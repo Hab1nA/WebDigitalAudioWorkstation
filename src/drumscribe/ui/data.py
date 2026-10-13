@@ -86,13 +86,18 @@ def song_payload(song_dir: Path) -> dict:
                  "subdivs": [b.subdiv for b in bar.beats]} for bar in bars]
 
     reference = None
+    masks: list[list[float]] = []
     entry = _benchmark_entry(song_dir)
     if entry:
         from ..analyze import load_reference
 
-        ref = load_reference(Path(entry["reference"]), tr)
+        ref = load_reference(Path(entry["reference"]), tr, entry.get("mask"))
+        masks = [[a, min(b, 1e6)] for a, b in ref.masks]
         reference = [{"t": t, "row": GM_ROW[p][0], "name": GM_ROW[p][1], "pitch": p} for t, p in ref.notes if p in GM_ROW]
         _mark_status(hits, reference)
+        for h in hits:
+            if ref.masked(h["t"]):
+                h["status"] = "masked"
 
     return {
         "id": song_dir.name,
@@ -105,6 +110,7 @@ def song_payload(song_dir: Path) -> dict:
         "bars": bar_list,
         "reference": reference,
         "reference_title": entry["title"] if entry else None,
+        "masks": masks,
     }
 
 
