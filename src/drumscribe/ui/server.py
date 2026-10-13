@@ -234,44 +234,82 @@ def delete_template(song_id: str, req: NewTemplate):
     return _edit_state(song_id, lambda st: st.update(templates=[t for t in st["templates"] if t["name"] != req.name]))
 
 
-# ------------------------------------------------------------------ sound samples
+# ------------------------------------------------------------------ edit log (revisions)
 
 
-class SampleReq(BaseModel):
-    t: float
+class Op(BaseModel):
+    op: str
+    t: float | None = None
+    to: float | None = None
     label: str | None = None
+    family: str | None = None
+    teach: bool | None = None
+    scale: float | None = None
+    bar_shift: int | None = None
+    snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
 
 
-@app.post("/api/songs/{song_id}/samples")
-def set_sample(song_id: str, req: SampleReq):
-    from .. import samples as smp
+@app.post("/api/songs/{song_id}/edits")
+def add_edit(song_id: str, req: Op):
+    from .. import revision
 
-    if not req.label:
-        raise HTTPException(400, "label required")
+    d = _song_dir(song_id)
+    op = {k: v for k, v in req.model_dump().items() if v is not None and k != "snap"}
+    if req.op in ("add", "move") and req.snap:
+        key = "t" if req.op == "add" else "to"
+        op[key] = _snap_onset(d, op[key])
+    if req.op == "grid":
+        op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
     try:
-        smp.set_sample(_song_dir(song_id), _tr(song_id), req.t, req.label)
+        revision.push(d, op)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    return data.song_payload(d)
+
+
+@app.post("/api/songs/{song_id}/edits/undo")
+def undo_edit(song_id: str):
+    from .. import revision
+
+    revision.undo(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
 
 
-@app.post("/api/songs/{song_id}/samples/delete")
-def delete_sample(song_id: str, req: SampleReq):
-    from .. import samples as smp
+@app.post("/api/songs/{song_id}/edits/redo")
+def redo_edit(song_id: str):
+    from .. import revision
 
-    smp.delete_sample(_song_dir(song_id), req.t)
+    revision.redo(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
+
+
+@lru_cache(maxsize=4)
+def _onset_env(path: Path, mtime: float):
+    y, sr = librosa.load(path, sr=22050, mono=True)
+    return librosa.onset.onset_strength(y=y, sr=sr, hop_length=110), sr / 110
+
+
+def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
+    """Nearest onset-strength peak in the drum stem within ±radius (keeps t if there is none)."""
+    from ..samples import drum_stem
+
+    stem = drum_stem(song_dir)
+    env, fps = _onset_env(stem, stem.stat().st_mtime)
+    a, b = max(0, int((t - radius) * fps)), min(len(env), int((t + radius) * fps) + 1)
+    if b - a < 3:
+        return round(t, 3)
+    return round((a + int(np.argmax(env[a:b]))) / fps, 3)
 
 
 @app.post("/api/songs/{song_id}/export")
 def export_revised(song_id: str):
     """Write the revised transcription's MIDI and PDF next to the originals (*.revised.*)."""
-    from .. import samples as smp
+    from .. import revision
     from ..export import render_pdf, write_lilypond, write_midi
     from ..quantize import quantize
 
     d = _song_dir(song_id)
-    tr, _ = smp.revise(d, _tr(song_id))
+    tr, _, _ = revision.apply(d, _tr(song_id))
     tr.save(d / "transcription.revised.json")
     bars = quantize(tr)
     write_midi(bars, d / "drums.revised.mid")

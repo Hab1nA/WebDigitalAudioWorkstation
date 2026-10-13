@@ -78,3 +78,7 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 .chip.has { color: var(--text); border-color: #6aa8ff88; }
 .chip b { font-weight: 600; }
 .fam { color: var(--muted); font-size: 11px; margin-left: 6px; }
+
+#labelmenu .mhead { color: var(--muted); font-size: 11px; padding: 2px 8px 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+#toolbar button:disabled { opacity: 0.35; cursor: default; }
+#bpm { font-variant-numeric: tabular-nums; color: var(--text); }

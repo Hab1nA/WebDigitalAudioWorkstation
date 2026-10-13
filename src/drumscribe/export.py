@@ -52,8 +52,9 @@ LY_NAME = {
     "kick": "bd", "snare": "sn", "tom": "tommh", "hihat": "hh", "cymbal": "cymc",
     "hh_closed": "hh", "hh_open": "hho", "ride": "cymr", "crash": "cymc",
     "tom_high": "tomh", "tom_mid": "tomml", "tom_low": "tomfh",
+    "cross_stick": "ss", "hh_pedal": "hhp", "ride_bell": "rb", "china": "cymch", "splash": "cyms",
 }
-LOWER = ["kick"]
+LOWER = ["kick", "hh_pedal"]  # feet
 UPPER = [k for k in LY_NAME if k not in LOWER]
 # subdiv -> (slot duration denominator, tuplet wrapper)
 SUBDIV_UNIT = {1: (4, None), 2: (8, None), 4: (16, None), 8: (32, None), 3: (8, "3/2"), 6: (16, "6/4")}

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import samples as smp
+from .. import revision, samples as smp
 from ..events import Transcription
 from ..quantize import quantize
 
@@ -76,19 +76,17 @@ def song_list() -> list[dict]:
 
 
 def song_payload(song_dir: Path) -> dict:
-    """Everything the viewer draws. When the song has sound samples, the revised transcription is shown."""
+    """Everything the viewer draws: the original transcription with the song's edit log replayed on top."""
     base = Transcription.load(transcription_path(song_dir))
-    samples = smp.load_samples(song_dir)
-    tr, info = smp.revise(song_dir, base, samples) if samples else (base, None)
+    tr, info, grid = revision.apply(song_dir, base)
     bars = quantize(tr)
 
     hits = []
-    for i, h in enumerate(tr.hits):
-        label = info[i]["label"] if info else smp.current_label(base.hits[i])
+    for i, (h, inf) in enumerate(zip(tr.hits, info)):
+        label = inf["label"]
         hits.append({"i": i, "t": h.time, "row": LABEL_ROW.get(label, label), "key": h.key, "inst": h.inst,
                      "label": label, "family": smp.family_of_label(label), "vel": h.velocity, "conf": h.confidence,
-                     "source": info[i]["source"] if info else "base",
-                     "was": smp.current_label(base.hits[i])})
+                     "source": inf["source"]})
     notes = []
     for bi, bar in enumerate(bars):
         for b in bar.beats:
@@ -125,7 +123,8 @@ def song_payload(song_dir: Path) -> dict:
         "reference": reference,
         "reference_title": entry["title"] if entry else None,
         "masks": masks,
-        "samples": samples,
+        "edits": revision.summary(revision.load(song_dir)),
+        "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None},
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
         "label_names": LABEL_NAME,
