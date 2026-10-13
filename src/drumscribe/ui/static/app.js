@@ -6,11 +6,11 @@ const LABEL_W = 150;
 
 const ROW_LABEL = {
   crash: "Crash", ride: "Ride", hh_open: "HH open", hh_closed: "HH closed",
-  tom_high: "Tom high", tom_mid: "Tom mid", tom_low: "Tom floor", snare: "Snare", kick: "Kick",
+  tom_high: "Tom high", tom_mid: "Tom mid", tom_low: "Tom floor", snare: "Snare", cross_stick: "Cross stick", kick: "Kick",
 };
 const ROW_COLOR = {
   crash: "#f5c542", ride: "#e8a33d", hh_open: "#7fd1ff", hh_closed: "#4aa8e8",
-  tom_high: "#c58cff", tom_mid: "#a070f0", tom_low: "#7a55d6", snare: "#ff8a65", kick: "#ff5f8f",
+  tom_high: "#c58cff", tom_mid: "#a070f0", tom_low: "#7a55d6", snare: "#ff8a65", cross_stick: "#ffb38a", kick: "#ff5f8f",
 };
 const SRC_COLOR = { mix: "#8fa3c8", drums: "#6aa8ff", kick: "#ff5f8f", snare: "#ff8a65", toms: "#a070f0",
   hh: "#4aa8e8", ride: "#e8a33d", crash: "#f5c542" };
@@ -99,6 +99,7 @@ function buildLanes() {
   roll.label.style.justifyContent = "flex-start";
   roll.label.style.paddingTop = "2px";
   roll.canvas.addEventListener("mousemove", (e) => hoverRoll(roll, e));
+  roll.canvas.addEventListener("click", (e) => { if (S.hoverHit) openLabelMenu(S.hoverHit, e.clientX, e.clientY); });
   roll.canvas.addEventListener("mouseleave", () => ($("#tooltip").hidden = true));
 
   buildTemplateLane();
@@ -117,7 +118,9 @@ function buildLanes() {
     synth.label.append(b);
   }
 
-  makeLane("score", `<span class="name">谱面</span><span>量化结果</span>`, 130, drawScore);
+  buildSampleLane();
+
+  makeLane("score", `<span class="name">谱面</span><span>${S.song.samples?.length ? "修订版（含样本）" : "量化结果"}</span>`, 130, drawScore);
 
   resize();
 }
@@ -319,12 +322,23 @@ function drawRoll(c, w, h, lane) {
     c.globalAlpha = 0.35 + 0.65 * Math.min(1, n.conf);
     c.fillStyle = showRef && n.status ? STATUS_COLOR[n.status] : ROW_COLOR[n.row];
     c.fillRect(xOf(n.t) - bw / 2, rowY[n.row] - rh / 2 + 4, bw, rh - 8);
+    c.globalAlpha = 1;
+    if (n.source === "sample") { // user sample: white frame
+      c.strokeStyle = "#ffffff"; c.lineWidth = 2;
+      c.strokeRect(xOf(n.t) - bw / 2 - 2, rowY[n.row] - rh / 2 + 2, bw + 4, rh - 4);
+      c.lineWidth = 1;
+    } else if (n.source === "model") { // relabelled by the song model: small white dot
+      c.fillStyle = "#ffffff";
+      c.beginPath(); c.arc(xOf(n.t), rowY[n.row] - rh / 2 + 3, 1.8, 0, Math.PI * 2); c.fill();
+    }
+    if (S.hoverHit === n) { c.strokeStyle = "#6aa8ff"; c.strokeRect(xOf(n.t) - bw / 2 - 3, rowY[n.row] - rh / 2 + 1, bw + 6, rh - 2); }
   }
   c.globalAlpha = 1;
   c.lineWidth = 1;
 }
 
 function hoverRoll(lane, e) {
+  if ($("#labelmenu")) return; // keep the menu readable
   const { rows, hits, reference } = S.song;
   const row = rows[Math.floor((e.offsetY - 2) / lane.rowH)];
   const tt = $("#tooltip");
@@ -332,9 +346,15 @@ function hoverRoll(lane, e) {
   const t = tOf(e.offsetX), tol = 6 / S.pps;
   const near = (list) => list.filter((n) => n.row === row && Math.abs(n.t - t) < tol).sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t))[0];
   const h = near(hits), r = S.showRef && reference ? near(reference) : null;
+  if (S.hoverHit !== h) { S.hoverHit = h || null; redraw(); }
   if (!h && !r) { tt.hidden = true; return; }
   const lines = [];
-  if (h) lines.push(`识别  ${fmtTime(h.t)}  ${h.key}${h.key !== h.inst ? ` (${h.inst})` : ""}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}${h.status ? `  [${{ ok: "正确", wrong: "类别错", fp: "多报" }[h.status]}]` : ""}`);
+  if (h) {
+    const name = S.song.label_names[h.label] || h.label;
+    const src = { sample: "你的样本", model: `本曲模型改判（原为 ${S.song.label_names[h.was] || h.was}）`, base: "识别结果" }[h.source];
+    lines.push(`识别  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}${h.status ? `  [${{ ok: "正确", wrong: "类别错", fp: "多报", masked: "不评测" }[h.status]}]` : ""}`);
+    lines.push(`      点击 或 按 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")} 标注${h.source === "sample" ? "，0=删除样本" : ""}`);
+  }
   if (r) lines.push(`参考  ${fmtTime(r.t)}  ${r.name}${r.status === "miss" ? "  [漏报]" : ""}`);
   lines.push(`小节 ${barAt(t)}`);
   tt.textContent = lines.join("\n");
@@ -352,7 +372,7 @@ function barAt(t) {
 
 // Linear drum staff. step 0 = bottom line (E4); positions follow common drum notation.
 const STAFF = {
-  kick: { step: 1 }, tom_low: { step: 3 }, snare: { step: 5 }, tom_mid: { step: 6 }, tom_high: { step: 7 },
+  kick: { step: 1 }, tom_low: { step: 3 }, snare: { step: 5 }, cross_stick: { step: 5, x: true }, tom_mid: { step: 6 }, tom_high: { step: 7 },
   ride: { step: 8, x: true }, hh_closed: { step: 9, x: true }, hh_open: { step: 9, x: true, open: true },
   crash: { step: 10, x: true },
 };
@@ -441,6 +461,10 @@ async function loadSong(id) {
   specSel.value = S.specSrc;
   $("#show-ref").disabled = !S.song.reference;
   buildLanes();
+  updateStatusLine();
+}
+
+function updateStatusLine() {
   const maskInfo = (S.song.masks || []).length ? ` · 不参与评测的区间 ${S.song.masks.length} 段（灰色斜纹）` : "";
   const refInfo = S.song.reference
     ? `参考谱：${S.song.reference_title}，多报 ${S.song.hits.filter((h) => h.status === "fp").length}，漏报 ${S.song.reference.filter((r) => r.status === "miss").length}，类别错 ${S.song.hits.filter((h) => h.status === "wrong").length}`
@@ -545,6 +569,7 @@ function voice(row, when, n) {
   };
   switch (row) {
     case "kick": tone(130, 45, 0.18, 0.9); break;
+    case "cross_stick": noise("bandpass", 3500, 0.04, 0.5); tone(900, 700, 0.03, 0.3); break;
     case "snare": noise("bandpass", 2000, 0.14, 0.6); tone(220, 160, 0.08, 0.35); break;
     case "hh_closed": noise("highpass", 8000, 0.05, 0.35); break;
     case "hh_open": noise("highpass", 7000, 0.3, 0.3); break;
@@ -596,6 +621,14 @@ function init() {
 
   window.addEventListener("keydown", (e) => {
     if (e.target.tagName === "SELECT") return;
+    if (/^[0-9]$/.test(e.key) && S.hoverHit) {
+      e.preventDefault();
+      if (e.key === "0") { if (S.hoverHit.source === "sample") deleteSample(S.hoverHit.t); return; }
+      const pair = labelKeys(S.hoverHit).find(([k]) => k === e.key);
+      if (pair) setSample(S.hoverHit.t, pair[1]);
+      return;
+    }
+    if (e.key === "Escape") { closeLabelMenu(); return; }
     if (e.code === "Space") { e.preventDefault(); S.playing ? stop() : play(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
@@ -862,4 +895,114 @@ function hoverTemplates(lane, e) {
   tt.hidden = false;
   tt.style.left = `${e.clientX + 14}px`;
   tt.style.top = `${e.clientY + 14}px`;
+}
+
+// ------------------------------------------------------------------ sound samples
+
+function labelKeys(hit) {
+  // number keys: labels of the hit's family first, then the movable sibling family (hats <-> cymbals)
+  const fams = [hit.family, S.song.movable[hit.family]].filter(Boolean);
+  const labels = fams.flatMap((f) => S.song.vocab[f]);
+  return labels.slice(0, 9).map((l, i) => [String(i + 1), l]);
+}
+
+async function applyPayload(promise, msg) {
+  try {
+    const payload = await promise;
+    const keepT0 = S.t0, keepPps = S.pps;
+    S.song = payload;
+    S.hoverHit = null;
+    S.t0 = keepT0; S.pps = keepPps;
+    buildLanes();
+    updateStatusLine();
+    if (msg) setStatus(msg + " · " + $("#status").textContent);
+  } catch (err) {
+    setStatus(`错误：${err.message}`);
+  }
+}
+
+function setSample(t, label) {
+  closeLabelMenu();
+  setStatus("重新分类中…");
+  applyPayload(postJSON("/samples", { t, label }), `已标为 ${S.song.label_names[label]}`);
+}
+
+function deleteSample(t) {
+  closeLabelMenu();
+  applyPayload(postJSON("/samples/delete", { t }), "已删除样本");
+}
+
+function openLabelMenu(hit, x, y) {
+  closeLabelMenu();
+  $("#tooltip").hidden = true;
+  const m = document.createElement("div");
+  m.id = "labelmenu";
+  m.innerHTML = labelKeys(hit).map(([k, l]) =>
+    `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
+    (hit.source === "sample" ? `<button data-del="1"><kbd>0</kbd>删除样本</button>` : "") +
+    `<button data-play="1">▶ 试听这一下</button>`;
+  m.style.left = `${x + 8}px`;
+  m.style.top = `${y + 8}px`;
+  m.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.l) setSample(hit.t, b.dataset.l);
+    else if (b.dataset.del) deleteSample(hit.t);
+    else if (b.dataset.play) playSnippets([hit.t]);
+  };
+  document.body.append(m);
+  setTimeout(() => window.addEventListener("mousedown", outsideClose), 0);
+}
+
+function outsideClose(e) { if (!e.target.closest("#labelmenu")) closeLabelMenu(); }
+function closeLabelMenu() { $("#labelmenu")?.remove(); window.removeEventListener("mousedown", outsideClose); }
+
+async function playSnippets(times, src = "drums") {
+  // play short excerpts (−50 ms … +350 ms) one after another, to hear whether samples sound alike
+  const A = S.audio;
+  if (!A.ctx) { A.ctx = new AudioContext(); }
+  await A.ctx.resume();
+  const buf = await buffer(src);
+  let at = A.ctx.currentTime + 0.05;
+  for (const t of times) {
+    const n = A.ctx.createBufferSource();
+    n.buffer = buf;
+    n.connect(A.ctx.destination);
+    n.start(at, Math.max(0, t - 0.05), 0.4);
+    at += 0.55;
+  }
+}
+
+function buildSampleLane() {
+  const song = S.song;
+  const lane = makeLane("samples", "", 0, () => {});
+  lane.canvas.remove();
+  lane.label.style.flex = "1";
+  lane.label.style.flexDirection = "row";
+  lane.label.style.flexWrap = "wrap";
+  lane.label.style.alignItems = "center";
+  lane.label.style.gap = "6px";
+  const by = {};
+  for (const s of song.samples || []) (by[s.label] ||= []).push(s.t);
+  const changed = song.hits.filter((h) => h.source === "model").length;
+  const chips = Object.entries(song.vocab).filter(([f]) => f !== "kick").map(([fam, labels]) =>
+    `<span class="fam">${{ snare: "军鼓", tom: "嗵鼓", hihat: "踩镲", cymbal: "镲片" }[fam]}</span>` +
+    labels.map((l) => {
+      const n = (by[l] || []).length;
+      return `<button class="chip ${n ? "has" : ""}" data-play="${l}" title="${n ? "连续播放这个标签的所有样本" : "还没有样本：悬停在一个音上按数字键或点击它来标注"}">${song.label_names[l]} <b>${n}</b>${n ? " ▶" : ""}</button>`;
+    }).join("")).join("");
+  lane.label.innerHTML = `<span class="name">声音样本</span>${chips}
+    <span class="hint">${(song.samples || []).length} 个样本 · 本曲模型改判 ${changed} 个音（白点）</span>
+    <button class="chip" data-export="1" title="把修订版写成 MIDI + PDF（work/&lt;歌&gt;/drums.revised.mid、score.revised.pdf）">导出修订版</button>`;
+  lane.label.onclick = async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.play && by[b.dataset.play]) playSnippets(by[b.dataset.play]);
+    if (b.dataset.export) {
+      b.disabled = true; b.textContent = "导出中…";
+      try { const r = await postJSON("/export"); setStatus(`已导出：${r.midi}  ${r.pdf}`); }
+      catch (err) { setStatus(`导出失败：${err.message}`); }
+      b.disabled = false; b.textContent = "导出修订版";
+    }
+  };
 }

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import samples as smp
 from ..events import Transcription
 from ..quantize import quantize
 
@@ -13,14 +14,19 @@ SONGS_JSON = Path("benchmark/songs.json")
 DEFAULT_TAG = "BS-Roformer-SW"
 
 # Piano-roll rows, top to bottom.
-ROWS = ["crash", "ride", "hh_open", "hh_closed", "tom_high", "tom_mid", "tom_low", "snare", "kick"]
+ROWS = ["crash", "ride", "hh_open", "hh_closed", "tom_high", "tom_mid", "tom_low", "snare", "cross_stick", "kick"]
 # Coarse ADTOF classes (no fine label) go to a representative row.
 COARSE_ROW = {"cymbal": "crash", "hihat": "hh_closed", "tom": "tom_mid"}
 COARSE = {"crash": "cymbal", "ride": "cymbal", "hh_open": "hihat", "hh_closed": "hihat",
-          "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom", "snare": "snare", "kick": "kick"}
+          "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom", "snare": "snare", "cross_stick": "snare", "kick": "kick"}
+# sample labels -> roll row (labels the roll does not have a row for share a neighbour)
+LABEL_ROW = {"hh_pedal": "hh_closed", "ride_bell": "ride", "china": "crash", "splash": "crash"}
+LABEL_NAME = {"kick": "底鼓", "snare": "军鼓", "cross_stick": "Cross stick", "tom_high": "高嗵", "tom_mid": "中嗵",
+              "tom_low": "落地嗵", "hh_closed": "闭镲", "hh_open": "开镲", "hh_pedal": "踩镲(脚)", "ride": "Ride",
+              "ride_bell": "Ride bell", "crash": "Crash", "china": "China", "splash": "Splash"}
 # Reference GM pitch -> (row, fine name shown in the tooltip)
 GM_ROW = {
-    35: ("kick", "kick"), 36: ("kick", "kick"), 37: ("snare", "cross stick"), 38: ("snare", "snare"), 40: ("snare", "snare"),
+    35: ("kick", "kick"), 36: ("kick", "kick"), 37: ("cross_stick", "cross stick"), 38: ("snare", "snare"), 40: ("snare", "snare"),
     39: ("snare", "clap"), 42: ("hh_closed", "hh closed"), 44: ("hh_closed", "hh pedal"), 46: ("hh_open", "hh open"),
     49: ("crash", "crash"), 57: ("crash", "crash 2"), 52: ("crash", "china"), 55: ("crash", "splash"),
     51: ("ride", "ride"), 59: ("ride", "ride 2"), 53: ("ride", "ride bell"),
@@ -70,11 +76,19 @@ def song_list() -> list[dict]:
 
 
 def song_payload(song_dir: Path) -> dict:
-    tr = Transcription.load(transcription_path(song_dir))
+    """Everything the viewer draws. When the song has sound samples, the revised transcription is shown."""
+    base = Transcription.load(transcription_path(song_dir))
+    samples = smp.load_samples(song_dir)
+    tr, info = smp.revise(song_dir, base, samples) if samples else (base, None)
     bars = quantize(tr)
 
-    hits = [{"t": h.time, "row": _row(h.key), "key": h.key, "inst": h.inst, "vel": h.velocity, "conf": h.confidence}
-            for h in tr.hits]
+    hits = []
+    for i, h in enumerate(tr.hits):
+        label = info[i]["label"] if info else smp.current_label(base.hits[i])
+        hits.append({"i": i, "t": h.time, "row": LABEL_ROW.get(label, label), "key": h.key, "inst": h.inst,
+                     "label": label, "family": smp.family_of_label(label), "vel": h.velocity, "conf": h.confidence,
+                     "source": info[i]["source"] if info else "base",
+                     "was": smp.current_label(base.hits[i])})
     notes = []
     for bi, bar in enumerate(bars):
         for b in bar.beats:
@@ -111,6 +125,11 @@ def song_payload(song_dir: Path) -> dict:
         "reference": reference,
         "reference_title": entry["title"] if entry else None,
         "masks": masks,
+        "samples": samples,
+        "vocab": smp.VOCAB,
+        "movable": smp.MOVABLE,
+        "label_names": LABEL_NAME,
+        "label_rows": {lab: LABEL_ROW.get(lab, lab) for v in smp.VOCAB.values() for lab in v},
     }
 
 

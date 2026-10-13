@@ -234,6 +234,56 @@ def delete_template(song_id: str, req: NewTemplate):
     return _edit_state(song_id, lambda st: st.update(templates=[t for t in st["templates"] if t["name"] != req.name]))
 
 
+# ------------------------------------------------------------------ sound samples
+
+
+class SampleReq(BaseModel):
+    t: float
+    label: str | None = None
+
+
+@app.post("/api/songs/{song_id}/samples")
+def set_sample(song_id: str, req: SampleReq):
+    from .. import samples as smp
+
+    if not req.label:
+        raise HTTPException(400, "label required")
+    try:
+        smp.set_sample(_song_dir(song_id), _tr(song_id), req.t, req.label)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return data.song_payload(_song_dir(song_id))
+
+
+@app.post("/api/songs/{song_id}/samples/delete")
+def delete_sample(song_id: str, req: SampleReq):
+    from .. import samples as smp
+
+    smp.delete_sample(_song_dir(song_id), req.t)
+    return data.song_payload(_song_dir(song_id))
+
+
+@app.post("/api/songs/{song_id}/export")
+def export_revised(song_id: str):
+    """Write the revised transcription's MIDI and PDF next to the originals (*.revised.*)."""
+    from .. import samples as smp
+    from ..export import render_pdf, write_lilypond, write_midi
+    from ..quantize import quantize
+
+    d = _song_dir(song_id)
+    tr, _ = smp.revise(d, _tr(song_id))
+    tr.save(d / "transcription.revised.json")
+    bars = quantize(tr)
+    write_midi(bars, d / "drums.revised.mid")
+    ly = d / "score.revised.ly"
+    write_lilypond(bars, ly, title=f"{song_id} (revised)")
+    try:
+        pdf = str(render_pdf(ly))
+    except Exception as e:  # lilypond missing or failed: MIDI is still useful
+        pdf = f"PDF failed: {e}"
+    return {"midi": str(d / "drums.revised.mid"), "pdf": pdf}
+
+
 @app.get("/api/config")
 def config():
     return {"peaks_per_sec": PEAKS_PER_SEC, "spec_fps": SPEC_FPS, "spec_tile_sec": SPEC_TILE_SEC, "spec_bins": SPEC_BINS,
