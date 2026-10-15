@@ -31,6 +31,8 @@ const S = {
   playFrom: 0,
 };
 
+window.__drumscribe = S; // debugging aid: inspect state from the console
+
 // ------------------------------------------------------------------ helpers
 
 const xOf = (t) => (t - S.t0) * S.pps;
@@ -484,8 +486,11 @@ function drawScore(c, w, h) {
 
 async function loadPeaks(src) {
   if (S.peaks[src]) return;
+  const song = S.songId;
   const r = await fetch(api(`/peaks/${src}`));
-  S.peaks[src] = new Int8Array(await r.arrayBuffer());
+  const pk = new Int8Array(await r.arrayBuffer());
+  if (song !== S.songId) return; // the user switched songs meanwhile
+  S.peaks[src] = pk;
   redraw();
 }
 
@@ -496,6 +501,8 @@ async function loadSong(id) {
   S.tiles = {};
   S.audio.buffers = {};
   S.audio.loading = {};
+  clearInterval(S.prepTimer);
+  $("#prep").hidden = true;
   location.hash = `song=${encodeURIComponent(id)}`;
   setStatus("加载中…");
   S.song = await getJSON(api(""));
@@ -596,7 +603,8 @@ function renderMixer() {
   if (!S.song) return;
   ensureChannels();
   const ms = (c) => `<button data-m class="${c.mute ? "on m" : ""}" title="静音">M</button><button data-s class="${c.solo ? "on s" : ""}" title="独奏">S</button>`;
-  const fader = (c, cls) => `<input type="range" class="${cls}" min="0" max="1.2" step="0.01" value="${c.vol}" title="音量（双击复位）">`;
+  // tabindex -1: faders never keep keyboard focus, so arrows / digits / Space always drive the timeline
+  const fader = (c, cls) => `<input type="range" tabindex="-1" class="${cls}" min="0" max="1.2" step="0.01" value="${c.vol}" title="音量（双击复位）">`;
   // compact strip for the track headers on the waveform lanes
   const compact = (c) => `<div class="strip ${audible(c.id) ? "" : "off"}" data-ch="${c.id}">${ms(c)}${fader(c, "hfader")}</div>`;
   // vertical console strip: meter + fader, dB, M/S, name
@@ -608,7 +616,7 @@ function renderMixer() {
     </div>`;
   const order = Object.values(S.mix).sort((a, b) => ["buffer", "synth", "click"].indexOf(a.kind) - ["buffer", "synth", "click"].indexOf(b.kind));
   const master = `<div class="vstrip master" data-ch="${MASTER}">
-      <div class="faderwrap"><div class="meter"><i></i></div><input type="range" class="vfader" min="0" max="1.2" step="0.01" value="${S.masterVol}" title="总音量（双击复位）"></div>
+      <div class="faderwrap"><div class="meter"><i></i></div><input type="range" tabindex="-1" class="vfader" min="0" max="1.2" step="0.01" value="${S.masterVol}" title="总音量（双击复位）"></div>
       <div class="db">${dbText(S.masterVol)}</div>
       <div class="ms"></div>
       <div class="cname">总音量</div>
@@ -700,7 +708,7 @@ function prepare(rate) {
   const A = S.audio;
   ensureCtx();
   const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
-  const missing = ids.filter((id) => !A.buffers[`${id}@${rate}`]);
+  const missing = ids.filter((id) => !A.buffers[`${S.songId}|${id}@${rate}`]);
   const job = Promise.all(ids.map(async (id) => [id, await buffer(id, rate)]));
   if (missing.length) showPrep(rate, missing, job);
   return job; // [[channel id, AudioBuffer], ...]
@@ -722,7 +730,9 @@ function showPrep(rate, ids, job) {
   };
   tick();
   S.prepTimer = setInterval(tick, 250);
+  const song = S.songId;
   job.then(() => {
+    if (song !== S.songId) return;
     clearInterval(S.prepTimer);
     bar.value = 1;
     txt.textContent = `${Math.round(rate * 100)}% 就绪`;
@@ -774,7 +784,7 @@ function currentTime() { return S.playing ? songTimeAt(S.audio.ctx.currentTime) 
 
 async function buffer(src, rate = 1) {
   const A = S.audio;
-  const key = `${src}@${rate}`;
+  const key = `${S.songId}|${src}@${rate}`; // song id: a late response must not land in another song's cache
   if (A.buffers[key]) return A.buffers[key];
   if (!A.loading[key]) {
     const base = src.startsWith("tpl:") ? api(`/templates/audio/${src.slice(4)}`) : api(`/audio/${src}`);
@@ -830,6 +840,7 @@ async function play() {
   A.startCtx = at;
   A.startPos = S.pos;
   A.schedCtx = at;
+  A.schedSong = S.pos;
   S.playFrom = S.pos;
   S.playing = true;
   A.timer = setInterval(schedule, 40);
@@ -862,7 +873,9 @@ function seek(t) {
 function schedule() {
   const A = S.audio;
   const c1 = A.ctx.currentTime + 0.25;
-  let c = A.schedCtx, s = songTimeAt(c);
+  // carry the song position from the previous call instead of re-deriving it from the clock: re-deriving it
+  // near the loop end could land on either side of the wrap and double or drop the loop's first beat
+  let c = A.schedCtx, s = A.schedSong;
   for (let guard = 0; c < c1 - 1e-9 && guard < 64; guard++) {
     let end = c1, wraps = false;
     if (loopActive() && A.startPos < S.loop.b) {
@@ -879,7 +892,8 @@ function schedule() {
     c = end;
     s = wraps ? S.loop.a : sB;
   }
-  A.schedCtx = c1;
+  A.schedCtx = c;
+  A.schedSong = s;
 }
 
 function clickAt(when, accent) {
@@ -970,6 +984,7 @@ function init() {
   window.addEventListener("resize", resize);
   document.addEventListener("click", (e) => { if (e.target.closest(".strip, .vstrip") && !e.target.matches("input")) onMixerInput(e); });
   document.addEventListener("input", (e) => { if (e.target.closest(".strip, .vstrip")) onMixerInput(e); });
+  document.addEventListener("pointerup", () => { if (document.activeElement?.matches?.(".strip input[type=range], .vstrip input[type=range]")) document.activeElement.blur(); });
   window.addEventListener("hashchange", () => {
     const id = decodeURIComponent((location.hash.match(/song=([^&]+)/) || [])[1] || "");
     if (id && id !== S.songId) { $("#song").value = id; loadSong(id); }
@@ -1048,7 +1063,14 @@ const TPL_ROW_H = 30;
 const CHECK_STYLE = { doubt: { color: "#ff5c6c", label: "存疑" }, missed: { color: "#f0b43c", label: "可能漏报" } };
 
 async function loadTemplates(payload) {
+  const oldKey = S.tpl?.result?.key;
   S.tpl = payload || (await getJSON(api("/templates")));
+  if (S.tpl.result?.key !== oldKey) {
+    // separated template audio was re-rendered: drop decoded copies so ♪ plays the new one
+    for (const k of Object.keys(S.audio.buffers)) if (k.startsWith(`${S.songId}|tpl:`)) delete S.audio.buffers[k];
+    for (const k of Object.keys(S.audio.loading)) if (k.startsWith(`${S.songId}|tpl:`)) delete S.audio.loading[k];
+    if (S.playing && Object.keys(S.audio.nodes).some((id) => id.startsWith("tpl:"))) restart();
+  }
   S.act = null;
   const res = S.tpl.result;
   if (res) {
