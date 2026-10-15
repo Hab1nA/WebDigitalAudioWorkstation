@@ -26,6 +26,7 @@ const S = {
            schedCtx: 0, timer: null, noise: null },
   mix: {},             // channel id -> {id, name, kind: buffer|synth|click, mute, solo, vol}
   loop: { on: false, a: null, b: null },
+  masterVol: 1,
   rate: 1,             // playback speed (pitch preserved; stretched audio comes from the server)
   playFrom: 0,
 };
@@ -574,6 +575,15 @@ function applyMixer() {
 }
 
 const DEFAULT_VOL = { click: 0.5 };
+const MASTER = "__master__";
+
+function setMaster(v) {
+  S.masterVol = v;
+  if (S.audio.master) S.audio.master.gain.setTargetAtTime(v, S.audio.ctx.currentTime, 0.01);
+  const el = document.querySelector(`.vstrip.master`);
+  if (el) { el.querySelector(".db").textContent = dbText(v); const r = el.querySelector("input"); if (Number(r.value) !== v) r.value = v; }
+  try { localStorage.setItem("drumscribe.master", String(v)); } catch {}
+}
 const dbText = (v) => (v <= 0.001 ? "-∞" : `${(20 * Math.log10(v)).toFixed(1)}`);
 
 function renderMixer() {
@@ -591,7 +601,13 @@ function renderMixer() {
       <div class="cname" title="${c.name}">${c.name}</div>
     </div>`;
   const order = Object.values(S.mix).sort((a, b) => ["buffer", "synth", "click"].indexOf(a.kind) - ["buffer", "synth", "click"].indexOf(b.kind));
-  $("#mixer").innerHTML = order.map(vertical).join("");
+  const master = `<div class="vstrip master" data-ch="${MASTER}">
+      <div class="faderwrap"><div class="meter"><i></i></div><input type="range" class="vfader" min="0" max="1.2" step="0.01" value="${S.masterVol}" title="总音量（双击复位）"></div>
+      <div class="db">${dbText(S.masterVol)}</div>
+      <div class="ms"></div>
+      <div class="cname">总音量</div>
+    </div>`;
+  $("#mixer").innerHTML = order.map(vertical).join("") + `<span class="mixspacer"></span>` + master;
   for (const el of document.querySelectorAll(".trackhead")) {
     const c = S.mix[el.dataset.ch];
     if (c) el.innerHTML = compact(c);
@@ -613,6 +629,7 @@ function setVol(c, v) {
 function onMixerInput(e) {
   const st = e.target.closest("[data-ch]");
   if (!st) return;
+  if (st.dataset.ch === MASTER) { if (e.target.matches("input[type=range]")) setMaster(Number(e.target.value)); return; }
   const c = S.mix[st.dataset.ch];
   if (!c) return;
   if (e.target.matches("[data-m]")) c.mute = !c.mute;
@@ -728,7 +745,12 @@ function ensureCtx() {
   if (A.ctx) return;
   A.ctx = new AudioContext();
   A.master = A.ctx.createGain();
+  A.master.gain.value = S.masterVol;
   A.master.connect(A.ctx.destination);
+  A.analysers ||= {};
+  A.analysers[MASTER] = A.ctx.createAnalyser();
+  A.analysers[MASTER].fftSize = 512;
+  A.master.connect(A.analysers[MASTER]);
   const n = A.ctx.createBuffer(1, A.ctx.sampleRate, A.ctx.sampleRate);
   const d = n.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -862,9 +884,12 @@ function init() {
   $("#loop").onclick = () => toggleLoop();
   $("#console-toggle").onclick = () => toggleConsole();
   try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
+  try { const v = Number(localStorage.getItem("drumscribe.master")); if (v >= 0 && v <= 1.2 && localStorage.getItem("drumscribe.master") !== null) S.masterVol = v; } catch {}
   document.addEventListener("dblclick", (e) => {
     if (!e.target.matches(".strip input[type=range], .vstrip input[type=range]")) return;
-    const c = S.mix[e.target.closest("[data-ch]").dataset.ch];
+    const id = e.target.closest("[data-ch]").dataset.ch;
+    if (id === MASTER) { setMaster(1); return; }
+    const c = S.mix[id];
     if (c) setVol(c, DEFAULT_VOL[c.id] ?? 0.8);
   });
   $("#rate").onchange = (e) => setRate(Number(e.target.value));

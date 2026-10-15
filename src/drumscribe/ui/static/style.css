@@ -128,3 +128,8 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 .speed { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .speed select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; font: inherit; }
 .speed select.changed { border-color: #ffb020; color: #ffb020; }
+
+.mixspacer { flex: 1 0 12px; }
+.vstrip.master { background: #262118; border-color: #5a4a2a; }
+.vstrip.master .cname { color: #f5c542; font-weight: 600; }
+.vstrip.master .vfader { accent-color: #f5c542; }
