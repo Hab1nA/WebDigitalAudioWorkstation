@@ -169,6 +169,7 @@ function render() {
     dirty = true;
   }
   if (dirty) drawAll();
+  updateMeters();
   requestAnimationFrame(render);
 }
 
@@ -552,7 +553,14 @@ function toggleSource(id, name) {
 
 function gainNode(id) {
   const A = S.audio;
-  if (!A.gains[id]) { A.gains[id] = A.ctx.createGain(); A.gains[id].connect(A.master); }
+  if (!A.gains[id]) {
+    A.gains[id] = A.ctx.createGain();
+    A.gains[id].connect(A.master);
+    A.analysers ||= {};
+    A.analysers[id] = A.ctx.createAnalyser();
+    A.analysers[id].fftSize = 512;
+    A.gains[id].connect(A.analysers[id]);
+  }
   return A.gains[id];
 }
 
@@ -565,33 +573,84 @@ function applyMixer() {
   renderTransport();
 }
 
+const DEFAULT_VOL = { click: 0.5 };
+const dbText = (v) => (v <= 0.001 ? "-∞" : `${(20 * Math.log10(v)).toFixed(1)}`);
+
 function renderMixer() {
   if (!S.song) return;
   ensureChannels();
-  const strip = (c) => `<div class="strip ${audible(c.id) ? "" : "off"}" data-ch="${c.id}">
-      <span class="cname" title="${c.name}">${c.name}</span>
-      <button data-m class="${c.mute ? "on m" : ""}" title="静音">M</button><button data-s class="${c.solo ? "on s" : ""}" title="独奏">S</button>
-      <input type="range" min="0" max="1.2" step="0.01" value="${c.vol}" title="音量 ${Math.round(c.vol * 100)}%">
+  const ms = (c) => `<button data-m class="${c.mute ? "on m" : ""}" title="静音">M</button><button data-s class="${c.solo ? "on s" : ""}" title="独奏">S</button>`;
+  const fader = (c, cls) => `<input type="range" class="${cls}" min="0" max="1.2" step="0.01" value="${c.vol}" title="音量（双击复位）">`;
+  // compact strip for the track headers on the waveform lanes
+  const compact = (c) => `<div class="strip ${audible(c.id) ? "" : "off"}" data-ch="${c.id}">${ms(c)}${fader(c, "hfader")}</div>`;
+  // vertical console strip: meter + fader, dB, M/S, name
+  const vertical = (c) => `<div class="vstrip ${audible(c.id) ? "" : "off"} ${c.kind}" data-ch="${c.id}">
+      <div class="faderwrap"><div class="meter"><i></i></div>${fader(c, "vfader")}</div>
+      <div class="db">${dbText(c.vol)}</div>
+      <div class="ms">${ms(c)}</div>
+      <div class="cname" title="${c.name}">${c.name}</div>
     </div>`;
   const order = Object.values(S.mix).sort((a, b) => ["buffer", "synth", "click"].indexOf(a.kind) - ["buffer", "synth", "click"].indexOf(b.kind));
-  $("#mixer").innerHTML = order.map(strip).join("");
-  // track headers on the waveform lanes mirror the same channels
+  $("#mixer").innerHTML = order.map(vertical).join("");
   for (const el of document.querySelectorAll(".trackhead")) {
     const c = S.mix[el.dataset.ch];
-    if (!c) continue;
-    el.innerHTML = strip(c);
+    if (c) el.innerHTML = compact(c);
+  }
+}
+
+function setVol(c, v) {
+  c.vol = v;
+  if (S.audio.ctx) gainNode(c.id).gain.setTargetAtTime(audible(c.id) ? c.vol : 0, S.audio.ctx.currentTime, 0.01);
+  // keep every control of this channel in sync without re-rendering (smooth dragging)
+  for (const el of document.querySelectorAll(`[data-ch="${CSS.escape(c.id)}"]`)) {
+    const r = el.querySelector("input[type=range]");
+    if (r && Number(r.value) !== v) r.value = v;
+    const db = el.querySelector(".db");
+    if (db) db.textContent = dbText(v);
   }
 }
 
 function onMixerInput(e) {
-  const st = e.target.closest(".strip");
+  const st = e.target.closest("[data-ch]");
   if (!st) return;
   const c = S.mix[st.dataset.ch];
+  if (!c) return;
   if (e.target.matches("[data-m]")) c.mute = !c.mute;
   else if (e.target.matches("[data-s]")) c.solo = !c.solo;
-  else if (e.target.matches("input[type=range]")) { c.vol = Number(e.target.value); if (S.audio.ctx) gainNode(c.id).gain.setTargetAtTime(audible(c.id) ? c.vol : 0, S.audio.ctx.currentTime, 0.01); return; }
+  else if (e.target.matches("input[type=range]")) { setVol(c, Number(e.target.value)); return; }
   else return;
   applyMixer();
+}
+
+function toggleConsole(force) {
+  const el = $("#console");
+  el.hidden = force === undefined ? !el.hidden : !force;
+  $("#console-toggle").classList.toggle("on", !el.hidden);
+  try { localStorage.setItem("drumscribe.console", el.hidden ? "0" : "1"); } catch {}
+  resize();
+}
+
+// level meters: peak of each channel's analyser, falling at ~24 dB/s
+function updateMeters() {
+  const A = S.audio;
+  if ($("#console").hidden || !A.ctx) return;
+  S.meter ||= {};
+  const buf = new Float32Array(512);
+  for (const el of document.querySelectorAll(".vstrip")) {
+    const id = el.dataset.ch, an = A.analysers?.[id];
+    let db = -60;
+    if (an && S.playing) {
+      an.getFloatTimeDomainData(buf);
+      let pk = 0;
+      for (let i = 0; i < buf.length; i++) pk = Math.max(pk, Math.abs(buf[i]));
+      db = pk > 0 ? Math.max(-60, 20 * Math.log10(pk)) : -60;
+    }
+    const prev = S.meter[id] ?? -60;
+    S.meter[id] = Math.max(db, prev - 0.4);
+    const bar = el.querySelector(".meter i");
+    bar.style.height = `${((S.meter[id] + 60) / 60) * 100}%`;
+    bar.classList.toggle("hot", S.meter[id] > -3);
+  }
 }
 
 function snapToBars(a, b) {
@@ -801,6 +860,13 @@ function init() {
   $("#stop").onclick = () => { stop(); seek(S.playFrom); };
   $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);
   $("#loop").onclick = () => toggleLoop();
+  $("#console-toggle").onclick = () => toggleConsole();
+  try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
+  document.addEventListener("dblclick", (e) => {
+    if (!e.target.matches(".strip input[type=range], .vstrip input[type=range]")) return;
+    const c = S.mix[e.target.closest("[data-ch]").dataset.ch];
+    if (c) setVol(c, DEFAULT_VOL[c.id] ?? 0.8);
+  });
   $("#rate").onchange = (e) => setRate(Number(e.target.value));
   $("#click").onclick = () => { const c = S.mix.click; c.mute = !c.mute; applyMixer(); };
   // keep horizontal trackpad swipes from turning into browser back / forward
@@ -819,8 +885,8 @@ function init() {
   $("#spec-src").onchange = (e) => { S.specSrc = e.target.value; buildLanes(); };
   $("#song").onchange = (e) => loadSong(e.target.value);
   window.addEventListener("resize", resize);
-  document.addEventListener("click", (e) => { if (e.target.closest(".strip") && !e.target.matches("input")) onMixerInput(e); });
-  document.addEventListener("input", (e) => { if (e.target.closest(".strip")) onMixerInput(e); });
+  document.addEventListener("click", (e) => { if (e.target.closest(".strip, .vstrip") && !e.target.matches("input")) onMixerInput(e); });
+  document.addEventListener("input", (e) => { if (e.target.closest(".strip, .vstrip")) onMixerInput(e); });
   window.addEventListener("hashchange", () => {
     const id = decodeURIComponent((location.hash.match(/song=([^&]+)/) || [])[1] || "");
     if (id && id !== S.songId) { $("#song").value = id; loadSong(id); }
@@ -857,6 +923,7 @@ function init() {
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
     else if (e.key === "Home") seek(0);
     else if (e.key === "l" || e.key === "L") toggleLoop();
+    else if (e.key === "x" || e.key === "X") toggleConsole();
     else if (e.key === "[" || e.key === "]") {
       const rates = [...$("#rate").options].map((o) => Number(o.value));
       const i = rates.indexOf(S.rate) + (e.key === "]" ? 1 : -1);
