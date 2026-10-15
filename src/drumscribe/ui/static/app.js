@@ -22,8 +22,11 @@ const S = {
   pos: 0, playing: false, follow: true, showRef: true, showStems: false, specSrc: "drums",
   peaks: {}, tiles: {}, lanes: [],
   tpl: null, act: null, checkIdx: -1,
-  audio: { ctx: null, buffers: {}, loading: {}, enabled: new Set(["mix"]), nodes: [], startCtx: 0, startPos: 0,
-           synthHits: false, synthRef: false, schedPos: 0, timer: null, noise: null },
+  audio: { ctx: null, master: null, gains: {}, buffers: {}, loading: {}, nodes: {}, startCtx: 0, startPos: 0,
+           schedCtx: 0, timer: null, noise: null },
+  mix: {},             // channel id -> {id, name, kind: buffer|synth|click, mute, solo, vol}
+  loop: { on: false, a: null, b: null },
+  playFrom: 0,
 };
 
 // ------------------------------------------------------------------ helpers
@@ -73,17 +76,31 @@ function buildLanes() {
   const song = S.song;
 
   const ruler = makeLane("ruler", `<span class="name">小节</span>`, 26, drawRuler);
-  ruler.canvas.addEventListener("click", (e) => seek(tOf(e.offsetX)));
+  ruler.canvas.addEventListener("mousedown", (e) => { S.rulerDrag = { x0: e.offsetX, x1: e.offsetX }; });
+  ruler.canvas.addEventListener("mousemove", (e) => {
+    if (!S.rulerDrag) return;
+    S.rulerDrag.x1 = e.offsetX;
+    if (Math.abs(S.rulerDrag.x1 - S.rulerDrag.x0) > 4) {
+      const [a, b] = snapToBars(tOf(Math.min(S.rulerDrag.x0, S.rulerDrag.x1)), tOf(Math.max(S.rulerDrag.x0, S.rulerDrag.x1)));
+      S.loop.a = a; S.loop.b = b; S.loop.on = true; renderTransport(); redraw();
+    }
+  });
+  ruler.canvas.addEventListener("mouseup", (e) => {
+    const d = S.rulerDrag; S.rulerDrag = null;
+    if (!d) return;
+    if (Math.abs(d.x1 - d.x0) <= 4) seek(tOf(e.offsetX));
+    else if (S.playing) { S.pos = S.loop.a; restart(); }
+  });
+  ruler.canvas.addEventListener("mouseleave", () => { S.rulerDrag = null; });
 
   const waveSrcs = song.sources.filter((s) => s === "mix" || s === "drums" || S.showStems);
   for (const src of waveSrcs) {
     const lane = makeLane("wave", `<span class="name">${src === "mix" ? "原曲" : src === "drums" ? "鼓轨" : src}</span>`,
       src === "mix" || src === "drums" ? 56 : 40, (c, w, h) => drawWave(c, w, h, src));
-    const btn = document.createElement("button");
-    btn.textContent = "♪ 播放";
-    btn.className = S.audio.enabled.has(src) ? "on" : "";
-    btn.onclick = () => { toggleSource(src); btn.className = S.audio.enabled.has(src) ? "on" : ""; };
-    lane.label.append(btn);
+    const head = document.createElement("div");
+    head.className = "trackhead";
+    head.dataset.ch = src;
+    lane.label.append(head);
     loadPeaks(src);
   }
 
@@ -122,24 +139,11 @@ function buildLanes() {
 
   buildTemplateLane();
 
-  const synth = makeLane("synth", `<span class="name">合成试听</span>`, 0, () => {});
-  synth.canvas.remove();
-  synth.label.style.flexDirection = "row";
-  synth.label.style.flex = "1";
-  synth.label.style.gap = "8px";
-  for (const [key, text] of [["synthHits", "♪ 识别结果"], ["synthRef", "♪ 参考谱"]]) {
-    if (key === "synthRef" && !song.reference) continue;
-    const b = document.createElement("button");
-    b.textContent = text;
-    b.className = S.audio[key] ? "on" : "";
-    b.onclick = () => { S.audio[key] = !S.audio[key]; b.className = S.audio[key] ? "on" : ""; if (S.playing) restart(); };
-    synth.label.append(b);
-  }
-
   buildSampleLane();
 
   makeLane("score", `<span class="name">谱面</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "量化结果"}</span>`, 130, drawScore);
 
+  renderMixer();
   resize();
 }
 
@@ -160,7 +164,7 @@ function render() {
       const v = viewSec();
       if (S.pos > S.t0 + v * 0.85 || S.pos < S.t0) S.t0 = Math.max(0, S.pos - v * 0.15);
     }
-    $("#clock").textContent = fmtTime(S.pos);
+    updateClock();
     dirty = true;
   }
   if (dirty) drawAll();
@@ -177,6 +181,14 @@ function drawAll() {
     const w = l.canvas.clientWidth, h = l.height;
     c.clearRect(0, 0, w, h);
     l.draw(c, w, h, l);
+    if (S.loop.a !== null) {
+      c.fillStyle = S.loop.on ? "rgba(106,168,255,0.10)" : "rgba(255,255,255,0.04)";
+      c.fillRect(xOf(S.loop.a), 0, (S.loop.b - S.loop.a) * S.pps, h);
+      if (l.draw === drawRuler) {
+        c.fillStyle = S.loop.on ? "#6aa8ff" : "#555b68";
+        c.fillRect(xOf(S.loop.a), 0, (S.loop.b - S.loop.a) * S.pps, 4);
+      }
+    }
     drawPlayhead(c, h);
   }
 }
@@ -481,7 +493,8 @@ async function loadSong(id) {
   S.tpl = null;
   S.act = null;
   S.checkIdx = -1;
-  for (const k of [...S.audio.enabled]) if (k.startsWith("tpl:")) S.audio.enabled.delete(k);
+  for (const k of Object.keys(S.mix)) if (k.startsWith("tpl:")) delete S.mix[k];
+  S.loop = { on: false, a: null, b: null };
   await loadTemplates();
   S.pos = 0;
   S.t0 = 0;
@@ -492,6 +505,8 @@ async function loadSong(id) {
   $("#show-ref").disabled = !S.song.reference;
   buildLanes();
   updateStatusLine();
+  updateClock();
+  renderTransport();
 }
 
 function updateStatusLine() {
@@ -502,11 +517,127 @@ function updateStatusLine() {
   setStatus(`${S.song.hits.length} 个事件，${S.song.bars.length} 小节 · ${refInfo}${maskInfo}`);
 }
 
-// ------------------------------------------------------------------ audio
+// ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
 
-function currentTime() {
-  return S.playing ? S.audio.startPos + (S.audio.ctx.currentTime - S.audio.startCtx) : S.pos;
+function channel(id, name, kind, defaults = {}) {
+  if (!S.mix[id]) S.mix[id] = { id, name, kind, mute: true, solo: false, vol: 0.8, ...defaults };
+  S.mix[id].name = name;
+  return S.mix[id];
 }
+
+function ensureChannels() {
+  const song = S.song;
+  const names = { mix: "原曲", drums: "鼓轨" };
+  for (const src of song.sources) channel(src, names[src] || src, "buffer", src === "mix" ? { mute: false } : {});
+  channel("synthHits", "识别结果(合成)", "synth");
+  if (song.reference) channel("synthRef", "参考谱(合成)", "synth");
+  else delete S.mix.synthRef;
+  channel("click", "节拍器", "click", { vol: 0.5 });
+  for (const id of Object.keys(S.mix)) {
+    const c = S.mix[id];
+    if (c.kind === "buffer" && !id.startsWith("tpl:") && !song.sources.includes(id)) delete S.mix[id];
+  }
+}
+
+const anySolo = () => Object.values(S.mix).some((c) => c.solo);
+const audible = (id) => { const c = S.mix[id]; return !!c && !c.mute && (!anySolo() || c.solo); };
+const isOn = (id) => audible(id);
+
+function toggleSource(id, name) {
+  const c = channel(id, name || id, "buffer", { mute: true });
+  c.mute = !c.mute;
+  applyMixer();
+}
+
+function gainNode(id) {
+  const A = S.audio;
+  if (!A.gains[id]) { A.gains[id] = A.ctx.createGain(); A.gains[id].connect(A.master); }
+  return A.gains[id];
+}
+
+function applyMixer() {
+  // gains change instantly; a buffer channel that was not loaded when playback started needs a restart
+  const A = S.audio;
+  if (A.ctx) for (const id of Object.keys(S.mix)) gainNode(id).gain.setTargetAtTime(audible(id) ? S.mix[id].vol : 0, A.ctx.currentTime, 0.01);
+  if (S.playing && Object.values(S.mix).some((c) => c.kind === "buffer" && audible(c.id) && !A.nodes[c.id])) restart();
+  renderMixer();
+  renderTransport();
+}
+
+function renderMixer() {
+  if (!S.song) return;
+  ensureChannels();
+  const strip = (c) => `<div class="strip ${audible(c.id) ? "" : "off"}" data-ch="${c.id}">
+      <span class="cname" title="${c.name}">${c.name}</span>
+      <button data-m class="${c.mute ? "on m" : ""}" title="静音">M</button><button data-s class="${c.solo ? "on s" : ""}" title="独奏">S</button>
+      <input type="range" min="0" max="1.2" step="0.01" value="${c.vol}" title="音量 ${Math.round(c.vol * 100)}%">
+    </div>`;
+  const order = Object.values(S.mix).sort((a, b) => ["buffer", "synth", "click"].indexOf(a.kind) - ["buffer", "synth", "click"].indexOf(b.kind));
+  $("#mixer").innerHTML = order.map(strip).join("");
+  // track headers on the waveform lanes mirror the same channels
+  for (const el of document.querySelectorAll(".trackhead")) {
+    const c = S.mix[el.dataset.ch];
+    if (!c) continue;
+    el.innerHTML = strip(c);
+  }
+}
+
+function onMixerInput(e) {
+  const st = e.target.closest(".strip");
+  if (!st) return;
+  const c = S.mix[st.dataset.ch];
+  if (e.target.matches("[data-m]")) c.mute = !c.mute;
+  else if (e.target.matches("[data-s]")) c.solo = !c.solo;
+  else if (e.target.matches("input[type=range]")) { c.vol = Number(e.target.value); if (S.audio.ctx) gainNode(c.id).gain.setTargetAtTime(audible(c.id) ? c.vol : 0, S.audio.ctx.currentTime, 0.01); return; }
+  else return;
+  applyMixer();
+}
+
+function snapToBars(a, b) {
+  const starts = S.song.bars.map((x) => x.start).concat([S.song.bars.at(-1)?.end ?? b]);
+  const near = (t) => starts.reduce((p, q) => (Math.abs(q - t) < Math.abs(p - t) ? q : p), starts[0]);
+  let sa = near(a), sb = near(b);
+  if (sb <= sa) sb = starts[starts.indexOf(sa) + 1] ?? sa + 2;
+  return [sa, sb];
+}
+
+function toggleLoop() {
+  if (S.loop.a === null) {
+    // default loop: the 4 bars around the playhead
+    const i = Math.max(0, barAt(S.pos) - 1);
+    const bars = S.song.bars;
+    S.loop.a = bars[i]?.start ?? 0;
+    S.loop.b = bars[Math.min(bars.length - 1, i + 3)]?.end ?? S.loop.a + 4;
+  }
+  S.loop.on = !S.loop.on;
+  if (S.playing) restart();
+  renderTransport();
+  redraw();
+}
+
+function renderTransport() {
+  $("#loop").classList.toggle("on", S.loop.on);
+  $("#loopinfo").textContent = S.loop.a === null ? "在小节栏上拖选设置" : `小节 ${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
+  $("#click").classList.toggle("on", !!S.mix.click && audible("click"));
+  $("#play").textContent = S.playing ? "❚❚" : "▶";
+}
+
+function updateClock() {
+  $("#clock").textContent = fmtTime(S.pos);
+  if (S.song) $("#barclock").textContent = `小节 ${barAt(S.pos)}`;
+}
+
+function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }
+
+// song time at an AudioContext time (wraps inside the loop)
+function songTimeAt(ctxT) {
+  const A = S.audio;
+  let t = A.startPos + (ctxT - A.startCtx);
+  if (loopActive() && A.startPos < S.loop.b && t >= S.loop.b) t = S.loop.a + ((t - S.loop.a) % (S.loop.b - S.loop.a));
+  return t;
+}
+
+function currentTime() { return S.playing ? songTimeAt(S.audio.ctx.currentTime) : S.pos; }
 
 async function buffer(src) {
   const A = S.audio;
@@ -519,72 +650,98 @@ async function buffer(src) {
   return A.loading[src];
 }
 
+function ensureCtx() {
+  const A = S.audio;
+  if (A.ctx) return;
+  A.ctx = new AudioContext();
+  A.master = A.ctx.createGain();
+  A.master.connect(A.ctx.destination);
+  const n = A.ctx.createBuffer(1, A.ctx.sampleRate, A.ctx.sampleRate);
+  const d = n.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  A.noise = n;
+}
+
 async function play() {
   const A = S.audio;
-  if (!A.ctx) {
-    A.ctx = new AudioContext();
-    const n = A.ctx.createBuffer(1, A.ctx.sampleRate, A.ctx.sampleRate);
-    const d = n.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    A.noise = n;
-  }
+  ensureCtx();
   await A.ctx.resume();
+  if (loopActive() && (S.pos < S.loop.a || S.pos >= S.loop.b)) S.pos = S.loop.a;
+  const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
   setStatus("解码音频…");
-  const bufs = await Promise.all([...A.enabled].map(async (s) => [s, await buffer(s)]));
+  const bufs = await Promise.all(ids.map(async (id) => [id, await buffer(id)]));
   setStatus("");
   const at = A.ctx.currentTime + 0.05;
-  for (const [, buf] of bufs) {
+  for (const id of Object.keys(S.mix)) gainNode(id).gain.value = audible(id) ? S.mix[id].vol : 0;
+  A.nodes = {};
+  for (const [id, buf] of bufs) {
     const node = A.ctx.createBufferSource();
     node.buffer = buf;
-    node.connect(A.ctx.destination);
+    if (loopActive()) { node.loop = true; node.loopStart = S.loop.a; node.loopEnd = S.loop.b; }
+    node.connect(gainNode(id));
     node.start(at, Math.max(0, S.pos));
-    A.nodes.push(node);
+    A.nodes[id] = node;
   }
   A.startCtx = at;
   A.startPos = S.pos;
-  A.schedPos = S.pos;
+  A.schedCtx = at;
+  S.playFrom = S.pos;
   S.playing = true;
-  $("#play").textContent = "❚❚";
-  A.timer = setInterval(schedule, 50);
+  A.timer = setInterval(schedule, 40);
   schedule();
+  renderTransport();
 }
 
 function stop() {
   const A = S.audio;
   if (S.playing) S.pos = currentTime();
-  for (const n of A.nodes) try { n.stop(); } catch {}
-  A.nodes = [];
+  for (const n of Object.values(A.nodes)) try { n.stop(); } catch {}
+  A.nodes = {};
   clearInterval(A.timer);
   S.playing = false;
-  $("#play").textContent = "▶";
+  renderTransport();
   redraw();
 }
 
 function restart() { stop(); play(); }
-function seek(t) { S.pos = Math.max(0, t); $("#clock").textContent = fmtTime(S.pos); if (S.playing) restart(); else redraw(); }
+function seek(t) { S.pos = Math.max(0, t); updateClock(); if (S.playing) restart(); else redraw(); }
 
-function toggleSource(src) {
-  const A = S.audio;
-  A.enabled.has(src) ? A.enabled.delete(src) : A.enabled.add(src);
-  if (S.playing) restart();
-}
-
-// lookahead scheduler for the synthesized drum voices
+// lookahead scheduler for synthesized voices and the metronome, aware of loop wrap-around
 function schedule() {
   const A = S.audio;
-  const now = currentTime(), until = now + 0.25;
-  const pick = (list, rowOf) => list.filter((n) => n.t >= A.schedPos && n.t < until).forEach((n) => voice(rowOf(n), A.startCtx + (n.t - A.startPos), n));
-  if (A.synthHits) pick(S.song.hits, (n) => n.row);
-  if (A.synthRef && S.song.reference) pick(S.song.reference, (n) => n.row);
-  A.schedPos = until;
+  const c1 = A.ctx.currentTime + 0.25;
+  let c = A.schedCtx;
+  while (c < c1 - 1e-6) {
+    const s = songTimeAt(c);
+    let end = c1;
+    if (loopActive() && A.startPos < S.loop.b) end = Math.min(c1, c + (S.loop.b - s));
+    const sB = s + (end - c);
+    const at = (t) => c + (t - s);
+    if (audible("synthHits")) for (const n of S.song.hits) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthHits");
+    if (audible("synthRef") && S.song.reference) for (const n of S.song.reference) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthRef");
+    if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= s && bt < sB) clickAt(at(bt), k === 0); });
+    c = end + 1e-6;
+  }
+  A.schedCtx = c1;
 }
 
-function voice(row, when, n) {
+function clickAt(when, accent) {
+  const ctx = S.audio.ctx;
+  if (when < ctx.currentTime) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = accent ? 1760 : 1180;
+  g.gain.setValueAtTime(accent ? 0.9 : 0.55, when);
+  g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
+  o.connect(g).connect(gainNode("click"));
+  o.start(when); o.stop(when + 0.06);
+}
+
+function voice(row, when, n, ch) {
   const A = S.audio, ctx = A.ctx;
   if (when < ctx.currentTime) return;
   const vel = Math.min(1, (n.vel ?? 100) / 127);
   const out = ctx.createGain();
-  out.connect(ctx.destination);
+  out.connect(gainNode(ch));
   const env = (g, peak, dur) => { g.gain.setValueAtTime(peak, when); g.gain.exponentialRampToValueAtTime(0.001, when + dur); };
   const noise = (type, freq, dur, peak) => {
     const src = ctx.createBufferSource(); src.buffer = A.noise;
@@ -622,6 +779,12 @@ function zoom(factor, anchorX) {
 
 function init() {
   $("#play").onclick = () => (S.playing ? stop() : play());
+  $("#stop").onclick = () => { stop(); seek(S.playFrom); };
+  $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);
+  $("#loop").onclick = () => toggleLoop();
+  $("#click").onclick = () => { const c = S.mix.click; c.mute = !c.mute; applyMixer(); };
+  // keep horizontal trackpad swipes from turning into browser back / forward
+  window.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, { passive: false });
   $("#zoom-in").onclick = () => zoom(1.5, (S.lanes[0]?.canvas.clientWidth || 800) / 2);
   $("#zoom-out").onclick = () => zoom(1 / 1.5, (S.lanes[0]?.canvas.clientWidth || 800) / 2);
   $("#follow").onchange = (e) => (S.follow = e.target.checked);
@@ -636,6 +799,8 @@ function init() {
   $("#spec-src").onchange = (e) => { S.specSrc = e.target.value; buildLanes(); };
   $("#song").onchange = (e) => loadSong(e.target.value);
   window.addEventListener("resize", resize);
+  document.addEventListener("click", (e) => { if (e.target.closest(".strip") && !e.target.matches("input")) onMixerInput(e); });
+  document.addEventListener("input", (e) => { if (e.target.closest(".strip")) onMixerInput(e); });
   window.addEventListener("hashchange", () => {
     const id = decodeURIComponent((location.hash.match(/song=([^&]+)/) || [])[1] || "");
     if (id && id !== S.songId) { $("#song").value = id; loadSong(id); }
@@ -671,6 +836,8 @@ function init() {
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
     else if (e.key === "Home") seek(0);
+    else if (e.key === "l" || e.key === "L") toggleLoop();
+    else if (e.key === "c" || e.key === "C") { if (S.mix.click) { S.mix.click.mute = !S.mix.click.mute; applyMixer(); } }
     else if (e.key === "ArrowRight") { S.t0 += viewSec() * 0.25; redraw(); }
     else if (e.key === "ArrowLeft") { S.t0 = Math.max(0, S.t0 - viewSec() * 0.25); redraw(); }
   });
@@ -757,7 +924,7 @@ function buildTemplateLane() {
   rowsEl.innerHTML = rows.map((r) => {
     const st = S.tpl?.state.templates.find((t) => t.name === r.name);
     const n = st ? st.exemplars.length : 0;
-    const playing = r.k !== undefined && S.audio.enabled.has(`tpl:${r.k}`);
+    const playing = r.k !== undefined && isOn(`tpl:${r.k}`);
     return `<span class="tplrow" style="height:${TPL_ROW_H}px" data-name="${r.name}">
       <b>${r.free ? "未命名 " + r.name : r.name}</b>
       <small>${r.free ? "" : r.pending ? "待计算" : `${n} 个样本`}</small>
@@ -825,8 +992,8 @@ async function onTemplateButton(b) {
     } else if (a === "del") {
       if (confirm(`删除音色 ${b.dataset.name}？`)) afterEdit(await postJSON("/templates/delete", { name: b.dataset.name }));
     } else if (a === "play") {
-      toggleSource(`tpl:${b.dataset.k}`);
-      b.className = S.audio.enabled.has(`tpl:${b.dataset.k}`) ? "on" : "";
+      toggleSource(`tpl:${b.dataset.k}`, `模板 ${b.closest(".tplrow")?.dataset.name || b.dataset.k}`);
+      b.className = isOn(`tpl:${b.dataset.k}`) ? "on" : "";
     } else if (a === "prev" || a === "next") {
       const checks = S.tpl?.result?.checks || [];
       if (!checks.length) return;
@@ -1029,14 +1196,14 @@ function closeLabelMenu() { $("#labelmenu")?.remove(); window.removeEventListene
 async function playSnippets(times, src = "drums") {
   // play short excerpts (−50 ms … +350 ms) one after another, to hear whether samples sound alike
   const A = S.audio;
-  if (!A.ctx) { A.ctx = new AudioContext(); }
+  ensureCtx();
   await A.ctx.resume();
   const buf = await buffer(src);
   let at = A.ctx.currentTime + 0.05;
   for (const t of times) {
     const n = A.ctx.createBufferSource();
     n.buffer = buf;
-    n.connect(A.ctx.destination);
+    n.connect(A.master);
     n.start(at, Math.max(0, t - 0.05), 0.4);
     at += 0.55;
   }
