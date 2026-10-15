@@ -7,6 +7,7 @@ Serves the static front-end plus a small JSON/binary API over the work/ director
 
 import argparse
 import io
+import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -59,9 +60,50 @@ def song(song_id: str):
     return data.song_payload(_song_dir(song_id))
 
 
+RATES = [round(0.8 + 0.05 * i, 2) for i in range(9)]  # 0.80 … 1.20
+STRETCH_CAP = 2 * 1024**3  # all songs' stretched audio together; least recently used is deleted beyond this
+
+
+def _stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
+    """Pitch-preserving time stretch: Rubber Band R3 ("finer") engine, encoded to AAC (~7 MB per 4-minute
+    track and speed), cached per song; ~15 s per track the first time."""
+    if abs(rate - 1.0) < 1e-6:
+        return path
+    if rate not in RATES:
+        raise HTTPException(400, f"rate must be one of {RATES}")
+    out = _cache(song_id) / "stretch" / f"{key}@{rate:.2f}.m4a"
+    if not out.exists() or out.stat().st_mtime < path.stat().st_mtime:
+        out.parent.mkdir(exist_ok=True)
+        wav = out.with_suffix(".part.wav")
+        r = subprocess.run(["rubberband", "-q", "-3", "-T", f"{rate}", str(path), str(wav)], capture_output=True)
+        if r.returncode != 0 or not wav.exists():
+            raise HTTPException(500, f"rubberband failed: {r.stderr.decode()[-300:]}")
+        tmp = out.with_suffix(".part.m4a")
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), "-ar", "44100", "-c:a", "aac", "-b:a", "192k", str(tmp)],
+                           capture_output=True)
+        wav.unlink(missing_ok=True)
+        if r.returncode != 0 or not tmp.exists():
+            raise HTTPException(500, f"ffmpeg failed: {r.stderr.decode()[-300:]}")
+        tmp.replace(out)
+        _trim_stretch_cache()
+    else:
+        out.touch()  # mark as recently used
+    return out
+
+
+def _trim_stretch_cache() -> None:
+    files = sorted(data.WORK.glob("*/ui_cache/stretch/*.m4a"), key=lambda f: f.stat().st_mtime)
+    total = sum(f.stat().st_size for f in files)
+    for f in files:
+        if total <= STRETCH_CAP:
+            break
+        total -= f.stat().st_size
+        f.unlink()
+
+
 @app.get("/api/songs/{song_id}/audio/{src}")
-def audio(song_id: str, src: str):
-    return FileResponse(_source(song_id, src))
+def audio(song_id: str, src: str, rate: float = 1.0):
+    return FileResponse(_stretched(song_id, _source(song_id, src), src, round(rate, 2)))
 
 
 def _cache(song_id: str) -> Path:
@@ -152,11 +194,11 @@ def templates_activations(song_id: str):
 
 
 @app.get("/api/songs/{song_id}/templates/audio/{k}")
-def templates_audio(song_id: str, k: int):
+def templates_audio(song_id: str, k: int, rate: float = 1.0):
     f = tpl.cache_dir(_song_dir(song_id)) / f"sep.{k}.wav"
     if not f.exists():
         raise HTTPException(404, "not computed")
-    return FileResponse(f)
+    return FileResponse(_stretched(song_id, f, f"tpl{k}", round(rate, 2)))
 
 
 class Exemplar(BaseModel):

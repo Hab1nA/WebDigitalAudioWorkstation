@@ -26,6 +26,7 @@ const S = {
            schedCtx: 0, timer: null, noise: null },
   mix: {},             // channel id -> {id, name, kind: buffer|synth|click, mute, solo, vol}
   loop: { on: false, a: null, b: null },
+  rate: 1,             // playback speed (pitch preserved; stretched audio comes from the server)
   playFrom: 0,
 };
 
@@ -601,6 +602,15 @@ function snapToBars(a, b) {
   return [sa, sb];
 }
 
+function setRate(rate) {
+  const was = S.playing;
+  if (was) stop();
+  S.rate = rate;
+  $("#rate").value = String(rate);
+  renderTransport();
+  if (was) play();
+}
+
 function toggleLoop() {
   if (S.loop.a === null) {
     // default loop: the 4 bars around the playhead
@@ -620,6 +630,7 @@ function renderTransport() {
   $("#loopinfo").textContent = S.loop.a === null ? "在小节栏上拖选设置" : `小节 ${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
   $("#click").classList.toggle("on", !!S.mix.click && audible("click"));
   $("#play").textContent = S.playing ? "❚❚" : "▶";
+  $("#rate").classList.toggle("changed", S.rate !== 1);
 }
 
 function updateClock() {
@@ -632,22 +643,25 @@ function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.lo
 // song time at an AudioContext time (wraps inside the loop)
 function songTimeAt(ctxT) {
   const A = S.audio;
-  let t = A.startPos + (ctxT - A.startCtx);
+  let t = A.startPos + (ctxT - A.startCtx) * S.rate;
   if (loopActive() && A.startPos < S.loop.b && t >= S.loop.b) t = S.loop.a + ((t - S.loop.a) % (S.loop.b - S.loop.a));
   return t;
 }
 
 function currentTime() { return S.playing ? songTimeAt(S.audio.ctx.currentTime) : S.pos; }
 
-async function buffer(src) {
+async function buffer(src, rate = 1) {
   const A = S.audio;
-  if (A.buffers[src]) return A.buffers[src];
-  if (!A.loading[src]) {
-    const url = src.startsWith("tpl:") ? api(`/templates/audio/${src.slice(4)}`) : api(`/audio/${src}`);
-    A.loading[src] = fetch(url).then((r) => r.arrayBuffer()).then((b) => A.ctx.decodeAudioData(b))
-      .then((buf) => (A.buffers[src] = buf));
+  const key = `${src}@${rate}`;
+  if (A.buffers[key]) return A.buffers[key];
+  if (!A.loading[key]) {
+    const base = src.startsWith("tpl:") ? api(`/templates/audio/${src.slice(4)}`) : api(`/audio/${src}`);
+    const url = rate === 1 ? base : `${base}?rate=${rate}`;
+    A.loading[key] = fetch(url).then((r) => { if (!r.ok) throw new Error(`${src}: ${r.status}`); return r.arrayBuffer(); })
+      .then((b) => A.ctx.decodeAudioData(b)).then((buf) => (A.buffers[key] = buf))
+      .catch((e) => { delete A.loading[key]; throw e; });
   }
-  return A.loading[src];
+  return A.loading[key];
 }
 
 function ensureCtx() {
@@ -668,8 +682,13 @@ async function play() {
   await A.ctx.resume();
   if (loopActive() && (S.pos < S.loop.a || S.pos >= S.loop.b)) S.pos = S.loop.a;
   const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
-  setStatus("解码音频…");
-  const bufs = await Promise.all(ids.map(async (id) => [id, await buffer(id)]));
+  const rate = S.rate;
+  const fresh = ids.some((id) => !A.buffers[`${id}@${rate}`]);
+  setStatus(rate !== 1 && fresh ? `变速 ${Math.round(rate * 100)}% 处理中（这个速度第一次使用，约 15–20 秒）…` : "解码音频…");
+  let bufs;
+  try { bufs = await Promise.all(ids.map(async (id) => [id, await buffer(id, rate)])); }
+  catch (e) { setStatus(`音频加载失败：${e.message}`); return; }
+  if (rate !== S.rate) return; // speed changed while loading
   setStatus("");
   const at = A.ctx.currentTime + 0.05;
   for (const id of Object.keys(S.mix)) gainNode(id).gain.value = audible(id) ? S.mix[id].vol : 0;
@@ -677,9 +696,9 @@ async function play() {
   for (const [id, buf] of bufs) {
     const node = A.ctx.createBufferSource();
     node.buffer = buf;
-    if (loopActive()) { node.loop = true; node.loopStart = S.loop.a; node.loopEnd = S.loop.b; }
+    if (loopActive()) { node.loop = true; node.loopStart = S.loop.a / rate; node.loopEnd = S.loop.b / rate; }
     node.connect(gainNode(id));
-    node.start(at, Math.max(0, S.pos));
+    node.start(at, Math.max(0, S.pos) / rate);
     A.nodes[id] = node;
   }
   A.startCtx = at;
@@ -714,9 +733,9 @@ function schedule() {
   while (c < c1 - 1e-6) {
     const s = songTimeAt(c);
     let end = c1;
-    if (loopActive() && A.startPos < S.loop.b) end = Math.min(c1, c + (S.loop.b - s));
-    const sB = s + (end - c);
-    const at = (t) => c + (t - s);
+    if (loopActive() && A.startPos < S.loop.b) end = Math.min(c1, c + (S.loop.b - s) / S.rate);
+    const sB = s + (end - c) * S.rate;
+    const at = (t) => c + (t - s) / S.rate;
     if (audible("synthHits")) for (const n of S.song.hits) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthHits");
     if (audible("synthRef") && S.song.reference) for (const n of S.song.reference) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthRef");
     if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= s && bt < sB) clickAt(at(bt), k === 0); });
@@ -782,6 +801,7 @@ function init() {
   $("#stop").onclick = () => { stop(); seek(S.playFrom); };
   $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);
   $("#loop").onclick = () => toggleLoop();
+  $("#rate").onchange = (e) => setRate(Number(e.target.value));
   $("#click").onclick = () => { const c = S.mix.click; c.mute = !c.mute; applyMixer(); };
   // keep horizontal trackpad swipes from turning into browser back / forward
   window.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, { passive: false });
@@ -837,6 +857,11 @@ function init() {
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
     else if (e.key === "Home") seek(0);
     else if (e.key === "l" || e.key === "L") toggleLoop();
+    else if (e.key === "[" || e.key === "]") {
+      const rates = [...$("#rate").options].map((o) => Number(o.value));
+      const i = rates.indexOf(S.rate) + (e.key === "]" ? 1 : -1);
+      if (i >= 0 && i < rates.length) setRate(rates[i]);
+    }
     else if (e.key === "c" || e.key === "C") { if (S.mix.click) { S.mix.click.mute = !S.mix.click.mute; applyMixer(); } }
     else if (e.key === "ArrowRight") { S.t0 += viewSec() * 0.25; redraw(); }
     else if (e.key === "ArrowLeft") { S.t0 = Math.max(0, S.t0 - viewSec() * 0.25); redraw(); }

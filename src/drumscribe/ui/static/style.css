@@ -105,3 +105,7 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 .strip input[type=range] { width: 56px; accent-color: var(--accent); }
 .trackhead .strip { background: none; border: 0; padding: 0; flex-wrap: wrap; }
 .trackhead .strip .cname { display: none; }
+
+.speed { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+.speed select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; font: inherit; }
+.speed select.changed { border-color: #ffb020; color: #ffb020; }
