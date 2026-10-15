@@ -133,3 +133,7 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 .vstrip.master { background: #262118; border-color: #5a4a2a; }
 .vstrip.master .cname { color: #f5c542; font-weight: 600; }
 .vstrip.master .vfader { accent-color: #f5c542; }
+
+#prep { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+#prep[hidden] { display: none; }
+#prepbar { width: 110px; height: 8px; accent-color: #ffb020; }

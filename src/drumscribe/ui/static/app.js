@@ -78,22 +78,28 @@ function buildLanes() {
   const song = S.song;
 
   const ruler = makeLane("ruler", `<span class="name">小节</span>`, 26, drawRuler);
-  ruler.canvas.addEventListener("mousedown", (e) => { S.rulerDrag = { x0: e.offsetX, x1: e.offsetX }; });
-  ruler.canvas.addEventListener("mousemove", (e) => {
-    if (!S.rulerDrag) return;
-    S.rulerDrag.x1 = e.offsetX;
-    if (Math.abs(S.rulerDrag.x1 - S.rulerDrag.x0) > 4) {
-      const [a, b] = snapToBars(tOf(Math.min(S.rulerDrag.x0, S.rulerDrag.x1)), tOf(Math.max(S.rulerDrag.x0, S.rulerDrag.x1)));
-      S.loop.a = a; S.loop.b = b; S.loop.on = true; renderTransport(); redraw();
-    }
+  // click = seek; drag = loop region. Tracked on the window so the pointer may leave the ruler while dragging.
+  ruler.canvas.addEventListener("mousedown", (e) => {
+    const rect = ruler.canvas.getBoundingClientRect();
+    const xOfEvent = (ev) => Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+    const d = { x0: xOfEvent(e), x1: xOfEvent(e) };
+    const move = (ev) => {
+      d.x1 = xOfEvent(ev);
+      if (Math.abs(d.x1 - d.x0) > 4) {
+        const [a, b] = snapToBars(tOf(Math.min(d.x0, d.x1)), tOf(Math.max(d.x0, d.x1)));
+        S.loop.a = a; S.loop.b = b; S.loop.on = true; renderTransport(); redraw();
+      }
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      if (Math.abs(d.x1 - d.x0) <= 4) seek(tOf(d.x0));
+      else if (S.playing) seek(S.loop.a);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    e.preventDefault();
   });
-  ruler.canvas.addEventListener("mouseup", (e) => {
-    const d = S.rulerDrag; S.rulerDrag = null;
-    if (!d) return;
-    if (Math.abs(d.x1 - d.x0) <= 4) seek(tOf(e.offsetX));
-    else if (S.playing) { S.pos = S.loop.a; restart(); }
-  });
-  ruler.canvas.addEventListener("mouseleave", () => { S.rulerDrag = null; });
 
   const waveSrcs = song.sources.filter((s) => s === "mix" || s === "drums" || S.showStems);
   for (const src of waveSrcs) {
@@ -683,8 +689,48 @@ function setRate(rate) {
   if (was) stop();
   S.rate = rate;
   $("#rate").value = String(rate);
+  $("#rate").blur(); // otherwise Space would open the dropdown instead of playing
   renderTransport();
   if (was) play();
+  else prepare(rate).catch(() => {}); // start stretching right away, before Play is pressed
+}
+
+// Make sure every audible track is decoded at this speed; shows a progress bar while the server stretches.
+function prepare(rate) {
+  const A = S.audio;
+  ensureCtx();
+  const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
+  const missing = ids.filter((id) => !A.buffers[`${id}@${rate}`]);
+  const job = Promise.all(ids.map(async (id) => [id, await buffer(id, rate)]));
+  if (missing.length) showPrep(rate, missing, job);
+  return job; // [[channel id, AudioBuffer], ...]
+}
+
+function showPrep(rate, ids, job) {
+  const el = $("#prep"), bar = $("#prepbar"), txt = $("#preptext");
+  const dur = S.song?.duration || 240;
+  // Rubber Band R3 takes ~0.06 s per second of audio (tracks run in parallel); plus download + decode
+  const expected = rate === 1 ? 2 : dur * 0.07 + 3;
+  const t0 = performance.now();
+  el.hidden = false;
+  clearInterval(S.prepTimer);
+  const what = rate === 1 ? "加载音频" : `变速 ${Math.round(rate * 100)}% 处理中`;
+  const tick = () => {
+    const e = (performance.now() - t0) / 1000;
+    bar.value = Math.min(0.95, e / expected);
+    txt.textContent = `${what}（${ids.length} 条音轨）· 约剩 ${Math.max(1, Math.round(expected - e))} 秒`;
+  };
+  tick();
+  S.prepTimer = setInterval(tick, 250);
+  job.then(() => {
+    clearInterval(S.prepTimer);
+    bar.value = 1;
+    txt.textContent = `${Math.round(rate * 100)}% 就绪`;
+    setTimeout(() => { if (bar.value === 1) el.hidden = true; }, 1500);
+  }, (err) => {
+    clearInterval(S.prepTimer);
+    txt.textContent = `处理失败：${err.message}`;
+  });
 }
 
 function toggleLoop() {
@@ -705,7 +751,7 @@ function renderTransport() {
   $("#loop").classList.toggle("on", S.loop.on);
   $("#loopinfo").textContent = S.loop.a === null ? "在小节栏上拖选设置" : `小节 ${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
   $("#click").classList.toggle("on", !!S.mix.click && audible("click"));
-  $("#play").textContent = S.playing ? "❚❚" : "▶";
+  $("#play").textContent = S.playing ? "❚❚" : S.pending ? "…" : "▶";
   $("#rate").classList.toggle("changed", S.rate !== 1);
 }
 
@@ -762,15 +808,14 @@ async function play() {
   ensureCtx();
   await A.ctx.resume();
   if (loopActive() && (S.pos < S.loop.a || S.pos >= S.loop.b)) S.pos = S.loop.a;
-  const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
   const rate = S.rate;
-  const fresh = ids.some((id) => !A.buffers[`${id}@${rate}`]);
-  setStatus(rate !== 1 && fresh ? `变速 ${Math.round(rate * 100)}% 处理中（这个速度第一次使用，约 15–20 秒）…` : "解码音频…");
+  S.pending = true;
+  renderTransport();
   let bufs;
-  try { bufs = await Promise.all(ids.map(async (id) => [id, await buffer(id, rate)])); }
-  catch (e) { setStatus(`音频加载失败：${e.message}`); return; }
-  if (rate !== S.rate) return; // speed changed while loading
-  setStatus("");
+  try { bufs = await prepare(rate); }
+  catch (e) { S.pending = false; renderTransport(); setStatus(`音频加载失败：${e.message}`); return; }
+  S.pending = false;
+  if (rate !== S.rate || S.playing) { renderTransport(); return; } // speed changed or started again while loading
   const at = A.ctx.currentTime + 0.05;
   for (const id of Object.keys(S.mix)) gainNode(id).gain.value = audible(id) ? S.mix[id].vol : 0;
   A.nodes = {};
@@ -804,23 +849,35 @@ function stop() {
 }
 
 function restart() { stop(); play(); }
-function seek(t) { S.pos = Math.max(0, t); updateClock(); if (S.playing) restart(); else redraw(); }
+function seek(t) {
+  // stop() saves the current playhead, so the new position must be set after it
+  const was = S.playing;
+  if (was) stop();
+  S.pos = Math.max(0, t);
+  updateClock();
+  if (was) play(); else redraw();
+}
 
 // lookahead scheduler for synthesized voices and the metronome, aware of loop wrap-around
 function schedule() {
   const A = S.audio;
   const c1 = A.ctx.currentTime + 0.25;
-  let c = A.schedCtx;
-  while (c < c1 - 1e-6) {
-    const s = songTimeAt(c);
-    let end = c1;
-    if (loopActive() && A.startPos < S.loop.b) end = Math.min(c1, c + (S.loop.b - s) / S.rate);
+  let c = A.schedCtx, s = songTimeAt(c);
+  for (let guard = 0; c < c1 - 1e-9 && guard < 64; guard++) {
+    let end = c1, wraps = false;
+    if (loopActive() && A.startPos < S.loop.b) {
+      const toEnd = c + Math.max(0, S.loop.b - s) / S.rate;
+      if (toEnd <= c1) { end = toEnd; wraps = true; }
+    }
     const sB = s + (end - c) * S.rate;
-    const at = (t) => c + (t - s) / S.rate;
+    const c0 = c, s0 = s;
+    const at = (t) => c0 + (t - s0) / S.rate;
     if (audible("synthHits")) for (const n of S.song.hits) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthHits");
     if (audible("synthRef") && S.song.reference) for (const n of S.song.reference) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthRef");
     if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= s && bt < sB) clickAt(at(bt), k === 0); });
-    c = end + 1e-6;
+    // after the loop end the song position is exactly the loop start, so its first beat is not skipped
+    c = end;
+    s = wraps ? S.loop.a : sB;
   }
   A.schedCtx = c1;
 }
@@ -828,6 +885,7 @@ function schedule() {
 function clickAt(when, accent) {
   const ctx = S.audio.ctx;
   if (when < ctx.currentTime) return;
+  if (window.__dsDebug) window.__dsDebug.push({ when, accent, song: songTimeAt(when) });
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.frequency.value = accent ? 1760 : 1180;
   g.gain.setValueAtTime(accent ? 0.9 : 0.55, when);
@@ -932,7 +990,8 @@ function init() {
   }, { passive: false });
 
   window.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "SELECT") return;
+    if (e.target.tagName === "SELECT" && e.code !== "Space") return;
+    if (e.target.tagName === "SELECT") e.target.blur();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redoEdit() : undoEdit(); return; }
     const digit = e.code.startsWith("Digit") ? e.code.slice(5) : null;
     if (digit && digit !== "0" && S.hoverHit) {
