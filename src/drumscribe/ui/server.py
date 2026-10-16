@@ -15,7 +15,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 import soundfile as sf
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from .. import review, templates as tpl
 from ..events import Transcription
-from . import data
+from . import data, jobs
 
 STATIC = Path(__file__).parent / "static"
 PEAKS_PER_SEC = 200
@@ -54,6 +54,77 @@ def _source(song_id: str, src: str) -> Path:
 @app.get("/api/songs")
 def songs():
     return data.song_list()
+
+
+# ------------------------------------------------------------------ library: song list + import queue
+
+
+@app.on_event("startup")
+def _start_jobs() -> None:
+    jobs.start()
+
+
+@app.get("/api/library")
+def library():
+    """Songs with a transcription, plus songs still being imported; and the import jobs."""
+    active = jobs.active_songs()
+    songs = []
+    for d in data.song_dirs():
+        e = data.library_entry(d)
+        e["job"] = active.pop(d.name, None)
+        songs.append(e)
+    for sid, job in active.items():  # not transcribed yet
+        songs.append({"id": sid, "has_reference": False, "audio_ok": True, "duration": None, "stages": {},
+                      "edits": {"ops": 0, "minutes": 0}, "touched": job["created"], "job": job})
+    return {"songs": songs, "jobs": jobs.snapshot(), "stages": jobs.stages()}
+
+
+@app.get("/api/library/{song_id}/stats")
+def library_stats(song_id: str):
+    return data.library_stats(_song_dir(song_id))
+
+
+@app.post("/api/library/import")
+async def library_import(request: Request, name: str):
+    """Raw audio file in the body (no multipart); saved to library/ and queued for the full pipeline."""
+    fname = Path(name).name
+    if not fname or Path(fname).suffix.lower() not in jobs.AUDIO_EXT:
+        raise HTTPException(400, f"audio file expected ({', '.join(jobs.AUDIO_EXT)})")
+    sid = jobs.song_id_for(fname)
+    if sid.startswith("_") or (data.WORK / sid).exists() or sid in jobs.active_songs():
+        raise HTTPException(409, f"「{sid}」已经在曲目库里了")
+    jobs.LIBRARY.mkdir(exist_ok=True)
+    dest = jobs.LIBRARY / fname
+    tmp = dest.with_name(dest.name + ".part")
+    with tmp.open("wb") as f:
+        async for chunk in request.stream():
+            f.write(chunk)
+    if tmp.stat().st_size == 0:
+        tmp.unlink()
+        raise HTTPException(400, "empty file")
+    tmp.replace(dest)
+    return jobs.add(dest)
+
+
+class JobRef(BaseModel):
+    id: str
+
+
+@app.post("/api/library/jobs/{action}")
+def library_job(action: str, ref: JobRef):
+    try:
+        if action == "cancel":
+            return jobs.cancel(ref.id)
+        if action == "retry":
+            return jobs.retry(ref.id)
+        if action == "dismiss":
+            jobs.dismiss(ref.id)
+            return {"ok": True}
+    except KeyError:
+        raise HTTPException(404, "no such job")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    raise HTTPException(404, f"unknown action {action}")
 
 
 @app.get("/api/songs/{song_id}")

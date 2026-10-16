@@ -8,7 +8,8 @@
 </head>
 <body>
   <header id="toolbar">
-    <select id="song" title="歌曲"></select>
+    <button id="to-library" title="回到曲目库">← 曲目库</button>
+    <span id="songtitle"></span>
     <span class="sep"></span>
     <button id="zoom-out" title="缩小（-）">−</button>
     <button id="zoom-in" title="放大（+）">+</button>
@@ -32,6 +33,7 @@
     <label><input type="checkbox" id="show-stems"> 鼓内子轨</label>
     <span id="status"></span>
   </header>
+  <section id="library" hidden></section>
   <div id="workspace">
     <main id="lanes"></main>
     <aside id="review" hidden></aside>

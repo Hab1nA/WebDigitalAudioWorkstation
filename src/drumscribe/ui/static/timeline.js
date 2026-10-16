@@ -1,0 +1,438 @@
+import { loadPeaks } from "./app.js";
+import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
+import { buildSampleLane, editOp, labelKeys, openAddMenu, openLabelMenu } from "./edit.js";
+import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvSuggestion } from "./review.js";
+import { updateScore } from "./score.js";
+import { $, DPR, ROW_COLOR, ROW_LABEL, S, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, tOf, viewSec, xOf } from "./state.js";
+import { buildTemplateLane } from "./templates.js";
+
+// ------------------------------------------------------------------ lanes
+
+export function makeLane(cls, labelHTML, height, draw, extra = {}) {
+  const el = document.createElement("div");
+  el.className = `lane ${cls}`;
+  const label = document.createElement("div");
+  label.className = "label";
+  label.innerHTML = labelHTML;
+  const canvas = document.createElement("canvas");
+  canvas.style.height = `${height}px`;
+  el.append(label, canvas);
+  $("#lanes").append(el);
+  const lane = { el, label, canvas, height, draw, ...extra };
+  S.lanes.push(lane);
+  return lane;
+}
+
+export function buildLanes() {
+  $("#lanes").innerHTML = "";
+  S.lanes = [];
+  const song = S.song;
+
+  const ruler = makeLane("ruler", `<span class="name">小节</span>`, 26, drawRuler);
+  // click = seek; drag = loop region. Tracked on the window so the pointer may leave the ruler while dragging.
+  ruler.canvas.addEventListener("mousedown", (e) => {
+    const rect = ruler.canvas.getBoundingClientRect();
+    const xOfEvent = (ev) => Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+    const d = { x0: xOfEvent(e), x1: xOfEvent(e) };
+    const move = (ev) => {
+      d.x1 = xOfEvent(ev);
+      if (Math.abs(d.x1 - d.x0) > 4) {
+        const [a, b] = snapToBars(tOf(Math.min(d.x0, d.x1)), tOf(Math.max(d.x0, d.x1)));
+        S.loop.a = a; S.loop.b = b; S.loop.on = true; renderTransport(); redraw();
+      }
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      if (Math.abs(d.x1 - d.x0) <= 4) seek(tOf(d.x0));
+      else if (S.playing) seek(S.loop.a);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
+
+  const waveSrcs = song.sources.filter((s) => s === "mix" || s === "drums" || S.showStems);
+  for (const src of waveSrcs) {
+    const lane = makeLane("wave", `<span class="name">${src === "mix" ? "原曲" : src === "drums" ? "鼓轨" : src}</span>`,
+      src === "mix" || src === "drums" ? 56 : 40, (c, w, h) => drawWave(c, w, h, src));
+    const head = document.createElement("div");
+    head.className = "trackhead";
+    head.dataset.ch = src;
+    lane.label.append(head);
+    loadPeaks(src);
+  }
+
+  makeLane("spec", `<span class="name">频谱</span><span>${S.specSrc}</span>`, 200, drawSpec);
+
+  const rowH = 18;
+  const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * song.rows.length + 4, drawRoll, { rowH });
+  const rowLabels = document.createElement("div");
+  rowLabels.className = "rowlabels";
+  rowLabels.innerHTML = song.rows.map((r) => `<span style="height:${rowH}px;color:${ROW_COLOR[r]}">${ROW_LABEL[r]}</span>`).join("");
+  roll.label.innerHTML = "";
+  roll.label.append(rowLabels);
+  roll.label.style.justifyContent = "flex-start";
+  roll.label.style.paddingTop = "2px";
+  roll.canvas.addEventListener("mousemove", (e) => {
+    if (S.drag) {
+      if (Math.abs(e.offsetX - S.drag.x0) > 4) S.drag.moved = true;
+      S.drag.t = tOf(e.offsetX);
+      redraw();
+      return;
+    }
+    hoverRoll(roll, e);
+  });
+  roll.canvas.addEventListener("mousedown", (e) => {
+    if (S.hoverHit && !$("#labelmenu")) S.drag = { hit: S.hoverHit, x0: e.offsetX, t: S.hoverHit.t, moved: false };
+  });
+  roll.canvas.addEventListener("mouseup", (e) => {
+    const d = S.drag;
+    S.drag = null;
+    if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t }, "已移动"); return; }
+    if (d) { openLabelMenu(d.hit, e.clientX, e.clientY); return; }
+    const row = S.song.rows[Math.floor((e.offsetY - 2) / roll.rowH)];
+    if (row && !$("#labelmenu")) openAddMenu(row, tOf(e.offsetX), e.clientX, e.clientY);
+  });
+  roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
+
+  buildTemplateLane();
+
+  buildSampleLane();
+
+  makeLane("score", `<span class="name">谱面</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "量化结果"}</span>`, 130, drawScore);
+
+  renderMixer();
+  renderReview();
+  resize();
+}
+
+export function resize() {
+  for (const l of S.lanes) {
+    if (!l.canvas.isConnected) continue;
+    const w = l.canvas.clientWidth, h = l.height;
+    l.canvas.width = Math.round(w * DPR);
+    l.canvas.height = Math.round(h * DPR);
+  }
+  redraw();
+}
+
+export function render() {
+  if (S.playing) {
+    S.pos = currentTime();
+    stopAtEnd();
+    if (S.follow) {
+      const v = viewSec();
+      if (S.pos > S.t0 + v * 0.85 || S.pos < S.t0) S.t0 = Math.max(0, S.pos - v * 0.15);
+    }
+    updateClock();
+    S.dirty = true;
+  }
+  if (S.dirty) drawAll();
+  updateScore();
+  updateMeters();
+  requestAnimationFrame(render);
+}
+
+export function drawAll() {
+  if (!S.song) return;
+  S.dirty = false;
+  for (const l of S.lanes) {
+    if (!l.canvas.isConnected) continue;
+    const c = l.canvas.getContext("2d");
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const w = l.canvas.clientWidth, h = l.height;
+    c.clearRect(0, 0, w, h);
+    l.draw(c, w, h, l);
+    if (S.loop.a !== null) {
+      c.fillStyle = S.loop.on ? "rgba(106,168,255,0.10)" : "rgba(255,255,255,0.04)";
+      c.fillRect(xOf(S.loop.a), 0, (S.loop.b - S.loop.a) * S.pps, h);
+      if (l.draw === drawRuler) {
+        c.fillStyle = S.loop.on ? "#6aa8ff" : "#555b68";
+        c.fillRect(xOf(S.loop.a), 0, (S.loop.b - S.loop.a) * S.pps, 4);
+      }
+    }
+    drawPlayhead(c, h);
+  }
+}
+
+// ------------------------------------------------------------------ drawing
+
+export function visibleBars(w) {
+  const a = S.t0, b = tOf(w);
+  return S.song.bars.map((bar, i) => ({ ...bar, n: i + 1 })).filter((bar) => bar.end >= a && bar.start <= b);
+}
+
+export function drawMasks(c, w, h) {
+  for (const [a, b] of S.song.masks || []) {
+    const x0 = Math.max(0, xOf(a)), x1 = Math.min(w, xOf(b));
+    if (x1 <= x0) continue;
+    c.save();
+    c.fillStyle = "rgba(138,144,160,0.14)";
+    c.fillRect(x0, 0, x1 - x0, h);
+    c.strokeStyle = "rgba(138,144,160,0.25)";
+    c.beginPath();
+    for (let x = x0 - h; x < x1; x += 10) { c.moveTo(Math.max(x, x0), Math.max(0, x0 - x)); c.lineTo(Math.min(x + h, x1), h - Math.max(0, x + h - x1)); }
+    c.stroke();
+    c.restore();
+  }
+}
+
+export function drawGrid(c, w, h, { beats = true } = {}) {
+  drawMasks(c, w, h);
+  for (const bar of visibleBars(w)) {
+    if (beats && S.pps * (bar.end - bar.start) > 60) {
+      c.strokeStyle = "rgba(255,255,255,0.07)";
+      for (const t of bar.beats.slice(1)) line(c, xOf(t), 0, xOf(t), h);
+    }
+    c.strokeStyle = "rgba(255,255,255,0.28)";
+    line(c, xOf(bar.start), 0, xOf(bar.start), h);
+  }
+}
+
+export function line(c, x1, y1, x2, y2) {
+  c.beginPath();
+  c.moveTo(Math.round(x1) + 0.5, y1);
+  c.lineTo(Math.round(x2) + 0.5, y2);
+  c.stroke();
+}
+
+export function drawPlayhead(c, h) {
+  const x = xOf(S.pos);
+  c.strokeStyle = "#ff5c5c";
+  c.lineWidth = 1;
+  line(c, x, 0, x, h);
+}
+
+export function drawRuler(c, w, h) {
+  c.fillStyle = "#1e2026";
+  c.fillRect(0, 0, w, h);
+  const bars = visibleBars(w);
+  const barPx = S.pps * (S.song.bars[1]?.start - S.song.bars[0]?.start || 2);
+  const every = barPx > 40 ? 1 : barPx > 18 ? 2 : barPx > 8 ? 4 : 8;
+  c.font = "11px -apple-system, sans-serif";
+  for (const bar of bars) {
+    const x = xOf(bar.start);
+    c.strokeStyle = "rgba(255,255,255,0.35)";
+    line(c, x, h * 0.45, x, h);
+    if (bar.n % every === 0 || every === 1) {
+      c.fillStyle = "#d8dbe3";
+      c.fillText(String(bar.n), x + 3, 12);
+    }
+  }
+  // seconds ticks
+  c.fillStyle = "#8a90a0";
+  const step = S.pps > 60 ? 1 : S.pps > 15 ? 5 : 15;
+  for (let t = Math.ceil(S.t0 / step) * step; t < tOf(w); t += step) {
+    const x = xOf(t);
+    c.fillRect(Math.round(x), h - 4, 1, 4);
+    if (t % (step * 5) === 0) c.fillText(fmtTime(t).replace(/\.\d+$/, ""), x + 2, h - 5);
+  }
+}
+
+export function drawWave(c, w, h, src) {
+  drawGrid(c, w, h, { beats: false });
+  const pk = S.peaks[src];
+  if (!pk) return;
+  const pps = S.cfg.peaks_per_sec;
+  const mid = h / 2, amp = h / 2 - 2;
+  c.fillStyle = SRC_COLOR[src] || "#8fa3c8";
+  for (let x = 0; x < w; x++) {
+    const a = Math.floor(tOf(x) * pps), b = Math.max(a + 1, Math.floor(tOf(x + 1) * pps));
+    if (b <= 0 || a * 2 >= pk.length) continue;
+    let lo = 127, hi = -127;
+    for (let i = Math.max(0, a); i < b && i * 2 + 1 < pk.length; i++) {
+      if (pk[i * 2] < lo) lo = pk[i * 2];
+      if (pk[i * 2 + 1] > hi) hi = pk[i * 2 + 1];
+    }
+    if (hi < lo) continue;
+    c.fillRect(x, mid - (hi / 127) * amp, 1, Math.max(1, ((hi - lo) / 127) * amp));
+  }
+}
+
+export function drawSpec(c, w, h) {
+  const { spec_fps: fps, spec_tile_sec: tileSec } = S.cfg;
+  const first = Math.max(0, Math.floor(S.t0 / tileSec)), last = Math.floor(tOf(w) / tileSec);
+  c.imageSmoothingEnabled = S.pps < fps;
+  for (let i = first; i <= last; i++) {
+    const img = tile(i);
+    if (!img || !img.complete || !img.naturalWidth) continue;
+    const tStart = i * tileSec;
+    c.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, xOf(tStart), 0, (img.naturalWidth / fps) * S.pps, h);
+  }
+  drawGrid(c, w, h);
+  // frequency guide lines (mel axis)
+  c.fillStyle = "rgba(255,255,255,0.55)";
+  c.font = "10px -apple-system, sans-serif";
+  for (const f of [100, 500, 1000, 4000, 10000]) {
+    const y = h * (1 - melFrac(f));
+    c.fillRect(0, Math.round(y), 6, 1);
+    c.fillText(f >= 1000 ? `${f / 1000}k` : String(f), 8, y + 3);
+  }
+}
+
+export function melFrac(f) {
+  const m = (x) => 2595 * Math.log10(1 + x / 700);
+  return (m(f) - m(S.cfg.spec_fmin)) / (m(S.cfg.spec_fmax) - m(S.cfg.spec_fmin));
+}
+
+export function tile(i) {
+  const key = `${S.specSrc}:${i}`;
+  if (!S.tiles[key]) {
+    const img = new Image();
+    img.onload = redraw;
+    img.src = api(`/spec/${S.specSrc}/${i}.png`);
+    S.tiles[key] = img;
+  }
+  return S.tiles[key];
+}
+
+export function drawRoll(c, w, h, lane) {
+  const { rows, hits, reference } = S.song;
+  const rh = lane.rowH;
+  rows.forEach((r, i) => {
+    c.fillStyle = i % 2 ? "rgba(255,255,255,0.02)" : "rgba(255,255,255,0.045)";
+    c.fillRect(0, 2 + i * rh, w, rh);
+  });
+  drawGrid(c, w, h);
+  const rowY = Object.fromEntries(rows.map((r, i) => [r, 2 + i * rh + rh / 2]));
+  const a = S.t0 - 0.1, b = tOf(w) + 0.1;
+  const showRef = S.showRef && reference;
+
+  if (showRef) {
+    for (const n of reference) {
+      if (n.t < a || n.t > b) continue;
+      c.strokeStyle = n.status === "miss" ? "#ff5c6c" : "rgba(220,225,235,0.6)";
+      c.lineWidth = n.status === "miss" ? 2 : 1.2;
+      c.beginPath();
+      c.arc(xOf(n.t), rowY[n.row], rh / 2 - 3, 0, Math.PI * 2);
+      c.stroke();
+    }
+  }
+  const bw = Math.min(10, Math.max(3, S.pps * 0.02));
+  for (const n of hits) {
+    if (n.t < a || n.t > b) continue;
+    c.globalAlpha = 0.35 + 0.65 * Math.min(1, n.conf);
+    c.fillStyle = showRef && n.status ? STATUS_COLOR[n.status] : ROW_COLOR[n.row];
+    c.fillRect(xOf(n.t) - bw / 2, rowY[n.row] - rh / 2 + 4, bw, rh - 8);
+    c.globalAlpha = 1;
+    const fx = xOf(n.t) - bw / 2 - 2, fy = rowY[n.row] - rh / 2 + 2;
+    if (n.source === "taught" || n.source === "set" || n.source === "added") {
+      // taught = solid frame, set (this hit only) = dashed frame, added = frame + "+"
+      c.strokeStyle = "#ffffff"; c.lineWidth = 2;
+      if (n.source === "set") c.setLineDash([2, 2]);
+      c.strokeRect(fx, fy, bw + 4, rh - 4);
+      c.setLineDash([]);
+      c.lineWidth = 1;
+      if (n.source === "added") { c.fillStyle = "#ffffff"; c.font = "bold 10px sans-serif"; c.fillText("+", fx + bw + 5, fy + 8); }
+    } else if (n.source === "moved") {
+      c.fillStyle = "#ffffff"; c.fillRect(xOf(n.t) - 3, rowY[n.row] + rh / 2 - 4, 6, 1.5);
+    } else if (n.source === "model") { // relabelled by the song model: small white dot
+      c.fillStyle = "#ffffff";
+      c.beginPath(); c.arc(xOf(n.t), rowY[n.row] - rh / 2 + 3, 1.8, 0, Math.PI * 2); c.fill();
+    }
+    if (S.drag && S.drag.moved && S.drag.hit === n) {
+      c.globalAlpha = 0.5; c.fillStyle = "#ffffff";
+      c.fillRect(xOf(S.drag.t) - bw / 2, rowY[n.row] - rh / 2 + 4, bw, rh - 8); c.globalAlpha = 1;
+    }
+    if (S.hoverHit === n) { c.strokeStyle = "#6aa8ff"; c.strokeRect(xOf(n.t) - bw / 2 - 3, rowY[n.row] - rh / 2 + 1, bw + 6, rh - 2); }
+  }
+  c.globalAlpha = 1;
+  c.lineWidth = 1;
+  drawReviewMarks(c, rowY, rh);
+}
+
+export function hoverRoll(lane, e) {
+  if ($("#labelmenu")) return; // keep the menu readable
+  const { rows, hits, reference } = S.song;
+  const row = rows[Math.floor((e.offsetY - 2) / lane.rowH)];
+  const tt = $("#tooltip");
+  if (!row) { tt.hidden = true; return; }
+  const t = tOf(e.offsetX), tol = 6 / S.pps;
+  const near = (list) => list.filter((n) => n.row === row && Math.abs(n.t - t) < tol).sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t))[0];
+  const h = near(hits), r = S.showRef && reference ? near(reference) : null;
+  if (S.hoverHit !== h) { S.hoverHit = h || null; redraw(); }
+  const lines = [];
+  if (h) {
+    const name = S.song.label_names[h.label] || h.label;
+    const src = { taught: "你改的（作为样本）", set: "你改的（只改这一下）", added: "你添加的", moved: "你移动过",
+                  model: "本曲模型改判", base: "识别结果" }[h.source];
+    lines.push(`识别  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}${h.status ? `  [${{ ok: "正确", wrong: "类别错", fp: "多报", masked: "不评测" }[h.status]}]` : ""}`);
+    lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除`);
+  }
+  if (r) lines.push(`参考  ${fmtTime(r.t)}  ${r.name}${r.status === "miss" ? "  [漏报]" : ""}`);
+  const rv = rvOpen() ? rvItems().find((it) => (S.song.label_rows[it.label] || it.label) === row && Math.abs(it.t - t) < tol) : null;
+  if (rv) lines.push(`待确认  ${RV_KIND[rv.kind].label}：${rvSuggestion(rv)} · ${rv.note}`);
+  if (!lines.length) { tt.hidden = true; return; }
+  lines.push(`小节 ${barAt(t)}`);
+  tt.textContent = lines.join("\n");
+  tt.hidden = false;
+  tt.style.left = `${e.clientX + 14}px`;
+  tt.style.top = `${e.clientY + 14}px`;
+}
+
+export function barAt(t) {
+  const bars = S.song.bars;
+  let i = bars.findIndex((b) => b.start > t);
+  if (i === -1) i = bars.length;
+  return Math.max(1, i);
+}
+
+// Linear drum staff. step 0 = bottom line (E4); positions follow common drum notation.
+export const STAFF = {
+  kick: { step: 1 }, tom_low: { step: 3 }, snare: { step: 5 }, cross_stick: { step: 5, x: true }, tom_mid: { step: 6 }, tom_high: { step: 7 },
+  ride: { step: 8, x: true }, hh_closed: { step: 9, x: true }, hh_open: { step: 9, x: true, open: true },
+  crash: { step: 10, x: true },
+};
+
+export function drawScore(c, w, h) {
+  const gap = 9, bottom = h / 2 + 2 * gap + 6;
+  const yOf = (step) => bottom - (step * gap) / 2;
+  c.strokeStyle = "rgba(255,255,255,0.45)";
+  c.lineWidth = 1;
+  for (let i = 0; i < 5; i++) line(c, 0, yOf(i * 2), w, yOf(i * 2));
+  for (const bar of visibleBars(w)) {
+    line(c, xOf(bar.start), yOf(8), xOf(bar.start), yOf(0));
+    c.fillStyle = "#8a90a0";
+    c.font = "10px -apple-system, sans-serif";
+    c.fillText(String(bar.n), xOf(bar.start) + 2, yOf(8) - 26);
+    bar.subdivs?.forEach((sd, k) => {
+      if (sd === 3 || sd === 6) {
+        c.fillStyle = "#f0b43c";
+        c.fillText(String(sd), xOf(bar.beats[k]) + 3, yOf(12) - 10);
+      }
+    });
+  }
+  const a = S.t0 - 0.1, b = tOf(w) + 0.1;
+  const rx = Math.min(5, Math.max(2.5, S.pps * 0.012)), ry = rx * 0.75;
+  for (const n of S.song.notes) {
+    if (n.t < a || n.t > b) continue;
+    const pos = STAFF[n.row];
+    if (!pos) continue;
+    const x = xOf(n.t), y = yOf(pos.step);
+    c.strokeStyle = c.fillStyle = "#e6e9f0";
+    if (pos.step >= 10) line(c, x - rx - 3, yOf(10), x + rx + 3, yOf(10)); // ledger line for crash
+    if (pos.x) {
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(x - rx, y - ry); c.lineTo(x + rx, y + ry);
+      c.moveTo(x - rx, y + ry); c.lineTo(x + rx, y - ry);
+      c.stroke();
+      if (pos.open) { c.lineWidth = 1; c.beginPath(); c.arc(x, yOf(13), 2.5, 0, Math.PI * 2); c.stroke(); }
+      if (n.row === "crash") { c.lineWidth = 1; c.beginPath(); c.arc(x, y, rx + 1.5, 0, Math.PI * 2); c.stroke(); }
+    } else {
+      c.beginPath();
+      c.ellipse(x, y, rx, ry, -0.35, 0, Math.PI * 2);
+      c.fill();
+      if (n.row === "snare" && n.vel < 55) { // ghost note
+        c.font = `${Math.round(ry * 3)}px serif`;
+        c.fillText("(", x - rx - 5, y + ry + 1);
+        c.fillText(")", x + rx + 1, y + ry + 1);
+      }
+    }
+    c.lineWidth = 1;
+    c.strokeStyle = "rgba(230,233,240,0.7)";
+    if (n.row === "kick") line(c, x - rx + 0.5, y, x - rx + 0.5, y + 26);
+    else line(c, x + rx - 0.5, y, x + rx - 0.5, yOf(14));
+  }
+}

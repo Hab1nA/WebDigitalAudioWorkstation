@@ -218,3 +218,54 @@ def score_info(song_dir: Path, source: str | None = None) -> dict:
     times = [round(float(pm.tick_to_time(q * pm.resolution)) + ref.offset, 4) for q in range(end_q + 1)]
     return {"available": True, "source": "reference", "sources": sources, "title": entry["title"],
             "quarter_times": times}
+
+
+# ------------------------------------------------------------------ library (song list page)
+
+
+def _mtime(p: Path) -> float:
+    return p.stat().st_mtime if p.exists() else 0.0
+
+
+def library_entry(song_dir: Path) -> dict:
+    """Quick facts for the library page (no models, no replay)."""
+    import soundfile as sf
+
+    tr_path = transcription_path(song_dir)
+    audio = Path(json.loads(tr_path.read_text())["audio"])
+    try:
+        duration = round(sf.info(str(audio)).duration, 1)
+    except Exception:
+        duration = None
+    log = revision.load(song_dir)
+    edits = revision.summary(log)
+    touched = max(_mtime(tr_path), _mtime(revision.edits_path(song_dir)))
+    return {
+        "id": song_dir.name,
+        "has_reference": has_reference_score(song_dir) or _benchmark_entry(song_dir) is not None,
+        "audio_ok": audio.exists(),
+        "duration": duration,
+        "stages": {"stem": any(song_dir.glob("drums*.wav")), "transcription": True,
+                   "drumsep": any((song_dir / "drumsep").glob("*.wav")),
+                   "templates": (song_dir / "templates_cache" / "result.json").exists()},
+        "edits": {"ops": edits["head"], "minutes": edits["minutes"]},
+        "touched": touched,
+    }
+
+
+_stats_cache: dict[str, tuple[tuple, dict]] = {}
+
+
+def library_stats(song_dir: Path) -> dict:
+    """BPM / bars / hits / pending to-confirm items; cached until the transcription, edit log or templates change."""
+    key = (_mtime(transcription_path(song_dir)), _mtime(revision.edits_path(song_dir)),
+           _mtime(song_dir / "templates_cache" / "result.json"))
+    hit = _stats_cache.get(song_dir.name)
+    if hit and hit[0] == key:
+        return hit[1]
+    p = song_payload(song_dir)
+    stats = {"bpm": p["grid"]["bpm"], "bars": len(p["bars"]), "hits": len(p["hits"]),
+             "review": len(p["review"]["items"]), "review_templates": p["review"]["templates"],
+             "reference": p["reference_title"]}
+    _stats_cache[song_dir.name] = (key, stats)
+    return stats

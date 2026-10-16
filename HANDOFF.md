@@ -52,8 +52,9 @@ cd /Users/andy/dev/python/drum-transcriber
 | `templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示 |
 | `review.py` | 待确认清单（存疑 / 可能漏报 / 反拍假镲），决定记为编辑日志的 `review` 操作 |
 | `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
-| `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export` …） |
-| `ui/static/app.js` | 前端：时间轴各层、编辑交互、走带 / 调音台 / 变速 / 节拍器 |
+| `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
+| `ui/jobs.py` | 导入队列：后台逐首跑 `drumscribe.cli`，进度来自 CLI 的阶段输出，状态存 `work/_jobs.json` |
+| `ui/static/*.js` | 前端 ES 模块（无构建步骤）：`app.js` 入口（路由、加载、输入）、`state.js` 共享状态、`timeline.js` 各层绘制、`audio.js` 走带 / 调音台 / 变速 / 节拍器、`edit.js` 编辑、`templates.js`、`review.js`、`score.js`、`library.js` 曲目库 |
 
 ## 界面方向（2026-10-17 与用户讨论）
 

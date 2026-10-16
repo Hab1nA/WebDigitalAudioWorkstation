@@ -4,3 +4,4 @@ __pycache__/
 data/
 dataset/songs/
 .DS_Store
+library/
