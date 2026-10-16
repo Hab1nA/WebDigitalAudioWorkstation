@@ -1816,8 +1816,11 @@ function renderScore(tk, retried = false) {
   const sc = S.score;
   tk.setOptions({ breaks: "none", scale: S.scoreScale, adjustPageHeight: true, header: "none", footer: "none",
                   pageMarginTop: 30, pageMarginBottom: 10, pageMarginLeft: 20, pageMarginRight: 200 });
-  tk.loadData(sc.xml);
+  tk.loadData(prepareScoreXml(sc.xml));
+  const mei = tk.getMEI();
+  if (/head\.shape="(slash|square|rtriangle)"/.test(mei)) tk.loadData(mei.replace(/<note [^>]*>/g, fixNotehead));
   $("#scoresvg").innerHTML = tk.renderToSVG(1);
+  drawNoteheadMarks();
   const tm = tk.renderToTimemap({ includeMeasures: true });
   if (!Array.isArray(tm)) {
     // a toolkit left in a bad state: start a fresh one once
@@ -1834,7 +1837,10 @@ function renderScore(tk, retried = false) {
   for (const e of tm) {
     if (e.measureOn) {
       const r = barRect(e.measureOn);
-      if (r) measures.push({ q: e.qstamp, left: r.left - x0, right: r.right - x0 });
+      // bar number: the score's own (a multi-bar rest is one measure element spanning several numbers);
+      // the transcription export numbers a pickup 0, while the timeline calls it bar 1, so count from 1 there
+      const n = sc.source === "transcription" ? measures.length + 1 : Number(tk.getElementAttr(e.measureOn).n) || measures.length + 1;
+      if (r) measures.push({ q: e.qstamp, n, left: r.left - x0, right: r.right - x0 });
     }
     for (const nid of e.on || []) {
       const r = rect(nid);
@@ -1846,7 +1852,7 @@ function renderScore(tk, retried = false) {
   const last = measures.at(-1);
   if (last) byQ.set(last.q + 4, last.right);
   // bar numbers (Verovio stacks them all at the start of a single-line score, so they are drawn here)
-  $("#scorenums").innerHTML = measures.map((mm, i) => `<span style="left:${mm.left + 2}px">${i + 1}</span>`).join("");
+  $("#scorenums").innerHTML = measures.map((mm) => `<span style="left:${mm.left + 2}px">${mm.n}</span>`).join("");
   const points = [...byQ.entries()].sort((a, b) => a[0] - b[0]);
   sc.pq = points.map((a) => a[0]);
   sc.px = points.map((a) => a[1]);
@@ -1864,7 +1870,84 @@ function scoreBarAt(t) {
   const q = scoreQ(t), ms = S.score.measures;
   let i = ms.length - 1;
   while (i > 0 && ms[i].q > q + 1e-6) i--;
-  return q < (ms[0]?.q ?? 0) ? null : i + 1;
+  if (!ms.length || q < ms[0].q) return null;
+  // inside a multi-bar rest: count whole bars (all scores here are 4/4)
+  const n = ms[i].n + Math.floor((q - ms[i].q + 1e-6) / 4);
+  return ms[i + 1] ? Math.min(n, ms[i + 1].n - 1) : n;
+}
+
+// MusicXML as Verovio should see it for a one-line, follow-along score:
+//  - measure repeats (%) and multi-bar rests are written out: on one scrolling line the repeated bars are usually
+//    off screen, and every bar stays countable. The repeated measures still carry their notes in the file (only the
+//    <measure-style> says to show a repeat sign), and Verovio drops rehearsal marks / text in a multi-bar rest.
+//  - a rehearsal mark repeating the previous one is dropped (copied bars under a % sign)
+//  - articulations get an explicit placement on the stem side
+//  - cross stick "slashed" and china "other" noteheads are renamed so they survive import (see NOTEHEAD_FIX)
+function prepareScoreXml(xml) {
+  // a rehearsal mark repeating the previous one comes from bars copied inside a measure repeat (MuseScore hides
+  // it under the % sign); with the repeat written out only the first should show
+  let lastMark = null;
+  xml = xml.replace(/<direction\b[^>]*>(?:(?!<\/direction>)[\s\S])*?<rehearsal\b[^>]*>([^<]*)<\/rehearsal>[\s\S]*?<\/direction>/g, (d, text) => {
+    const dup = text.trim() === lastMark;
+    lastMark = text.trim();
+    return dup ? "" : d;
+  });
+  return xml.replace(/<measure-repeat\b[^>]*>[^<]*<\/measure-repeat>|<multiple-rest\b[^>]*>[^<]*<\/multiple-rest>/g, "")
+    .replace(/<measure-style>\s*<\/measure-style>/g, "")
+    // articulations without a placement go on the stem side, as MuseScore draws them (Verovio would put a hand's
+    // accent under the notehead, down among the kick notes); MuseScore only nudges them with offsets Verovio ignores
+    .replace(/<note\b[\s\S]*?<\/note>/g, (n) => {
+      const stem = (n.match(/<stem>(up|down)<\/stem>/) || [])[1];
+      if (!stem || !n.includes("<articulations")) return n;
+      return n.replace(/<(accent|staccato|tenuto|staccatissimo|strong-accent)\b(?![^>]*placement=)/g, `<$1 placement="${stem === "up" ? "above" : "below"}"`);
+    })
+    .replace(/<notehead([^>]*)>slashed<\/notehead>/g, "<notehead$1>square</notehead>")
+    .replace(/<notehead[^>]*>other<\/notehead>/g, "<notehead>triangle</notehead>");
+}
+
+// Drum noteheads Verovio 5.2 cannot draw from MusicXML (all three are in the user's MuseScore drum set):
+//   open hi-hat circle-x (imported as a slash), cross stick "slashed" and china "other" (both imported as plain
+//   noteheads, so they are renamed to square / triangle before import to tell them apart). Each becomes a plain or
+//   x notehead tagged with @type (Verovio copies it into the SVG class); the mark is drawn on after rendering.
+const NOTEHEAD_FIX = {
+  slash: ['head.shape="x"', "circlex"],      // open hi-hat: x + circle
+  square: ["", "slashed"],                   // cross stick: notehead + slash through it
+  rtriangle: ['head.shape="x"', "chinahat"], // china: x + hat
+};
+
+function fixNotehead(tag) {
+  const m = tag.match(/head\.shape="(slash|square|rtriangle)"/);
+  if (!m || /\btype="/.test(tag)) return tag;
+  const [shape, type] = NOTEHEAD_FIX[m[1]];
+  return tag.replace(m[0], `${shape} type="${type}"`.trim());
+}
+
+function drawNoteheadMarks() {
+  const NS = "http://www.w3.org/2000/svg";
+  const mark = (use, tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries({ fill: "none", stroke: "currentColor", ...attrs })) el.setAttribute(k, v);
+    use.parentNode.append(el);
+  };
+  // half / whole notes with an x head: Verovio draws an oval with an x inside (noteheadHalfWithX / WholeWithX), which
+  // reads as a plain half note; MuseScore draws an outlined x. Use the x glyph and hollow it out with a thin white x.
+  const xGlyph = document.querySelector('#scoresvg defs symbol[id^="E0A9"]')?.id;
+  if (xGlyph) {
+    for (const use of document.querySelectorAll('#scoresvg g.notehead use[*|href^="#E0B6"], #scoresvg g.notehead use[*|href^="#E0B5"]')) {
+      use.setAttributeNS("http://www.w3.org/1999/xlink", "href", `#${xGlyph}`);
+      use.setAttribute("href", `#${xGlyph}`);
+      const b = use.getBBox(), w = b.width, h = b.height, ix = w * 0.2, iy = h * 0.2;
+      mark(use, "path", { d: `M${b.x + ix},${b.y + iy}L${b.x + w - ix},${b.y + h - iy}M${b.x + ix},${b.y + h - iy}L${b.x + w - ix},${b.y + iy}`,
+                          stroke: "#fbfaf6", "stroke-width": w * 0.07, "stroke-linecap": "round" });
+    }
+  }
+  for (const use of document.querySelectorAll("#scoresvg g.note.circlex g.notehead use, #scoresvg g.note.slashed g.notehead use, #scoresvg g.note.chinahat g.notehead use")) {
+    const b = use.getBBox(), cls = use.closest("g.note").classList;
+    const x0 = b.x, x1 = b.x + b.width, y0 = b.y, y1 = b.y + b.height, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (cls.contains("circlex")) mark(use, "circle", { cx, cy, r: Math.max(b.width, b.height) * 0.62, "stroke-width": b.width * 0.11 });
+    else if (cls.contains("slashed")) mark(use, "line", { x1: x0 - b.width * 0.3, y1: y1 + b.height * 0.3, x2: x1 + b.width * 0.3, y2: y0 - b.height * 0.3, "stroke-width": b.width * 0.12 });
+    else mark(use, "polyline", { points: `${x0},${y0 - b.height * 0.15} ${cx},${y0 - b.height * 0.75} ${x1},${y0 - b.height * 0.15}`, "stroke-width": b.width * 0.14 });
+  }
 }
 
 function interp(xs, ys, x) {
