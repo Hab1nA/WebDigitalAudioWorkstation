@@ -23,19 +23,27 @@ def write_midi(bars: list[Bar], path: Path) -> None:
 
     meta_events: list[tuple[int, mido.MetaMessage]] = []
     notes: list[tuple[int, int, int, bool]] = []  # tick, note, vel, is_on
-    tick, prev_n = 0, None
+    # Keep audio time zero when the grid starts before/after the audio origin.
+    # A negative first beat represents a pickup crossing t=0.
+    first = bars[0].beats[0] if bars else None
+    tick = round(first.start / (first.end - first.start) * TPB) if first else 0
+    prev_n = None
     for bar in bars:
         if len(bar.beats) != prev_n:
-            meta_events.append((tick, mido.MetaMessage("time_signature", numerator=len(bar.beats), denominator=4)))
+            meta_events.append((max(0, tick), mido.MetaMessage("time_signature", numerator=len(bar.beats), denominator=4)))
             prev_n = len(bar.beats)
         for b in bar.beats:
-            meta_events.append((tick, mido.MetaMessage("set_tempo", tempo=int((b.end - b.start) * 1e6))))
+            meta_events.append((max(0, tick), mido.MetaMessage("set_tempo", tempo=int((b.end - b.start) * 1e6))))
             for slot, cell in b.slots.items():
                 t = tick + round(slot * TPB / b.subdiv)
+                # An onset snapped just before the audio boundary is kept at t=0.
+                t = max(0, t)
                 for inst, vel in cell.items():
                     notes += [(t, GM_NOTE[inst], vel, True), (t + TPB // 8, GM_NOTE[inst], 0, False)]
             tick += TPB
 
+    if first and first.start > 0:
+        meta_events.insert(0, (0, mido.MetaMessage("set_tempo", tempo=int((first.end - first.start) * 1e6))))
     for track, events in ((meta, meta_events), (drums, [(t, n, v, on) for t, n, v, on in sorted(notes, key=lambda e: (e[0], e[3]))])):
         last = 0
         for ev in events:

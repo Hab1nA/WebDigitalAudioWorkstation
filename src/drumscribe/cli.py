@@ -16,6 +16,8 @@ def main() -> None:
     ap.add_argument("--tag", help="name for this run's outputs (default: stem / mix / ext)")
     ap.add_argument("--no-fine", action="store_true", help="skip fine labels (open/closed hat, ride/crash, tom pitch)")
     ap.add_argument("--no-pdf", action="store_true")
+    ap.add_argument("--grid", choices=["auto", "tracked", "constant"], default="auto",
+                    help="beat grid: validated constant-tempo fit, tracker only, or forced constant fit")
     args = ap.parse_args()
     default_tag = "ext" if args.stem else "mix" if args.adt_input == "mix" else Path(args.separator).stem
     tag = args.tag or default_tag
@@ -60,7 +62,16 @@ def main() -> None:
     from .export import render_pdf, write_lilypond, write_midi
     from .quantize import quantize
 
-    bars = quantize(tr)
+    from .grid import fit_constant_grid
+
+    fit = fit_constant_grid(tr) if args.grid != "tracked" else None
+    if fit:
+        chosen = "constant" if fit.accepted or args.grid == "constant" else "tracked"
+        print(f"[grid] {chosen}: candidate {60 / fit.period:.3f} BPM, "
+              f"onset coverage {fit.coverage:.0%}; {fit.reason}")
+    else:
+        print("[grid] tracked")
+    bars = quantize(tr, grid_mode=args.grid)
     write_midi(bars, out / f"drums.{tag}.mid")
     ly = out / f"score.{tag}.ly"
     write_lilypond(bars, ly, title=args.audio.stem)

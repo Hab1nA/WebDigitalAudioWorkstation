@@ -22,6 +22,25 @@ uv run python -m drumscribe.timbre.fine loso    # 留一首验证细分效果
 
 流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → MDX23C-DrumSep 鼓内部分离 + 细分（开/闭镲、ride/crash、嗵鼓高/中/低）→ 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
 
+## 节拍与小节网格
+
+默认 `--grid auto`：以 Beat This! 的速度范围和正拍相位为起点，用高置信度底鼓/军鼓拟合恒定速度。
+只有全曲周期性、击打贴合率及各个 15 秒窗口都通过检查时才采用；否则回退到局部平滑的跟踪拍点。
+小节线在修复后的拍序上由重拍加权投票决定，默认仍是固定 4/4，不自动识别变拍号。
+原始 JSON 拍点不变，重新运行已有歌曲会从缓存重新计算网格，无需重跑分轨和检测。
+
+```bash
+uv run drumscribe "song.flac" --grid auto       # 默认：自动选择
+uv run drumscribe "song.flac" --grid tracked    # 使用跟踪拍点，适合检查回退结果
+uv run drumscribe "song.flac" --grid constant   # 强制使用恒速候选（仍需要足够的击打证据）
+uv run python -m drumscribe.grid_benchmark      # 对比两种网格，参考谱只参与评分
+uv run python -m unittest discover -s tests -v
+```
+
+拟合只搜索跟踪速度附近 ±8%，暂不修复整曲半速/倍速判断错误；短曲或底鼓/军鼓证据不足时自动回退。
+MIDI 保留音频时间起点；跨越音频起点的弱起拍允许负的网格起点，吸附到负时间的音符在 MIDI 中保留于 0 秒。
+验证结果见 [网格对比报告](docs/grid-benchmark.md)。
+
 ## 文档
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图
 - [docs/benchmark-findings.md](docs/benchmark-findings.md) — Benchmark 第一轮问题归纳（3 首手扒谱）

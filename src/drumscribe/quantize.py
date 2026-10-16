@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .events import Transcription
+from .grid import bar_phase, fit_constant_grid
 
 # Cost added per subdivision choice; lower = preferred.
 SUBDIV_PENALTY = {1: 0.0, 2: 0.001, 4: 0.003, 3: 0.006, 8: 0.012, 6: 0.012}
@@ -52,7 +53,7 @@ def _extend_grid(beats: list[float], t_min: float, t_max: float) -> list[float]:
     """Extrapolate the beat grid so it covers [t_min, t_max]."""
     beats = list(beats)
     period = float(np.median(np.diff(beats)))
-    while beats[0] - period >= t_min - 1e-6:
+    while beats[0] > t_min + 1e-6:
         beats.insert(0, beats[0] - period)
     while beats[-1] <= t_max:
         beats.append(beats[-1] + period)
@@ -72,11 +73,28 @@ def _best_subdiv(fracs: list[float], beat_len: float) -> int:
     return min(allowed, key=cost)
 
 
-def quantize(tr: Transcription, beats_per_bar: int = 4) -> list[Bar]:
+def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "auto") -> list[Bar]:
     if not tr.hits:
         return []
-    # Grid starts at t=0 so bar numbers match the song (silent intro bars included).
-    grid = _extend_grid(smooth_grid(tr.beats), 0.0, tr.hits[-1].time)
+    if grid_mode not in ("auto", "tracked", "constant"):
+        raise ValueError("grid_mode must be auto, tracked, or constant")
+    if beats_per_bar < 1:
+        raise ValueError("beats_per_bar must be positive")
+    if len(tr.beats) < 2 or not np.all(np.isfinite(tr.beats)) or np.any(np.diff(tr.beats) <= 0):
+        raise ValueError("at least two finite, strictly increasing beat times are required")
+    fit = fit_constant_grid(tr) if grid_mode != "tracked" else None
+    if grid_mode == "constant" and fit is None:
+        raise ValueError("not enough kick/snare evidence to fit a constant grid")
+    end = max(h.time for h in tr.hits)
+    if fit is not None and (fit.accepted or grid_mode == "constant"):
+        first = int(np.floor((min(0.0, min(h.time for h in tr.hits)) - fit.offset) / fit.period))
+        last = int(np.floor((end - fit.offset) / fit.period)) + 2
+        grid = (fit.offset + np.arange(first, last + 1) * fit.period).tolist()
+    else:
+        grid = _extend_grid(smooth_grid(tr.beats), min(0.0, min(h.time for h in tr.hits)), end)
+    # A final extra beat lets a late onset round forward without moving it back.
+    if grid[-1] - end < (grid[-1] - grid[-2]) / 2:
+        grid.append(grid[-1] + grid[-1] - grid[-2])
     n = len(grid) - 1
     beats = [Beat(grid[i], grid[i + 1]) for i in range(n)]
 
@@ -103,9 +121,7 @@ def quantize(tr: Transcription, beats_per_bar: int = 4) -> list[Bar]:
             cell = target.slots.setdefault(slot, {})
             cell[inst] = max(cell.get(inst, 0), vel)
 
-    # Fixed meter; the bar phase is a majority vote over detected downbeats, since per-bar
-    # downbeat detections are too noisy to trust individually.
-    db_idx = [int(np.argmin(np.abs(np.asarray(grid[:-1]) - d))) for d in tr.downbeats]
-    phase = int(np.bincount(np.asarray(db_idx) % beats_per_bar, minlength=beats_per_bar).argmax()) if db_idx else 0
+    # Keep fixed meter, but count beats on the repaired absolute grid.
+    phase = bar_phase(grid[:-1], tr.downbeats, beats_per_bar)
     starts = ([0] if phase else []) + list(range(phase, n, beats_per_bar)) + [n]
     return [Bar(beats[a:b]) for a, b in zip(starts, starts[1:]) if b > a]

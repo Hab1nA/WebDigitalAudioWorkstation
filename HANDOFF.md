@@ -14,9 +14,8 @@
 ## 仓库约定
 
 - 项目根：`/Users/andy/dev/python/drum-transcriber`（git，无远端）。提交信息末尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
-- **未提交的网格改动不是我们写的**：`src/drumscribe/grid.py`、`grid_benchmark.py`、`tests/`、`docs/grid-benchmark.md`，
-  以及 `cli.py` / `quantize.py` / `export.py`（`write_midi` 部分）/ `README.md` 里的修改。**不要提交、不要回滚**；
-  需要改这些文件时只提交自己的 hunk（之前用 `git apply --cached` 只暂存过 `export.py` 的记法表那几行）
+- 网格改动（`grid.py`、`grid_benchmark.py`、`tests/`，用户让另一个 coding agent 写的）已于 2026-10-17 审阅并提交；9 首对比见 `docs/grid-benchmark.md`
+- 测试：`.venv/bin/python -m unittest discover -s tests -v`
 - `dataset/songs/`（音频 + mscz）、`work/`、`data/` 不进 git
 
 ## 环境
