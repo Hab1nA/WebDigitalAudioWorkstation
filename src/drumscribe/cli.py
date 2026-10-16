@@ -59,7 +59,7 @@ def main() -> None:
         for h in tr.hits:
             h.fine = None
 
-    from .export import render_pdf, write_lilypond, write_midi
+    from .export import render_pdf, write_lilypond, write_midi, write_musicxml
     from .quantize import quantize
 
     from .grid import fit_constant_grid
@@ -75,5 +75,6 @@ def main() -> None:
     write_midi(bars, out / f"drums.{tag}.mid")
     ly = out / f"score.{tag}.ly"
     write_lilypond(bars, ly, title=args.audio.stem)
+    write_musicxml(bars, out / f"drums.{tag}.musicxml", title=args.audio.stem)
     if not args.no_pdf:
         print(render_pdf(ly))

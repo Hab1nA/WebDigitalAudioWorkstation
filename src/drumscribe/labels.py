@@ -1,6 +1,6 @@
 """Reference labels: a MuseScore score (.mscz/.mscx) or a MIDI file per song.
 
-MuseScore files are exported to MIDI (and PDF, for viewing) with the MuseScore CLI and cached
+MuseScore files are exported to MIDI (and PDF / MusicXML, for viewing) with the MuseScore CLI and cached
 under work/_references/<folder>-<score name>/; the cache is refreshed whenever the score is newer.
 """
 
@@ -46,6 +46,14 @@ def reference_pdf(reference: str | Path) -> Path | None:
         return _export(ref, _cache_dir(ref) / "reference.pdf")
     pdf = ref.with_suffix(".pdf")
     return pdf if pdf.exists() else None
+
+
+def reference_musicxml(reference: str | Path) -> Path | None:
+    """Uncompressed MusicXML of a MuseScore reference (for the viewer's score); None for a plain MIDI reference."""
+    ref = Path(reference)
+    if ref.suffix.lower() in SCORE_SUFFIXES:
+        return _export(ref, _cache_dir(ref) / "reference.musicxml")
+    return None
 
 
 def reference_notes(reference: str | Path) -> list[tuple[float, int]]:

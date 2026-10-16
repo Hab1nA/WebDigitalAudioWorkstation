@@ -371,9 +371,9 @@ def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
 
 @app.post("/api/songs/{song_id}/export")
 def export_revised(song_id: str):
-    """Write the revised transcription's MIDI and PDF next to the originals (*.revised.*)."""
+    """Write the revised transcription's MIDI, MusicXML and PDF next to the originals (*.revised.*)."""
     from .. import revision
-    from ..export import render_pdf, write_lilypond, write_midi
+    from ..export import render_pdf, write_lilypond, write_midi, write_musicxml
     from ..quantize import quantize
 
     d = _song_dir(song_id)
@@ -381,13 +381,34 @@ def export_revised(song_id: str):
     tr.save(d / "transcription.revised.json")
     bars = quantize(tr)
     write_midi(bars, d / "drums.revised.mid")
+    write_musicxml(bars, d / "score.revised.musicxml", title=f"{song_id} (revised)")
     ly = d / "score.revised.ly"
     write_lilypond(bars, ly, title=f"{song_id} (revised)")
     try:
         pdf = str(render_pdf(ly))
     except Exception as e:  # lilypond missing or failed: MIDI is still useful
         pdf = f"PDF failed: {e}"
-    return {"midi": str(d / "drums.revised.mid"), "pdf": pdf}
+    return {"midi": str(d / "drums.revised.mid"), "musicxml": str(d / "score.revised.musicxml"), "pdf": pdf}
+
+
+SCORE_SOURCES = ("reference", "transcription")
+
+
+@app.get("/api/songs/{song_id}/score")
+def score(song_id: str, source: str | None = None):
+    if source is not None and source not in SCORE_SOURCES:
+        raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
+    return data.score_info(_song_dir(song_id), source)
+
+
+@app.get("/api/songs/{song_id}/score.musicxml")
+def score_xml(song_id: str, source: str = "reference"):
+    if source not in SCORE_SOURCES:
+        raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
+    xml = data.score_musicxml(_song_dir(song_id), source)
+    if xml is None:
+        raise HTTPException(404, "no score for this song")
+    return FileResponse(xml, media_type="application/vnd.recordare.musicxml+xml")
 
 
 @app.get("/api/config")

@@ -1,0 +1,65 @@
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from drumscribe.export import write_musicxml
+from drumscribe.quantize import Bar, Beat
+
+
+def export(bars):
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "t.musicxml"
+        write_musicxml(bars, p, "test")
+        return ET.parse(p).getroot()
+
+
+def voice_lengths(measure):
+    tot = {}
+    for n in measure.iter("note"):
+        if n.find("chord") is None:
+            v = n.findtext("voice")
+            tot[v] = tot.get(v, 0) + int(n.findtext("duration"))
+    return tot
+
+
+class MusicXMLTests(unittest.TestCase):
+    def test_voices_fill_every_bar(self):
+        bars = [Bar([Beat(0, .5, 4, {0: {"kick": 100, "hh_closed": 90}, 2: {"hh_closed": 80}, 3: {"snare": 40}}),
+                     Beat(.5, 1, 3, {0: {"snare": 100}, 1: {"tom_high": 90}, 2: {"tom_low": 90}}),
+                     Beat(1, 1.5, 6, {0: {"hh_pedal": 80, "crash": 110}, 5: {"snare": 90}}),
+                     Beat(1.5, 2, 8, {0: {"ride": 90}, 3: {"kick": 90}, 5: {"ride_bell": 90}})])]
+        root = export(bars)
+        for m in root.iter("measure"):
+            self.assertEqual(set(voice_lengths(m).values()), {4 * 24})
+
+    def test_pickup_has_no_measure_rest(self):
+        # readers count a measure rest as a full bar, which would shift every later bar
+        bars = [Bar([Beat(0, .5), Beat(.5, 1)]), Bar([Beat(1 + .5 * i, 1.5 + .5 * i, 1, {0: {"kick": 90}}) for i in range(4)])]
+        root = export(bars)
+        first = root.find(".//measure")
+        self.assertEqual(first.get("implicit"), "yes")
+        self.assertEqual(first.get("number"), "0")
+        self.assertIsNone(first.find(".//rest[@measure='yes']"))
+        self.assertEqual(set(voice_lengths(first).values()), {2 * 24})
+
+    def test_notation_follows_user_drum_set(self):
+        bars = [Bar([Beat(0, .5, 2, {0: {"hh_open": 90, "kick": 90}, 1: {"cross_stick": 90}}),
+                     Beat(.5, 1), Beat(1, 1.5), Beat(1.5, 2)])]
+        notes = [n for n in export(bars).iter("note") if n.find("unpitched") is not None]
+        got = {(n.find("instrument").get("id"), n.findtext("unpitched/display-step") + n.findtext("unpitched/display-octave"),
+                n.findtext("notehead"), n.findtext("stem")) for n in notes}
+        self.assertIn(("P1-I47", "G5", "circle-x", "up"), got)
+        self.assertIn(("P1-I37", "F4", "normal", "down"), got)
+        self.assertIn(("P1-I38", "C5", "slashed", "up"), got)
+
+    def test_feet_on_the_beat_stay_quarters_under_triplet_hands(self):
+        bars = [Bar([Beat(0, .5, 3, {0: {"kick": 90, "snare": 90}, 1: {"snare": 90}, 2: {"snare": 90}}),
+                     Beat(.5, 1), Beat(1, 1.5), Beat(1.5, 2)])]
+        feet = [n for n in export(bars).iter("note") if n.findtext("voice") == "2" and n.find("rest") is None]
+        self.assertEqual(feet[0].findtext("type"), "quarter")
+        self.assertIsNone(feet[0].find("time-modification"))
+
+
+if __name__ == "__main__":
+    unittest.main()

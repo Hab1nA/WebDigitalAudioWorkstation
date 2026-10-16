@@ -172,3 +172,22 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #review .rvitem .btns { display: flex; gap: 3px; }
 #review .rvempty { padding: 16px 10px; color: var(--muted); }
 #review .rvkeys { padding: 6px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+
+#scorepanel { background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; flex-shrink: 0; }
+#scorepanel[hidden] { display: none; }
+#scorepanel .shead { display: flex; align-items: center; gap: 8px; padding: 3px 12px; font-size: 12px; }
+#scorepanel .stitle { color: var(--text); }
+#scorepanel button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px;
+  padding: 0 8px; font: inherit; cursor: pointer; }
+#scorebody { overflow-x: auto; overflow-y: hidden; background: #fbfaf6; }
+#scoreinner { position: relative; width: max-content; min-height: 60px; cursor: pointer; }
+#scoresvg svg { display: block; }
+#scoresvg .placeholder { color: #666; padding: 18px 16px; font-size: 13px; cursor: default; }
+#scoreloop, #scorebar, #scorecursor { position: absolute; top: 0; bottom: 0; pointer-events: none; display: none; }
+#scoreloop { background: rgba(106, 168, 255, 0.10); border-left: 1px solid rgba(106,168,255,.5); border-right: 1px solid rgba(106,168,255,.5); }
+#scorebar { background: rgba(255, 196, 0, 0.16); }
+#scorecursor { width: 2px; background: #e5484d; }
+#transport button#score-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
+#scorenums { position: absolute; top: 2px; left: 0; pointer-events: none; }
+#scorenums span { position: absolute; font: 11px -apple-system, sans-serif; color: #8a8270; }
+#scoresrc { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 12px; padding: 0 4px; }

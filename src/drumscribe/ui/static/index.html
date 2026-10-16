@@ -37,6 +37,17 @@
     <aside id="review" hidden></aside>
   </div>
   <div id="tooltip" hidden></div>
+  <section id="scorepanel" hidden>
+    <div class="shead">
+      <span class="stitle">谱面</span>
+      <select id="scoresrc" title="显示哪份谱"><option value="reference">你的 MuseScore 谱</option><option value="transcription">识别结果（修订版）</option></select>
+      <span id="scoreinfo" class="hint"></span>
+      <span style="margin-left:auto"></span>
+      <button data-a="zoom-out" title="缩小谱面">−</button><button data-a="zoom-in" title="放大谱面">+</button>
+      <label class="hint"><input type="checkbox" data-a="follow" checked> 跟随</label>
+    </div>
+    <div id="scorebody"><div id="scoreinner"><div id="scoresvg"></div><div id="scorenums"></div><div id="scoreloop"></div><div id="scorebar"></div><div id="scorecursor"></div></div></div>
+  </section>
   <section id="console" hidden><div id="mixer"></div></section>
   <footer id="transport">
     <div class="tgroup">
@@ -61,6 +72,9 @@
     </div>
     <div class="tgroup">
       <button id="click" title="节拍器（C）：按识别出的网格打拍，每小节第一拍重音">♩ 节拍器</button>
+    </div>
+    <div class="tgroup">
+      <button id="score-toggle" title="谱面：播放时单行五线谱跟着走，点击谱面跳转（S）">𝄞 谱面</button>
     </div>
     <div class="tgroup">
       <button id="console-toggle" title="展开 / 收起调音台（X）">🎚 调音台</button>

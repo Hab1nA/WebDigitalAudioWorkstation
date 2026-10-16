@@ -46,6 +46,7 @@ cd /Users/andy/dev/python/drum-transcriber
 
 | 模块 | 作用 |
 |---|---|
+| `export.py` | MIDI / LilyPond / MusicXML（记法照用户的 MuseScore 鼓组） |
 | `revision.py` | 编辑日志 `work/<歌>/edits.json`：add / delete / move / label(teach) / grid / review；修订版 = 原始 + 重放 + 本曲重分类 |
 | `samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |
 | `templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示 |
@@ -53,6 +54,14 @@ cd /Users/andy/dev/python/drum-transcriber
 | `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export` …） |
 | `ui/static/app.js` | 前端：时间轴各层、编辑交互、走带 / 调音台 / 变速 / 节拍器 |
+
+## 界面方向（2026-10-17 与用户讨论）
+
+用户希望界面逐渐变成 DAW：最外层曲目库（导入曲目 = 后台跑流水线，带进度）→ 曲目工作区（音轨 / 调音台 / 走带 / 节拍器 / tempo 轨，
+×2 ÷2 和小节线移到 tempo 轨）→ 鼓 MIDI 编辑器（Drum Editor 式，识别结果 + 编辑 + 待确认 + 样本 / 模板，交给我们设计）→ 谱面。
+频谱改为每条音频轨的显示模式。已先做谱面（排练刚需）：Verovio 单行谱跟随播放，目前显示用户的 MuseScore 谱；
+识别结果的 MusicXML 导出也已做（谱面可切换"你的谱 / 识别结果"，没有参考谱的歌显示识别结果）。
+之后按 曲目库 → 外壳重排 的顺序重构（`app.js` 拆成 ES 模块）。
 
 ## 下一步（用户已同意的计划，按顺序）
 

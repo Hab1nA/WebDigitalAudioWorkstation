@@ -152,3 +152,69 @@ def _mark_status(hits: list[dict], reference: list[dict]) -> None:
     for r in reference:
         ht = hit_times[COARSE[r["row"]]]
         r["status"] = "hit" if len(ht) and np.min(np.abs(ht - r["t"])) < MATCH else "miss"
+
+
+def has_reference_score(song_dir: Path) -> bool:
+    entry = _benchmark_entry(song_dir)
+    return bool(entry) and str(entry["reference"]).endswith((".mscz", ".mscx"))
+
+
+def _revised_bars(song_dir: Path):
+    tr, _, _ = revision.apply(song_dir, Transcription.load(transcription_path(song_dir)))
+    return quantize(tr)
+
+
+def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:
+    """MusicXML for the score panel: the user's MuseScore reference, or the revised transcription (written fresh
+    from the edit log each time, to ui_cache/score.revised.musicxml)."""
+    if source == "reference":
+        if not has_reference_score(song_dir):
+            return None
+        from ..labels import reference_musicxml
+
+        return reference_musicxml(_benchmark_entry(song_dir)["reference"])
+    from ..export import write_musicxml
+
+    out = song_dir / "ui_cache" / "score.revised.musicxml"
+    out.parent.mkdir(exist_ok=True)
+    write_musicxml(_revised_bars(song_dir), out, f"{song_dir.name}（识别结果·修订版）")
+    return out
+
+
+def score_info(song_dir: Path, source: str | None = None) -> dict:
+    """The song's printed score for the viewer plus a map from score position (quarter notes from the first bar
+    line) to audio time, so the viewer can follow playback. source: "reference" (the user's MuseScore score;
+    default when there is one) or "transcription" (the revised transcription).
+
+    Reference: the map comes from the reference's own MIDI export (its tempo map) shifted by the same offset the
+    overlay uses; the viewer gets score positions from Verovio's timemap, so measure-repeat signs and multi-bar
+    rests line up. Transcription: score quarter i is beat i of the revised grid (the export writes one quarter per
+    grid beat, pickup bar included)."""
+    has_ref = has_reference_score(song_dir)
+    source = "reference" if source in (None, "reference") and has_ref else "transcription"
+    sources = (["reference"] if has_ref else []) + ["transcription"]
+    if source == "transcription":
+        bars = _revised_bars(song_dir)
+        if not bars:
+            return {"available": False, "sources": sources}
+        starts = [b.start for bar in bars for b in bar.beats]
+        period = bars[-1].beats[-1].end - bars[-1].beats[-1].start
+        times = starts + [bars[-1].beats[-1].end + k * period for k in range(64)]
+        return {"available": True, "source": "transcription", "sources": sources, "title": song_dir.name,
+                "quarter_times": [round(t, 4) for t in times]}
+    if not has_ref:
+        return {"available": False, "sources": sources}
+    import pretty_midi
+
+    from ..analyze import load_reference
+    from ..labels import reference_midi
+
+    entry = _benchmark_entry(song_dir)
+    base = Transcription.load(transcription_path(song_dir))
+    tr, _, _ = revision.apply(song_dir, base)
+    ref = load_reference(Path(entry["reference"]), tr)
+    pm = pretty_midi.PrettyMIDI(str(reference_midi(entry["reference"])))
+    end_q = int(np.ceil(pm.time_to_tick(pm.get_end_time()) / pm.resolution)) + 64  # trailing empty bars too
+    times = [round(float(pm.tick_to_time(q * pm.resolution)) + ref.offset, 4) for q in range(end_q + 1)]
+    return {"available": True, "source": "reference", "sources": sources, "title": entry["title"],
+            "quarter_times": times}

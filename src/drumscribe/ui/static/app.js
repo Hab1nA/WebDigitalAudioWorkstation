@@ -180,6 +180,7 @@ function render() {
     dirty = true;
   }
   if (dirty) drawAll();
+  updateScore();
   updateMeters();
   requestAnimationFrame(render);
 }
@@ -516,6 +517,7 @@ async function loadSong(id) {
   S.act = null;
   S.checkIdx = -1;
   rvInitState();
+  S.score = null;
   for (const k of Object.keys(S.mix)) if (k.startsWith("tpl:")) delete S.mix[k];
   S.loop = { on: false, a: null, b: null };
   await loadTemplates();
@@ -530,6 +532,7 @@ async function loadSong(id) {
   updateStatusLine();
   updateClock();
   renderTransport();
+  if (scoreOpen()) loadScore();
 }
 
 function updateStatusLine() {
@@ -776,7 +779,10 @@ function renderTransport() {
 
 function updateClock() {
   $("#clock").textContent = fmtTime(S.pos);
-  if (S.song) $("#barclock").textContent = `小节 ${barAt(S.pos)}`;
+  if (!S.song) return;
+  // the printed score may number bars differently (e.g. a bar before the audio starts): show both
+  const sb = S.score?.ready ? scoreBarAt(S.pos) : null;
+  $("#barclock").textContent = `小节 ${barAt(S.pos)}${sb && sb !== barAt(S.pos) ? ` · 谱面第 ${sb} 小节` : ""}`;
 }
 
 function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }
@@ -994,6 +1000,7 @@ function init() {
   $("#loop").onclick = () => toggleLoop();
   $("#console-toggle").onclick = () => toggleConsole();
   initReview();
+  initScore();
   try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
   try { const v = Number(localStorage.getItem("drumscribe.master")); if (v >= 0 && v <= 1.2 && localStorage.getItem("drumscribe.master") !== null) S.masterVol = v; } catch {}
   document.addEventListener("dblclick", (e) => {
@@ -1064,6 +1071,7 @@ function init() {
     else if (e.key === "l" || e.key === "L") toggleLoop();
     else if (e.key === "x" || e.key === "X") toggleConsole();
     else if (e.key === "r" || e.key === "R") toggleReview();
+    else if (e.key === "s" || e.key === "S") toggleScore();
     else if (e.key === "[" || e.key === "]") {
       const rates = [...$("#rate").options].map((o) => Number(o.value));
       const i = rates.indexOf(S.rate) + (e.key === "]" ? 1 : -1);
@@ -1360,6 +1368,7 @@ async function applyPayload(promise, msg) {
     buildLanes();
     updateStatusLine();
     if (msg) setStatus(msg + " · " + $("#status").textContent);
+    if (scoreOpen() && S.score?.source === "transcription") loadScore({ reload: true });
   } catch (err) {
     setStatus(`错误：${err.message}`);
   }
@@ -1730,4 +1739,208 @@ function drawReviewMarks(c, rowY, rh) {
     }
   }
   c.lineWidth = 1;
+}
+
+// ------------------------------------------------------------------ score (printed notation, follows playback)
+// The song's MuseScore reference as MusicXML, engraved by Verovio on one long line. Verovio's timemap gives every
+// note's position in quarter notes; the server maps quarter notes to audio time (reference tempo map + overlay
+// offset). The cursor moves between note onsets, so it follows the notation rather than a linear time scale.
+
+const VEROVIO_URL = "https://cdn.jsdelivr.net/npm/verovio@5.2.0/dist/verovio-toolkit-wasm.js";
+let verovioTk = null;
+
+function scoreOpen() { return !$("#scorepanel").hidden; }
+
+async function verovio() {
+  if (verovioTk) return verovioTk;
+  if (!window.verovio) {
+    await new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = VEROVIO_URL;
+      s.onload = res;
+      s.onerror = () => rej(new Error("Verovio 加载失败（需要联网一次）"));
+      document.head.append(s);
+    });
+  }
+  await new Promise((res) => (window.verovio.module.calledRun ? res() : (window.verovio.module.onRuntimeInitialized = res)));
+  verovioTk = new window.verovio.toolkit();
+  return verovioTk;
+}
+
+function toggleScore(force) {
+  const el = $("#scorepanel");
+  el.hidden = force === undefined ? !el.hidden : !force;
+  $("#score-toggle").classList.toggle("on", !el.hidden);
+  try { localStorage.setItem("drumscribe.score", el.hidden ? "0" : "1"); } catch {}
+  resize();
+  if (!el.hidden) loadScore();
+}
+
+function scorePlaceholder(msg) {
+  $("#scoresvg").innerHTML = `<div class="placeholder">${msg}</div>`;
+  $("#scorenums").innerHTML = "";
+  for (const id of ["#scoreloop", "#scorebar", "#scorecursor"]) $(id).style.display = "none";
+}
+
+// source: "reference" (the user's MuseScore score) or "transcription" (revised transcription, rewritten after
+// every edit); without a choice the server picks the reference when the song has one
+async function loadScore({ reload = false } = {}) {
+  const id = S.songId;
+  if (!id || (!reload && S.score && S.score.songId === id)) return;
+  const want = S.scoreSource;
+  const sc = (S.score = { songId: id, ready: false, keepScroll: reload ? $("#scorebody").scrollLeft : null });
+  if (!reload) scorePlaceholder("加载谱面…");
+  try {
+    const q = want ? `?source=${want}` : "";
+    const info = await getJSON(api(`/score${q}`));
+    if (S.score !== sc) return;
+    const sel = $("#scoresrc");
+    for (const o of sel.options) o.disabled = !(info.sources || []).includes(o.value);
+    sel.value = info.source || (info.sources || [])[0] || "transcription";
+    if (!info.available) {
+      $("#scoreinfo").textContent = "";
+      scorePlaceholder("这首歌还没有可显示的谱面（识别结果为空）。");
+      return;
+    }
+    const [tk, xml] = await Promise.all([verovio(), fetch(api(`/score.musicxml?source=${info.source}`)).then((r) => r.text())]);
+    if (S.score !== sc) return;
+    Object.assign(sc, { info, xml, source: info.source });
+    $("#scoreinfo").textContent = info.source === "reference" ? info.title : "按当前修订版生成，改动后自动更新";
+    renderScore(tk);
+  } catch (err) {
+    if (S.songId === id) scorePlaceholder(`谱面加载失败：${err.message}`);
+  }
+}
+
+function renderScore(tk, retried = false) {
+  const sc = S.score;
+  tk.setOptions({ breaks: "none", scale: S.scoreScale, adjustPageHeight: true, header: "none", footer: "none",
+                  pageMarginTop: 30, pageMarginBottom: 10, pageMarginLeft: 20, pageMarginRight: 200 });
+  tk.loadData(sc.xml);
+  $("#scoresvg").innerHTML = tk.renderToSVG(1);
+  const tm = tk.renderToTimemap({ includeMeasures: true });
+  if (!Array.isArray(tm)) {
+    // a toolkit left in a bad state: start a fresh one once
+    if (retried) throw new Error("Verovio 没有返回时间表");
+    verovioTk = new window.verovio.toolkit();
+    return renderScore(verovioTk, true);
+  }
+  // positions in pixels, relative to the scrolling content
+  const inner = $("#scoreinner"), x0 = inner.getBoundingClientRect().left;
+  const rect = (id) => document.getElementById(id)?.getBoundingClientRect();
+  // a bar's extent = its staff lines (the measure group's own box can reach far outside the bar)
+  const barRect = (id) => document.getElementById(id)?.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
+  const measures = [], byQ = new Map();
+  for (const e of tm) {
+    if (e.measureOn) {
+      const r = barRect(e.measureOn);
+      if (r) measures.push({ q: e.qstamp, left: r.left - x0, right: r.right - x0 });
+    }
+    for (const nid of e.on || []) {
+      const r = rect(nid);
+      if (r) byQ.set(e.qstamp, Math.min(byQ.get(e.qstamp) ?? Infinity, (r.left + r.right) / 2 - x0));
+    }
+  }
+  // measures without notes (repeat signs, rests): the cursor enters a little after the bar line
+  for (const m of measures) if (!byQ.has(m.q)) byQ.set(m.q, m.left + Math.min(14, (m.right - m.left) * 0.1));
+  const last = measures.at(-1);
+  if (last) byQ.set(last.q + 4, last.right);
+  // bar numbers (Verovio stacks them all at the start of a single-line score, so they are drawn here)
+  $("#scorenums").innerHTML = measures.map((mm, i) => `<span style="left:${mm.left + 2}px">${i + 1}</span>`).join("");
+  const points = [...byQ.entries()].sort((a, b) => a[0] - b[0]);
+  sc.pq = points.map((a) => a[0]);
+  sc.px = points.map((a) => a[1]);
+  sc.qIdx = sc.info.quarter_times.map((_, i) => i);
+  sc.measures = measures;
+  sc.ready = true;
+  sc.lastPos = null;
+  if (sc.keepScroll !== null && sc.keepScroll !== undefined) { $("#scorebody").scrollLeft = sc.keepScroll; sc.lastPos = currentTime(); }
+  resize(); // the panel's height changed: the lanes above get the rest
+  updateClock();
+  updateScore(true);
+}
+
+function scoreBarAt(t) {
+  const q = scoreQ(t), ms = S.score.measures;
+  let i = ms.length - 1;
+  while (i > 0 && ms[i].q > q + 1e-6) i--;
+  return q < (ms[0]?.q ?? 0) ? null : i + 1;
+}
+
+function interp(xs, ys, x) {
+  // piecewise linear, clamped; xs ascending
+  if (!xs.length) return 0;
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs.at(-1)) return ys.at(-1);
+  let lo = 0, hi = xs.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; xs[mid] <= x ? (lo = mid) : (hi = mid); }
+  const f = (x - xs[lo]) / (xs[hi] - xs[lo] || 1);
+  return ys[lo] + f * (ys[hi] - ys[lo]);
+}
+
+function scoreQ(t) { return interp(S.score.info.quarter_times, S.score.qIdx, t); }
+function scoreT(q) { return interp(S.score.qIdx, S.score.info.quarter_times, q); }
+function scoreX(q) { return interp(S.score.pq, S.score.px, q); }
+function scoreQAtX(x) { return interp(S.score.px, S.score.pq, x); }
+
+function updateScore(force = false) {
+  const sc = S.score;
+  if (!sc?.ready || !scoreOpen()) return;
+  const pos = currentTime();
+  if (!force && pos === sc.lastPos && S.loop.a === sc.lastLoopA && S.loop.b === sc.lastLoopB && S.loop.on === sc.lastLoopOn) return;
+  sc.lastLoopA = S.loop.a; sc.lastLoopB = S.loop.b; sc.lastLoopOn = S.loop.on;
+  const q = scoreQ(pos), x = scoreX(q);
+  const cur = $("#scorecursor"), bar = $("#scorebar"), loop = $("#scoreloop");
+  cur.style.display = "block";
+  cur.style.left = `${x - 1}px`;
+  const m = sc.measures.findLast((mm) => mm.q <= q + 1e-6);
+  if (m) Object.assign(bar.style, { display: "block", left: `${m.left}px`, width: `${m.right - m.left}px` });
+  if (S.loop.a !== null) {
+    const la = scoreX(scoreQ(S.loop.a)), lb = scoreX(scoreQ(S.loop.b));
+    Object.assign(loop.style, { display: "block", left: `${la}px`, width: `${Math.max(0, lb - la)}px`, opacity: S.loop.on ? 1 : 0.4 });
+  } else loop.style.display = "none";
+  // follow: keep the cursor about a third from the left, unless the user just scrolled the score by hand
+  const body = $("#scorebody");
+  const moved = sc.lastPos === null || Math.abs(pos - sc.lastPos) > 0.5; // seek / start
+  sc.lastPos = pos;
+  if ($("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0) && (S.playing || moved || force)) {
+    const want = x - body.clientWidth / 3;
+    if (moved || force || Math.abs(body.scrollLeft - want) > 2) body.scrollLeft = want;
+  }
+}
+
+function initScore() {
+  try {
+    const v = Number(localStorage.getItem("drumscribe.scorescale"));
+    S.scoreScale = v >= 20 && v <= 80 ? v : 36;
+  } catch { S.scoreScale = 36; }
+  $("#score-toggle").onclick = () => toggleScore();
+  $("#scoresrc").onchange = (e) => { S.scoreSource = e.target.value; e.target.blur(); S.score = null; loadScore(); };
+  const panel = $("#scorepanel"), body = $("#scorebody");
+  panel.addEventListener("mousedown", (e) => { if (e.target.closest("button, input")) e.preventDefault(); });
+  panel.querySelector(".shead").addEventListener("click", async (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "zoom-in" || a === "zoom-out") {
+      S.scoreScale = Math.max(20, Math.min(80, S.scoreScale + (a === "zoom-in" ? 6 : -6)));
+      try { localStorage.setItem("drumscribe.scorescale", String(S.scoreScale)); } catch {}
+      if (S.score?.ready) renderScore(await verovio());
+    } else if (a === "follow" && S.score?.ready) updateScore(true);
+  });
+  // click a spot in the score: the playhead jumps there
+  $("#scoreinner").addEventListener("click", (e) => {
+    if (!S.score?.ready) return;
+    const x = e.clientX - $("#scoreinner").getBoundingClientRect().left;
+    const t = scoreT(scoreQAtX(x));
+    seek(t);
+    if (t < S.t0 || t > S.t0 + viewSec()) { S.t0 = Math.max(0, t - viewSec() * 0.15); redraw(); }
+    updateScore(true);
+  });
+  // scrolling the score by hand (any wheel direction scrolls it sideways) pauses following for a moment
+  body.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    body.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (S.score) S.score.manualUntil = performance.now() + 2500;
+  }, { passive: false });
+  try { if (localStorage.getItem("drumscribe.score") === "1") toggleScore(true); } catch {}
 }

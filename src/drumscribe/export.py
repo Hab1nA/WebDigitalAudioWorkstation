@@ -1,4 +1,4 @@
-"""Exporters: tempo-mapped MIDI, LilyPond drum score (-> PDF)."""
+"""Exporters: tempo-mapped MIDI, LilyPond drum score (-> PDF), MusicXML drum score (MuseScore / Guitar Pro / viewer)."""
 
 import subprocess
 from pathlib import Path
@@ -158,4 +158,159 @@ def render_pdf(ly_path: Path) -> Path:
     return ly_path.with_suffix(".pdf")
 
 
+# ---------------------------------------------------------------- MusicXML
+
+# label -> (MuseScore drum-set instrument / GM pitch, display step+octave, notehead, voice). Staff positions and
+# noteheads follow the user's own MuseScore scores (all 9 reference scores use exactly these), so an exported
+# file opens in MuseScore looking like their hand-made transcriptions. Toms: their scores use Hi-Mid / Low-Mid /
+# High Floor Tom for the three toms they play.
+XML_NOTE = {
+    "kick": (36, "F4", "normal", 2), "hh_pedal": (44, "D4", "x", 2),
+    "snare": (38, "C5", "normal", 1), "cross_stick": (37, "C5", "slashed", 1),
+    "tom_high": (48, "E5", "normal", 1), "tom_mid": (47, "D5", "normal", 1), "tom_low": (43, "A4", "normal", 1),
+    "hh_closed": (42, "G5", "x", 1), "hh_open": (46, "G5", "circle-x", 1),
+    "ride": (51, "F5", "x", 1), "ride_bell": (53, "F5", "diamond", 1),
+    "crash": (49, "A5", "x", 1), "china": (52, "B5", "other", 1), "splash": (55, "C6", "x", 1),
+}
+XML_COARSE = {"tom": "tom_mid", "hihat": "hh_closed", "cymbal": "crash"}  # coarse keys without a fine label
+XML_INST_NAME = {36: "Bass Drum 1", 44: "Pedal Hi-Hat", 38: "Acoustic Snare", 37: "Side Stick", 48: "Hi-Mid Tom",
+                 47: "Low-Mid Tom", 43: "High Floor Tom", 42: "Closed Hi-Hat", 46: "Open Hi-Hat", 51: "Ride Cymbal 1",
+                 53: "Ride Bell", 49: "Crash Cymbal 1", 52: "China Cymbal", 55: "Splash Cymbal"}
+DIV = 24  # divisions per quarter: 16ths, 32nds, triplets and sextuplets are all whole numbers
+# slots of a beat split in s -> note type (+ dot) for that many slots; triplet-family subdivisions are 3:2 tuplets
+XML_TYPES = {
+    1: {1: ("quarter", 0)},
+    2: {1: ("eighth", 0), 2: ("quarter", 0)},
+    4: {1: ("16th", 0), 2: ("eighth", 0), 3: ("eighth", 1), 4: ("quarter", 0)},
+    8: {1: ("32nd", 0), 2: ("16th", 0), 3: ("16th", 1), 4: ("eighth", 0), 6: ("eighth", 1), 8: ("quarter", 0)},
+    3: {1: ("eighth", 0), 2: ("quarter", 0)},
+    6: {1: ("16th", 0), 2: ("eighth", 0), 3: ("eighth", 1), 4: ("quarter", 0)},
+}
+BEAMED = {"eighth", "16th", "32nd"}
+
+
+def _xml_key(key: str) -> str:
+    return XML_COARSE.get(key, key)
+
+
+def _split(sub: int, length: int) -> list[int]:
+    """`length` slots as a sum of note lengths that have a single (possibly dotted) type, largest first."""
+    out, sizes = [], sorted(XML_TYPES[sub], reverse=True)
+    while length > 0:
+        n = next(k for k in sizes if k <= length)
+        out.append(n)
+        length -= n
+    return out
+
+
+def _beat_events(b: Beat, voice: int) -> tuple[int, list[tuple[int, list[str] | None]]]:
+    """(subdivision, [(length in slots, keys or None for a rest)]) for one voice in one beat. The subdivision is
+    reduced to the coarsest one that still holds this voice's onsets (feet on the beat stay quarter notes even
+    when the hands play triplets)."""
+    cells = {s: [k for k in cell if XML_NOTE[_xml_key(k)][3] == voice] for s, cell in b.slots.items()}
+    onsets = sorted(s for s, ks in cells.items() if ks)
+    sub = b.subdiv
+    for cand in sorted(d for d in XML_TYPES if b.subdiv % d == 0):
+        if all((s * cand) % b.subdiv == 0 for s in onsets):
+            sub = cand
+            break
+    scale = b.subdiv // sub
+    pos = [s // scale for s in onsets]
+    ev: list[tuple[int, list[str] | None]] = []
+    if not pos:
+        return 1, [(1, None)]
+    if pos[0] > 0:
+        ev += [(n, None) for n in _split(sub, pos[0])]
+    for j, p in enumerate(pos):
+        nxt = pos[j + 1] if j + 1 < len(pos) else sub
+        parts = _split(sub, nxt - p)
+        ev.append((parts[0], cells[onsets[j]]))
+        ev += [(n, None) for n in parts[1:]]
+    return sub, ev
+
+
+def _xml_note(sub: int, n: int, keys: list[str] | None, voice: int, vel: dict[str, int], beam: str | None,
+              tuplet: str | None) -> list[str]:
+    typ, dot = XML_TYPES[sub][n]
+    dur = DIV * n // sub
+    tm = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" \
+        if sub in (3, 6) else ""
+    tup = f'<notations><tuplet type="{tuplet}" bracket="yes"/></notations>' if tuplet else ""
+    dots = "<dot/>" * dot
+    if keys is None:
+        return [f"<note><rest/><duration>{dur}</duration><voice>{voice}</voice><type>{typ}</type>{dots}{tm}{tup}</note>"]
+    out = []
+    for i, key in enumerate(sorted(keys, key=lambda k: XML_NOTE[_xml_key(k)][1])):
+        pitch, pos, head, _ = XML_NOTE[_xml_key(key)]
+        ghost = key == "snare" and vel[key] < GHOST_VEL
+        head_xml = '<notehead smufl="noteheadHeavyXHat">other</notehead>' if head == "other" else \
+            f'<notehead parentheses="yes">{head}</notehead>' if ghost else f"<notehead>{head}</notehead>"
+        out.append(
+            f"<note>{'<chord/>' if i else ''}<unpitched><display-step>{pos[0]}</display-step>"
+            f"<display-octave>{pos[1]}</display-octave></unpitched><duration>{dur}</duration>"
+            f'<instrument id="P1-I{pitch + 1}"/><voice>{voice}</voice><type>{typ}</type>{dots}{tm}'
+            f"<stem>{'up' if voice == 1 else 'down'}</stem>{head_xml}"
+            + (f'<beam number="1">{beam}</beam>' if beam and not i else "")
+            + (tup if not i else "") + "</note>")
+    return out
+
+
+def _xml_voice_bar(bar: Bar, voice: int, beats_per_bar: int) -> list[str]:
+    beats = [_beat_events(b, voice) for b in bar.beats]
+    # whole-bar rest only for a full bar: readers count a measure rest as a whole bar even in a pickup
+    if len(bar.beats) == beats_per_bar and all(ev == [(1, None)] for _, ev in beats):
+        return [f'<note><rest measure="yes"/><duration>{DIV * len(bar.beats)}</duration><voice>{voice}</voice></note>']
+    out = []
+    for b, (sub, ev) in zip(bar.beats, beats):
+        if ev == [(1, None)]:
+            out.append(f"<note><rest/><duration>{DIV}</duration><voice>{voice}</voice><type>quarter</type></note>")
+            continue
+        flagged = [i for i, (n, k) in enumerate(ev) if k is not None and XML_TYPES[sub][n][0] in BEAMED]
+        for i, (n, keys) in enumerate(ev):
+            beam = None
+            if len(flagged) > 1 and i in flagged:
+                beam = "begin" if i == flagged[0] else "end" if i == flagged[-1] else "continue"
+            tuplet = None
+            if sub in (3, 6) and len(ev) > 1:
+                tuplet = "start" if i == 0 else "stop" if i == len(ev) - 1 else None
+            out += _xml_note(sub, n, keys, voice, b.slots.get(sum(m for m, _ in ev[:i]) * (b.subdiv // sub), {}), beam, tuplet)
+    return out
+
+
+def write_musicxml(bars: list[Bar], path: Path, title: str) -> None:
+    """MusicXML 3.1 drum score: one percussion staff, hands in voice 1 (stems up), feet in voice 2 (stems down)."""
+    from xml.sax.saxutils import escape
+
+    beat_lens = [b.end - b.start for bar in bars for b in bar.beats]
+    bpm = round(60 / float(np.median(beat_lens))) if beat_lens else 120
+    full = max((len(bar.beats) for bar in bars), default=4)
+    used = sorted({XML_NOTE[_xml_key(k)][0] for bar in bars for b in bar.beats for c in b.slots.values() for k in c})
+    insts = "".join(f'<score-instrument id="P1-I{p + 1}"><instrument-name>{XML_INST_NAME[p]}</instrument-name></score-instrument>'
+                    for p in used)
+    midi = "".join(f'<midi-instrument id="P1-I{p + 1}"><midi-channel>10</midi-channel><midi-unpitched>{p + 1}</midi-unpitched></midi-instrument>'
+                   for p in used)
+    measures = []
+    for k, bar in enumerate(bars):
+        n = len(bar.beats)
+        pickup = k == 0 and n < full
+        number = 0 if pickup else k + (0 if bars and len(bars[0].beats) < full else 1)
+        head = ""
+        if k == 0:
+            head = (f"<attributes><divisions>{DIV}</divisions><key><fifths>0</fifths></key>"
+                    f"<time><beats>{full}</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>"
+                    f'<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>'
+                    f"<per-minute>{bpm}</per-minute></metronome></direction-type><sound tempo=\"{bpm}\"/></direction>")
+        body = _xml_voice_bar(bar, 1, full) + [f"<backup><duration>{DIV * n}</duration></backup>"] + _xml_voice_bar(bar, 2, full)
+        implicit = ' implicit="yes"' if pickup else ""
+        measures.append(f'<measure number="{number}"{implicit}>{head}{"".join(body)}</measure>')
+    xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+           f'<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n'
+           f'<score-partwise version="3.1"><work><work-title>{escape(title)}</work-title></work>'
+           f'<identification><encoding><software>drumscribe</software></encoding></identification>'
+           f'<part-list><score-part id="P1"><part-name>Drum Kit</part-name>{insts}{midi}</score-part></part-list>'
+           f'<part id="P1">{"".join(measures)}</part></score-partwise>\n')
+    path.write_text(xml)
+
+
 assert set(LY_NAME) == set(GM_NOTE)
+assert set(XML_NOTE) | set(XML_COARSE) == set(GM_NOTE)
