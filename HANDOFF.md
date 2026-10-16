@@ -1,0 +1,66 @@
+# 接手说明（给下一次会话）
+
+> 2026-10-17 写。先读本文件，再读 [recap.md](recap.md)（进度、实验结论、待办），需要细节时再看 `docs/`。
+
+## 用户与协作方式
+
+- 用户是鼓手，自己扒 JPop / JRock 的鼓谱（MuseScore），用中文交流。最终产物优先级：**打印用鼓谱 PDF > MIDI / Guitar Pro**
+- 用户会用网页界面练习（循环、变速、节拍器），也用它校对识别结果；对 UI 手感敏感，喜欢 DAW（Studio One）式交互
+- 工作方式：先做小实验拿数据，再改流水线；结论要有证据（用用户的手扒谱 / 音频证据），失败的方案也记录在 `docs/`
+- 大方向变化前先和用户讨论；用户说"直接做"时就做。用户的音乐判断（如"开闭镲要曲内相对判断"、"鬼音不会这么满"）通常是对的，值得用数据验证
+- 用户的手扒谱不保证 100% 对，但符合鼓手演奏逻辑；SUNFADED 已换成修订版（旧版 `score.v1.mscz`）
+- 术语：用户说的"边击" = cross stick（GM 37）；rim shot 很少用、不单独标
+
+## 仓库约定
+
+- 项目根：`/Users/andy/dev/python/drum-transcriber`（git，无远端）。提交信息末尾加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- **未提交的网格改动不是我们写的**：`src/drumscribe/grid.py`、`grid_benchmark.py`、`tests/`、`docs/grid-benchmark.md`，
+  以及 `cli.py` / `quantize.py` / `export.py`（`write_midi` 部分）/ `README.md` 里的修改。**不要提交、不要回滚**；
+  需要改这些文件时只提交自己的 hunk（之前用 `git apply --cached` 只暂存过 `export.py` 的记法表那几行）
+- `dataset/songs/`（音频 + mscz）、`work/`、`data/` 不进 git
+
+## 环境
+
+- Python 3.11 + uv：`.venv/bin/python`（或 `uv run`）；有时 `uv run` 会卡住，直接用 `.venv/bin/...`
+- 外部工具：LilyPond（PDF）、Rubber Band 4（变速，`rubberband -3`）、ffmpeg、MuseScore 4 CLI
+  （`/Applications/MuseScore 4.app/Contents/MacOS/mscore`，导出后退出时会崩溃但文件是好的）
+- 模型：BS-RoFormer-SW / MDX23C-DrumSep 权重在 `~/.cache/audio-separator/`；Beat This! 权重在 torch hub 缓存
+- Mac M3，分轨 + 鼓内部分离 ~10 分钟 / 首
+
+## 常用命令
+
+```bash
+cd /Users/andy/dev/python/drum-transcriber
+.venv/bin/drumscribe "song.flac"                     # 全流程 → work/<歌>/
+.venv/bin/python -m drumscribe.ui                    # 界面 http://127.0.0.1:8765
+.venv/bin/python -m drumscribe.benchmark             # 9 首评测 → docs/benchmark-report.md
+.venv/bin/python -m drumscribe.timbre.fine loso      # 镲片 / 嗵鼓细分留一首验证
+.venv/bin/python experiments/labels/compare_versions.py <id> <旧谱> <新谱>   # 标注版本对比
+```
+
+- 浏览器面板：`/Users/andy/dev/python/.claude/launch.json` 里的 `drumscribe-viewer`（端口 8765）；
+  改了 Python 要重启服务，改了前端刷新即可（用户自己的浏览器需 ⌘⇧R）
+- 测试界面：控制台 `window.__drumscribe` 是内部状态；`window.__dsDebug = []` 记录节拍器排程。
+  面板隐藏时 requestAnimationFrame 会暂停，电平表 / 重绘类测试要在面板可见时做；单次 JS 执行上限 45 s
+
+## 关键代码位置
+
+| 模块 | 作用 |
+|---|---|
+| `revision.py` | 编辑日志 `work/<歌>/edits.json`：add / delete / move / label(teach) / grid；修订版 = 原始 + 重放 + 本曲重分类 |
+| `samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |
+| `templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示 |
+| `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
+| `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export` …） |
+| `ui/static/app.js` | 前端：时间轴各层、编辑交互、走带 / 调音台 / 变速 / 节拍器 |
+
+## 下一步（用户已同意的计划，按顺序）
+
+阶段目标：**一首新歌能在工具里完整校完并导出**（验收用 GO MY WAY!!，`work/01 GO MY WAY!! ー藤田ことねCOVERー/`，无参考谱）。
+
+1. **待确认清单**：存疑 / 可能漏报 / 反拍底鼓处假踩镲 → 列表，逐个试听后接受 / 拒绝 / 批量确认，结果写进编辑日志（不默认删除）
+2. **空白处取样找漏检**：加一个音后用它做模板（或子轨起音）找相似候选，试听后批量确认（cross stick、成段漏检的踩镲）
+3. **迭代推荐 + 相似段落**：推荐本曲模型最没把握的音；相似小节提示"是否一起改"，保留有意的变化
+4. 之后：自动速度倍半候选、嗵鼓、Guitar Pro / MusicXML 导出、鬼音校准、编辑日志测试
+
+待收集：用户校完一首歌的操作数 / 用时（"人工修改"栏自动统计），作为新的主要验收指标。
