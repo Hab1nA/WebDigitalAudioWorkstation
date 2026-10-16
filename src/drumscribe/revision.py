@@ -13,6 +13,12 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
                                                                       sample the song model learns from
     {"op": "grid",   "scale": 1 | 2 | 0.5, "bar_shift": k}            tempo x2 / half and bar-line shift
                                                                       (absolute state, last one wins)
+    {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items
+                                "label": L, "accept": bool,           (review.py), one op per click / batch:
+                                "to": s2 (missed: snapped time)}]}
+                                                                      accepted doubt / offbeat_hat deletes the
+                                                                      hit, accepted missed adds one; rejected
+                                                                      ones change nothing but are not listed again
 Hits are found by time (+ family) rather than index, so ops survive re-running detection.
 """
 
@@ -45,10 +51,13 @@ def save(song_dir: Path, log: dict) -> None:
 
 def push(song_dir: Path, op: dict) -> dict:
     """Append an op at head (dropping any redo history)."""
-    if op.get("op") not in ("add", "delete", "move", "label", "grid"):
+    if op.get("op") not in ("add", "delete", "move", "label", "grid", "review"):
         raise ValueError(f"unknown op {op.get('op')}")
-    if "label" in op and op["label"] not in COARSE_OF_LABEL:
-        raise ValueError(f"unknown label {op['label']}")
+    for o in [op, *op.get("items", [])]:
+        if "label" in o and o["label"] not in COARSE_OF_LABEL:
+            raise ValueError(f"unknown label {o['label']}")
+    if op["op"] == "review" and not op.get("items"):
+        raise ValueError("review without items")
     log = load(song_dir)
     log["ops"] = log["ops"][: log["head"]] + [{**op, "ts": round(time.time(), 1)}]
     log["head"] = len(log["ops"])
@@ -76,6 +85,9 @@ def summary(log: dict) -> dict:
     for o in ops:
         k = o["op"] if o["op"] != "label" else ("teach" if o.get("teach") else "label")
         counts[k] = counts.get(k, 0) + 1
+        for it in o.get("items", []):
+            k = "review_accept" if it.get("accept") else "review_reject"
+            counts[k] = counts.get(k, 0) + 1
     ts = [o["ts"] for o in ops if "ts" in o]
     return {"head": log["head"], "total": len(log["ops"]), "can_undo": log["head"] > 0,
             "can_redo": log["head"] < len(log["ops"]), "counts": counts,
@@ -125,15 +137,32 @@ def apply_grid(beats: list[float], downbeats: list[float], scale: float, bar_shi
 
 
 def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict], dict]:
-    """(revised transcription, per-hit info, grid state) for the ops in effect."""
+    """(revised transcription, per-hit info, state) for the ops in effect; state = grid + stale op count +
+    the review decisions in effect."""
     log = load(song_dir)
     items = [Work(h.time, current_label(h), h.velocity, h.confidence) for h in base.hits]
     grid = {"scale": 1, "bar_shift": 0}
     stale = 0
+    reviewed: list[dict] = []
     for op in log["ops"][: log["head"]]:
         kind = op["op"]
         if kind == "grid":
             grid = {"scale": op.get("scale", 1), "bar_shift": op.get("bar_shift", 0)}
+            continue
+        if kind == "review":
+            for it in op["items"]:
+                reviewed.append(it)
+                if not it.get("accept"):
+                    continue
+                if it["kind"] == "missed":
+                    # "to": the flag's time snapped to the onset (the flag's own "t" identifies the decision)
+                    items.append(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
+                    continue
+                i = _find(items, it["t"], it.get("family"))
+                if i is None:
+                    stale += 1
+                else:
+                    items.pop(i)
             continue
         if kind == "add":
             items.append(Work(op["t"], op["label"], 90, 1.0, source="added", locked=True))
@@ -168,4 +197,4 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
                         confidence=w.confidence, fine=c["label"]))
     beats, downbeats = apply_grid(base.beats, base.downbeats, grid["scale"], grid["bar_shift"])
     revised = Transcription(base.audio, hits, beats, downbeats)
-    return revised, info, {**grid, "stale_ops": stale}
+    return revised, info, {**grid, "stale_ops": stale, "reviewed": reviewed}

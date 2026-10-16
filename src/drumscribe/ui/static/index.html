@@ -23,6 +23,8 @@
     <button id="bar-left" title="小节线左移一拍">◀|</button>
     <button id="bar-right" title="小节线右移一拍">|▶</button>
     <span class="sep"></span>
+    <button id="review-toggle" title="待确认清单：存疑 / 可能漏报 / 反拍底鼓处假踩镲，逐个试听后接受或拒绝（R）">待确认 <b id="review-count">0</b></button>
+    <span class="sep"></span>
     <label><input type="checkbox" id="follow" checked> 跟随播放头</label>
     <label><input type="checkbox" id="show-ref" checked> 显示参考谱</label>
     <span class="sep"></span>
@@ -30,7 +32,10 @@
     <label><input type="checkbox" id="show-stems"> 鼓内子轨</label>
     <span id="status"></span>
   </header>
-  <main id="lanes"></main>
+  <div id="workspace">
+    <main id="lanes"></main>
+    <aside id="review" hidden></aside>
+  </div>
   <div id="tooltip" hidden></div>
   <section id="console" hidden><div id="mixer"></div></section>
   <footer id="transport">

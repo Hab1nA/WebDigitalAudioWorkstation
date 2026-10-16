@@ -21,7 +21,7 @@ from PIL import Image
 
 from pydantic import BaseModel
 
-from .. import templates as tpl
+from .. import review, templates as tpl
 from ..events import Transcription
 from . import data
 
@@ -289,6 +289,7 @@ class Op(BaseModel):
     scale: float | None = None
     bar_shift: int | None = None
     snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
+    items: list[dict] | None = None  # review decisions (see revision.py)
 
 
 @app.post("/api/songs/{song_id}/edits")
@@ -302,6 +303,14 @@ def add_edit(song_id: str, req: Op):
         op[key] = _snap_onset(d, op[key])
     if req.op == "grid":
         op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
+    if req.op == "review":
+        keep = ("kind", "t", "family", "label", "accept")
+        op = {"op": "review", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        for it in op["items"]:
+            if it.get("kind") not in review.KINDS or not isinstance(it.get("t"), (int, float)):
+                raise HTTPException(400, f"bad review item {it}")
+            if it["kind"] == "missed" and it.get("accept"):
+                it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
     try:
         revision.push(d, op)
     except ValueError as e:

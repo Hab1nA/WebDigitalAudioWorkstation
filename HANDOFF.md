@@ -47,9 +47,10 @@ cd /Users/andy/dev/python/drum-transcriber
 
 | 模块 | 作用 |
 |---|---|
-| `revision.py` | 编辑日志 `work/<歌>/edits.json`：add / delete / move / label(teach) / grid；修订版 = 原始 + 重放 + 本曲重分类 |
+| `revision.py` | 编辑日志 `work/<歌>/edits.json`：add / delete / move / label(teach) / grid / review；修订版 = 原始 + 重放 + 本曲重分类 |
 | `samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |
 | `templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示 |
+| `review.py` | 待确认清单（存疑 / 可能漏报 / 反拍假镲），决定记为编辑日志的 `review` 操作 |
 | `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export` …） |
 | `ui/static/app.js` | 前端：时间轴各层、编辑交互、走带 / 调音台 / 变速 / 节拍器 |
@@ -58,7 +59,7 @@ cd /Users/andy/dev/python/drum-transcriber
 
 阶段目标：**一首新歌能在工具里完整校完并导出**（验收用 GO MY WAY!!，`work/01 GO MY WAY!! ー藤田ことねCOVERー/`，无参考谱）。
 
-1. **待确认清单**：存疑 / 可能漏报 / 反拍底鼓处假踩镲 → 列表，逐个试听后接受 / 拒绝 / 批量确认，结果写进编辑日志（不默认删除）
+1. ~~**待确认清单**~~（2026-10-17 已做，`review.py` + 界面右侧面板，见 `docs/viewer.md`）；待用户在 GO MY WAY!! 上实际用一遍、看反馈
 2. **空白处取样找漏检**：加一个音后用它做模板（或子轨起音）找相似候选，试听后批量确认（cross stick、成段漏检的踩镲）
 3. **迭代推荐 + 相似段落**：推荐本曲模型最没把握的音；相似小节提示"是否一起改"，保留有意的变化
 4. 之后：自动速度倍半候选、嗵鼓、Guitar Pro / MusicXML 导出、鬼音校准、编辑日志测试

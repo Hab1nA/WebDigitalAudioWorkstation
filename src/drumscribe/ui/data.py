@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import revision, samples as smp
+from .. import review, revision, samples as smp
 from ..events import Transcription
 from ..quantize import quantize
 
@@ -79,6 +79,7 @@ def song_payload(song_dir: Path) -> dict:
     """Everything the viewer draws: the original transcription with the song's edit log replayed on top."""
     base = Transcription.load(transcription_path(song_dir))
     tr, info, grid = revision.apply(song_dir, base)
+    reviewed = grid.pop("reviewed")
     bars = quantize(tr)
 
     hits = []
@@ -124,6 +125,7 @@ def song_payload(song_dir: Path) -> dict:
         "reference_title": entry["title"] if entry else None,
         "masks": masks,
         "edits": revision.summary(revision.load(song_dir)),
+        "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed),
         "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None},
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
