@@ -171,6 +171,7 @@ function resize() {
 function render() {
   if (S.playing) {
     S.pos = currentTime();
+    stopAtEnd();
     if (S.follow) {
       const v = viewSec();
       if (S.pos > S.t0 + v * 0.85 || S.pos < S.t0) S.t0 = Math.max(0, S.pos - v * 0.15);
@@ -506,6 +507,7 @@ async function loadSong(id) {
   S.audio.buffers = {};
   S.audio.loading = {};
   clearInterval(S.prepTimer);
+  S.prepJob = null;
   $("#prep").hidden = true;
   location.hash = `song=${encodeURIComponent(id)}`;
   setStatus("加载中…");
@@ -698,7 +700,7 @@ function snapToBars(a, b) {
 }
 
 function setRate(rate) {
-  const was = S.playing;
+  const was = S.playing || S.pending; // a start still waiting for audio is "playing" too
   if (was) stop();
   S.rate = rate;
   $("#rate").value = String(rate);
@@ -716,6 +718,7 @@ function prepare(rate) {
   const missing = ids.filter((id) => !A.buffers[`${S.songId}|${id}@${rate}`]);
   const job = Promise.all(ids.map(async (id) => [id, await buffer(id, rate)]));
   if (missing.length) showPrep(rate, missing, job);
+  else { S.prepJob = null; clearInterval(S.prepTimer); $("#prep").hidden = true; } // ready: drop a stale bar
   return job; // [[channel id, AudioBuffer], ...]
 }
 
@@ -735,14 +738,15 @@ function showPrep(rate, ids, job) {
   };
   tick();
   S.prepTimer = setInterval(tick, 250);
-  const song = S.songId;
+  S.prepJob = job;
   job.then(() => {
-    if (song !== S.songId) return;
+    if (S.prepJob !== job) return; // superseded (other speed / song): leave the newer bar alone
     clearInterval(S.prepTimer);
     bar.value = 1;
     txt.textContent = `${Math.round(rate * 100)}% 就绪`;
     setTimeout(() => { if (bar.value === 1) el.hidden = true; }, 1500);
   }, (err) => {
+    if (S.prepJob !== job) return;
     clearInterval(S.prepTimer);
     txt.textContent = `处理失败：${err.message}`;
   });
@@ -818,19 +822,44 @@ function ensureCtx() {
   A.noise = n;
 }
 
+// stop when the song is over (not while looping); called from the frame loop and from the scheduler timer,
+// which keeps running while the tab is in the background (requestAnimationFrame does not)
+function stopAtEnd() {
+  if (!S.playing || loopActive() || currentTime() < S.audio.endPos) return;
+  stop();
+  S.pos = S.audio.endPos;
+  updateClock();
+}
+
+function togglePlay() { (S.playing || S.pending) ? stop() : play(); }
+
+// end of the song on the timeline: the longest decoded track (they all share the audio's time origin)
+function songEnd(bufs, rate) {
+  const longest = Math.max(0, ...bufs.map(([, b]) => b.duration * rate));
+  return longest > 0 ? longest : S.song.duration;
+}
+
 async function play() {
   const A = S.audio;
   ensureCtx();
+  // every start request gets a token; stop(), a speed change or a newer play() makes older ones stale,
+  // so a start that was waiting for stretched audio never fires after the user changed their mind
+  const req = (S.playReq = (S.playReq || 0) + 1);
+  S.pending = true;
+  renderTransport();
   await A.ctx.resume();
   if (loopActive() && (S.pos < S.loop.a || S.pos >= S.loop.b)) S.pos = S.loop.a;
   const rate = S.rate;
-  S.pending = true;
-  renderTransport();
   let bufs;
   try { bufs = await prepare(rate); }
-  catch (e) { S.pending = false; renderTransport(); setStatus(`音频加载失败：${e.message}`); return; }
+  catch (e) {
+    if (req === S.playReq) { S.pending = false; renderTransport(); setStatus(`音频加载失败：${e.message}`); }
+    return;
+  }
+  if (req !== S.playReq || S.playing) return; // stopped, restarted or speed changed while loading
   S.pending = false;
-  if (rate !== S.rate || S.playing) { renderTransport(); return; } // speed changed or started again while loading
+  A.endPos = songEnd(bufs, rate);
+  if (!loopActive() && S.pos >= A.endPos - 0.05) S.pos = 0; // at the end: start over
   const at = A.ctx.currentTime + 0.05;
   for (const id of Object.keys(S.mix)) gainNode(id).gain.value = audible(id) ? S.mix[id].vol : 0;
   A.nodes = {};
@@ -855,6 +884,8 @@ async function play() {
 
 function stop() {
   const A = S.audio;
+  S.playReq = (S.playReq || 0) + 1; // cancels a start that is still waiting for audio
+  S.pending = false;
   if (S.playing) S.pos = currentTime();
   for (const n of Object.values(A.nodes)) try { n.stop(); } catch {}
   A.nodes = {};
@@ -876,6 +907,8 @@ function seek(t) {
 
 // lookahead scheduler for synthesized voices and the metronome, aware of loop wrap-around
 function schedule() {
+  stopAtEnd();
+  if (!S.playing) return;
   const A = S.audio;
   const c1 = A.ctx.currentTime + 0.25;
   // carry the song position from the previous call instead of re-deriving it from the clock: re-deriving it
@@ -955,7 +988,7 @@ function zoom(factor, anchorX) {
 }
 
 function init() {
-  $("#play").onclick = () => (S.playing ? stop() : play());
+  $("#play").onclick = () => togglePlay();
   $("#stop").onclick = () => { stop(); seek(S.playFrom); };
   $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);
   $("#loop").onclick = () => toggleLoop();
@@ -1024,7 +1057,7 @@ function init() {
     }
     if ((e.key === "Delete" || e.key === "Backspace") && S.hoverHit) { e.preventDefault(); deleteHit(S.hoverHit); return; }
     if (e.key === "Escape") { closeLabelMenu(); return; }
-    if (e.code === "Space") { e.preventDefault(); S.playing ? stop() : play(); }
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
     else if (e.key === "Home") seek(0);

@@ -8,6 +8,7 @@ Serves the static front-end plus a small JSON/binary API over the work/ director
 import argparse
 import io
 import subprocess
+import threading
 from functools import lru_cache
 from pathlib import Path
 
@@ -62,6 +63,13 @@ def song(song_id: str):
 
 RATES = [round(0.8 + 0.05 * i, 2) for i in range(9)]  # 0.80 … 1.20
 STRETCH_CAP = 2 * 1024**3  # all songs' stretched audio together; least recently used is deleted beyond this
+_stretch_locks: dict[Path, threading.Lock] = {}
+_stretch_locks_guard = threading.Lock()
+
+
+def _lock_for(out: Path) -> threading.Lock:
+    with _stretch_locks_guard:
+        return _stretch_locks.setdefault(out, threading.Lock())
 
 
 def _stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
@@ -72,6 +80,13 @@ def _stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
     if rate not in RATES:
         raise HTTPException(400, f"rate must be one of {RATES}")
     out = _cache(song_id) / "stretch" / f"{key}@{rate:.2f}.m4a"
+    # one render per file: a second request for the same track and speed (e.g. after a page reload while the
+    # first is still running) waits for it instead of writing the same temporary files at the same time
+    with _lock_for(out):
+        return _render_stretch(path, out, rate)
+
+
+def _render_stretch(path: Path, out: Path, rate: float) -> Path:
     if not out.exists() or out.stat().st_mtime < path.stat().st_mtime:
         out.parent.mkdir(exist_ok=True)
         wav = out.with_suffix(".part.wav")
@@ -92,7 +107,9 @@ def _stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
 
 
 def _trim_stretch_cache() -> None:
-    files = sorted(data.WORK.glob("*/ui_cache/stretch/*.m4a"), key=lambda f: f.stat().st_mtime)
+    # finished files only: *.part.m4a is another track still being encoded
+    files = sorted((f for f in data.WORK.glob("*/ui_cache/stretch/*.m4a") if not f.name.endswith(".part.m4a")),
+                   key=lambda f: f.stat().st_mtime)
     total = sum(f.stat().st_size for f in files)
     for f in files:
         if total <= STRETCH_CAP:
