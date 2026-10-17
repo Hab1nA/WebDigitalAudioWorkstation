@@ -6,6 +6,7 @@ import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
 import { $, S, STATUS_COLOR, api, getJSON, redraw, setStatus, tOf, viewSec } from "./state.js";
 import { loadTemplates } from "./templates.js";
 import { buildLanes, render, resize } from "./timeline.js";
+import { initEditor, toggleEditor } from "./editor.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -44,10 +45,6 @@ export async function loadSong(id) {
   await loadTemplates();
   S.pos = 0;
   S.t0 = 0;
-  const specSel = $("#spec-src");
-  specSel.innerHTML = S.song.sources.map((s) => `<option ${s === S.specSrc ? "selected" : ""}>${s}</option>`).join("");
-  if (!S.song.sources.includes(S.specSrc)) S.specSrc = S.song.sources.includes("drums") ? "drums" : S.song.sources[0];
-  specSel.value = S.specSrc;
   $("#show-ref").disabled = !S.song.reference;
   buildLanes();
   updateStatusLine();
@@ -81,6 +78,7 @@ export function init() {
   $("#console-toggle").onclick = () => toggleConsole();
   initReview();
   initScore();
+  initEditor();
   try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
   try { const v = Number(localStorage.getItem("drumscribe.master")); if (v >= 0 && v <= 1.2 && localStorage.getItem("drumscribe.master") !== null) S.masterVol = v; } catch {}
   document.addEventListener("dblclick", (e) => {
@@ -99,21 +97,19 @@ export function init() {
   $("#follow").onchange = (e) => (S.follow = e.target.checked);
   $("#undo").onclick = () => undoEdit();
   $("#redo").onclick = () => redoEdit();
-  $("#tempo-double").onclick = () => setGrid(Math.min(2, (S.song.grid.scale || 1) * 2), S.song.grid.bar_shift || 0);
-  $("#tempo-half").onclick = () => setGrid(Math.max(0.5, (S.song.grid.scale || 1) / 2), S.song.grid.bar_shift || 0);
-  $("#bar-left").onclick = () => setGrid(S.song.grid.scale || 1, ((S.song.grid.bar_shift || 0) + 3) % 4);
-  $("#bar-right").onclick = () => setGrid(S.song.grid.scale || 1, ((S.song.grid.bar_shift || 0) + 1) % 4);
-  $("#show-ref").onchange = (e) => { S.showRef = e.target.checked; redraw(); };
-  $("#show-stems").onchange = (e) => { S.showStems = e.target.checked; buildLanes(); };
-  $("#spec-src").onchange = (e) => { S.specSrc = e.target.value; buildLanes(); };
+  $("#show-ref").onchange = (e) => { S.showRef = e.target.checked; e.target.blur(); redraw(); };
+  $("#teach").onchange = (e) => e.target.blur();
   $("#to-library").onclick = () => { location.hash = "library"; };
+  $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
+  document.addEventListener("mousedown", (e) => { if (!e.target.closest("#keyshelp, #keys-help")) $("#keyshelp").hidden = true; });
   window.addEventListener("resize", resize);
   document.addEventListener("click", (e) => { if (e.target.closest(".strip, .vstrip") && !e.target.matches("input")) onMixerInput(e); });
   document.addEventListener("input", (e) => { if (e.target.closest(".strip, .vstrip")) onMixerInput(e); });
   document.addEventListener("pointerup", () => { if (document.activeElement?.matches?.(".strip input[type=range], .vstrip input[type=range]")) document.activeElement.blur(); });
   window.addEventListener("hashchange", route);
 
-  $("#lanes").addEventListener("wheel", (e) => {
+  // arrange view and editor scroll / zoom the same timeline
+  const onWheel = (e) => {
     const rect = S.lanes[0]?.canvas.getBoundingClientRect();
     if (!rect) return;
     const x = e.clientX - rect.left;
@@ -125,7 +121,8 @@ export function init() {
       S.t0 = Math.max(0, S.t0 + (e.shiftKey ? e.deltaY : e.deltaX) / S.pps);
       redraw();
     }
-  }, { passive: false });
+  };
+  for (const id of ["#lanes", "#editorlanes"]) $(id).addEventListener("wheel", onWheel, { passive: false });
 
   window.addEventListener("keydown", (e) => {
     if (libraryOpen() || e.target.matches?.("input[type=search], input[type=text]")) return;
@@ -141,7 +138,7 @@ export function init() {
       return;
     }
     if ((e.key === "Delete" || e.key === "Backspace") && S.hoverHit) { e.preventDefault(); deleteHit(S.hoverHit); return; }
-    if (e.key === "Escape") { closeLabelMenu(); return; }
+    if (e.key === "Escape") { closeLabelMenu(); $("#keyshelp").hidden = true; return; }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
@@ -150,6 +147,7 @@ export function init() {
     else if (e.key === "x" || e.key === "X") toggleConsole();
     else if (e.key === "r" || e.key === "R") toggleReview();
     else if (e.key === "s" || e.key === "S") toggleScore();
+    else if (e.key === "e" || e.key === "E") toggleEditor();
     else if (e.key === "[" || e.key === "]") {
       const rates = [...$("#rate").options].map((o) => Number(o.value));
       const i = rates.indexOf(S.rate) + (e.key === "]" ? 1 : -1);
@@ -160,14 +158,14 @@ export function init() {
     else if (e.key === "ArrowLeft") { S.t0 = Math.max(0, S.t0 - viewSec() * 0.25); redraw(); }
   });
 
+  // colours of the reference overlay (only meaningful while it is shown)
   $("#legend").innerHTML = [
-    `<span><i style="background:${STATUS_COLOR.ok}"></i>识别正确</span>`,
-    `<span><i style="background:${STATUS_COLOR.wrong}"></i>类别错（鼓件对、细分错）</span>`,
+    `<span><i style="background:${STATUS_COLOR.ok}"></i>正确</span>`,
+    `<span><i style="background:${STATUS_COLOR.wrong}"></i>细分错</span>`,
     `<span><i style="background:${STATUS_COLOR.fp}"></i>多报</span>`,
-    `<span><i class="ring" style="border-color:rgba(220,225,235,0.6)"></i>参考谱</span>`,
     `<span><i class="ring" style="border-color:#ff5c6c"></i>漏报</span>`,
-    `<span>深浅 = 置信度 · 点击小节栏定位 · 空格播放 · ⌘/Ctrl+滚轮缩放 · 横向滑动/Shift+滚轮平移</span>`,
   ].join("");
+  $("#legend").title = "叠加参考谱时的颜色；深浅 = 置信度";
 }
 
 // #song=<id> opens that song's workspace; anything else (#library, no hash) shows the library

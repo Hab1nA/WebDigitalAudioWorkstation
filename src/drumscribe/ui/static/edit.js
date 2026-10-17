@@ -132,20 +132,12 @@ export function buildSampleLane() {
     }).join("")).join("");
   lane.label.innerHTML = `<span class="name">人工修改</span>
     <span class="hint">${ed.head} 次操作${Object.keys(c).length ? "（" + Object.entries(c).map(([k, v]) => `${names[k] || k} ${v}`).join("、") + "）" : ""}${ed.minutes ? ` · 用时 ${ed.minutes} 分钟` : ""} · 本曲模型改判 ${changed} 个音${song.grid.stale_ops ? ` · ${song.grid.stale_ops} 个操作找不到对应的音` : ""}</span>
-    <button class="chip" data-export="1" title="把修订版写成 MIDI + PDF（work/&lt;歌&gt;/drums.revised.mid、score.revised.pdf）">导出修订版</button>
     <span class="fam">样本：</span>${chips}`;
   lane.label.onclick = async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.play && by[b.dataset.play]) playSnippets(by[b.dataset.play]);
-    if (b.dataset.export) {
-      b.disabled = true; b.textContent = "导出中…";
-      try { const r = await postJSON("/export"); setStatus(`已导出：${r.midi}  ${r.pdf}`); }
-      catch (err) { setStatus(`导出失败：${err.message}`); }
-      b.disabled = false; b.textContent = "导出修订版";
-    }
   };
   $("#undo").disabled = !ed.can_undo;
   $("#redo").disabled = !ed.can_redo;
-  $("#bpm").textContent = `${song.grid.bpm ?? "–"} BPM${song.grid.scale !== 1 ? ` (×${song.grid.scale})` : ""}${song.grid.bar_shift ? ` · 小节线 +${song.grid.bar_shift}` : ""}`;
 }

@@ -1,5 +1,6 @@
 import { buffer, ensureCtx, play, stop, updateClock } from "./audio.js";
 import { editOp } from "./edit.js";
+import { toggleEditor } from "./editor.js";
 import { $, S, fmtTime, redraw, setStatus, viewSec, xOf } from "./state.js";
 import { onTemplateButton } from "./templates.js";
 import { barAt, resize } from "./timeline.js";
@@ -33,6 +34,7 @@ export function toggleReview(force) {
   const el = $("#review");
   el.hidden = force === undefined ? !el.hidden : !force;
   $("#review-toggle").classList.toggle("on", !el.hidden);
+  if (!el.hidden) toggleEditor(true); // its marks are drawn on the editor's roll
   try { localStorage.setItem("drumscribe.review", el.hidden ? "0" : "1"); } catch {}
   renderReview();
   resize();

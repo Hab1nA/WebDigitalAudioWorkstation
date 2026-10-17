@@ -23,7 +23,7 @@ export const STATUS_COLOR = { ok: "#4fd08a", wrong: "#f0b43c", fp: "#ff5c6c", ma
 export const S = {
   cfg: null, song: null, songId: null, dirty: true,
   t0: 0, pps: 120,
-  pos: 0, playing: false, follow: true, showRef: true, showStems: false, specSrc: "drums",
+  pos: 0, playing: false, follow: true, showRef: true, showStems: false,
   peaks: {}, tiles: {}, lanes: [],
   tpl: null, act: null, checkIdx: -1,
   audio: { ctx: null, master: null, gains: {}, buffers: {}, loading: {}, nodes: {}, startCtx: 0, startPos: 0,

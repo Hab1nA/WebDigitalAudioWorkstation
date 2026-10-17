@@ -74,9 +74,10 @@ export async function loadScore({ reload = false } = {}) {
   }
 }
 
-export function renderScore(tk, retried = false) {
+export function renderScore(tk, retried = false, fitPass = 0) {
   const sc = S.score;
-  tk.setOptions({ breaks: "none", scale: S.scoreScale, adjustPageHeight: true, header: "none", footer: "none",
+  const scale = S.scoreFit ? S.scoreFitScale || S.scoreScale : S.scoreScale;
+  tk.setOptions({ breaks: "none", scale, adjustPageHeight: true, header: "none", footer: "none",
                   pageMarginTop: 30, pageMarginBottom: 10, pageMarginLeft: 20, pageMarginRight: 200 });
   tk.loadData(prepareScoreXml(sc.xml));
   const mei = tk.getMEI();
@@ -88,7 +89,15 @@ export function renderScore(tk, retried = false) {
     // a toolkit left in a bad state: start a fresh one once
     if (retried) throw new Error("Verovio 没有返回时间表");
     verovioTk = new window.verovio.toolkit();
-    return renderScore(verovioTk, true);
+    return renderScore(verovioTk, true, fitPass);
+  }
+  // fit to height: the engraving scales about linearly, so one corrective pass (two at most) lands on the panel height
+  if (S.scoreFit && fitPass < 2) {
+    const want = $("#scorebody").clientHeight - 6, got = $("#scoresvg svg")?.getBoundingClientRect().height || 0;
+    if (want > 40 && got > 0 && Math.abs(got - want) / want > 0.04) {
+      S.scoreFitScale = Math.max(SCORE_MIN, Math.min(SCORE_MAX, scale * want / got));
+      if (Math.abs(S.scoreFitScale - scale) > 0.5) return renderScore(tk, retried, fitPass + 1);
+    }
   }
   // positions in pixels, relative to the scrolling content
   const inner = $("#scoreinner"), x0 = inner.getBoundingClientRect().left;
@@ -254,11 +263,46 @@ export function updateScore(force = false) {
   }
 }
 
+const SCORE_MIN = 15, SCORE_MAX = 200;
+
+function setScoreHeight(px) {
+  const h = Math.max(70, Math.min(window.innerHeight - 220, Math.round(px)));
+  $("#scorebody").style.height = `${h}px`;
+  return h;
+}
+
+async function refit() {
+  if (S.scoreFit && S.score?.ready) renderScore(await verovio());
+}
+
+function setFit(on) {
+  S.scoreFit = on;
+  $("#scorepanel [data-a=fit]").classList.toggle("on", on);
+  try { localStorage.setItem("drumscribe.scorefit", on ? "1" : "0"); } catch {}
+}
+
 export function initScore() {
   try {
     const v = Number(localStorage.getItem("drumscribe.scorescale"));
-    S.scoreScale = v >= 20 && v <= 80 ? v : 36;
-  } catch { S.scoreScale = 36; }
+    S.scoreScale = v >= SCORE_MIN && v <= SCORE_MAX ? v : 36;
+    const h = Number(localStorage.getItem("drumscribe.scoreh"));
+    if (h) setScoreHeight(h);
+    setFit(localStorage.getItem("drumscribe.scorefit") !== "0"); // fit to height by default
+  } catch { S.scoreScale = 36; setFit(true); }
+  // drag the top edge to change the height; with fit-to-height the score is re-engraved when you let go
+  $("#score-resize").addEventListener("mousedown", (e) => {
+    const y0 = e.clientY, h0 = $("#scorebody").getBoundingClientRect().height;
+    const move = (ev) => { setScoreHeight(h0 - (ev.clientY - y0)); resize(); };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      try { localStorage.setItem("drumscribe.scoreh", String(Math.round($("#scorebody").getBoundingClientRect().height))); } catch {}
+      refit();
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
   $("#score-toggle").onclick = () => toggleScore();
   $("#scoresrc").onchange = (e) => { S.scoreSource = e.target.value; e.target.blur(); S.score = null; loadScore(); };
   const panel = $("#scorepanel"), body = $("#scorebody");
@@ -266,8 +310,14 @@ export function initScore() {
   panel.querySelector(".shead").addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "zoom-in" || a === "zoom-out") {
-      S.scoreScale = Math.max(20, Math.min(80, S.scoreScale + (a === "zoom-in" ? 6 : -6)));
+      // manual zoom starts from whatever size is showing, and turns fit-to-height off
+      const cur = S.scoreFit ? S.scoreFitScale || S.scoreScale : S.scoreScale;
+      S.scoreScale = Math.max(SCORE_MIN, Math.min(SCORE_MAX, Math.round(cur * (a === "zoom-in" ? 1.15 : 1 / 1.15))));
+      setFit(false);
       try { localStorage.setItem("drumscribe.scorescale", String(S.scoreScale)); } catch {}
+      if (S.score?.ready) renderScore(await verovio());
+    } else if (a === "fit") {
+      setFit(!S.scoreFit);
       if (S.score?.ready) renderScore(await verovio());
     } else if (a === "follow" && S.score?.ready) updateScore(true);
   });

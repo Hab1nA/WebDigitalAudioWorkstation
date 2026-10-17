@@ -1,13 +1,16 @@
 import { loadPeaks } from "./app.js";
 import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
-import { buildSampleLane, editOp, labelKeys, openAddMenu, openLabelMenu } from "./edit.js";
+import { buildSampleLane, editOp, labelKeys, openAddMenu, openLabelMenu, setGrid } from "./edit.js";
 import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvSuggestion } from "./review.js";
+import { toggleEditor } from "./editor.js";
 import { updateScore } from "./score.js";
-import { $, DPR, ROW_COLOR, ROW_LABEL, S, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, tOf, viewSec, xOf } from "./state.js";
+import { $, DPR, ROW_COLOR, ROW_LABEL, S, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
 import { buildTemplateLane } from "./templates.js";
 
 // ------------------------------------------------------------------ lanes
 
+// Lanes live in two stacked containers that share one timeline: the arrange view (#lanes: ruler, tempo track,
+// audio tracks, compact MIDI tracks) and the MIDI editor (#editorlanes: roll, templates, edits, quantized notes).
 export function makeLane(cls, labelHTML, height, draw, extra = {}) {
   const el = document.createElement("div");
   el.className = `lane ${cls}`;
@@ -17,17 +20,32 @@ export function makeLane(cls, labelHTML, height, draw, extra = {}) {
   const canvas = document.createElement("canvas");
   canvas.style.height = `${height}px`;
   el.append(label, canvas);
-  $("#lanes").append(el);
+  (S.laneParent || $("#lanes")).append(el);
   const lane = { el, label, canvas, height, draw, ...extra };
   S.lanes.push(lane);
   return lane;
 }
 
-export function buildLanes() {
-  $("#lanes").innerHTML = "";
-  S.lanes = [];
-  const song = S.song;
+const TRACK_NAME = { mix: "原曲", drums: "鼓轨", kick: "底鼓", snare: "军鼓", toms: "嗵鼓", hh: "踩镲", ride: "Ride", crash: "Crash" };
+const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
 
+// per-track spectrum sub-lane on / off, remembered across songs
+export function specShown(src) {
+  if (!S.specOn) {
+    try { S.specOn = JSON.parse(localStorage.getItem("drumscribe.spec") || "null"); } catch {}
+    S.specOn ||= {};
+  }
+  return !!S.specOn[src];
+}
+
+function toggleSpec(src) {
+  specShown(src);
+  S.specOn[src] = !S.specOn[src];
+  try { localStorage.setItem("drumscribe.spec", JSON.stringify(S.specOn)); } catch {}
+  buildLanes();
+}
+
+function makeRuler() {
   const ruler = makeLane("ruler", `<span class="name">小节</span>`, 26, drawRuler);
   // click = seek; drag = loop region. Tracked on the window so the pointer may leave the ruler while dragging.
   ruler.canvas.addEventListener("mousedown", (e) => {
@@ -51,20 +69,96 @@ export function buildLanes() {
     window.addEventListener("mouseup", up);
     e.preventDefault();
   });
+  return ruler;
+}
 
-  const waveSrcs = song.sources.filter((s) => s === "mix" || s === "drums" || S.showStems);
-  for (const src of waveSrcs) {
-    const lane = makeLane("wave", `<span class="name">${src === "mix" ? "原曲" : src === "drums" ? "鼓轨" : src}</span>`,
-      src === "mix" || src === "drums" ? 56 : 40, (c, w, h) => drawWave(c, w, h, src));
-    const head = document.createElement("div");
-    head.className = "trackhead";
-    head.dataset.ch = src;
-    lane.label.append(head);
-    loadPeaks(src);
+function buildTempoLane() {
+  const g = S.song.grid;
+  const lane = makeLane("tempo", `<div class="trk"><span class="name">速度</span><span class="bpm">${g.bpm ?? "–"}</span></div>
+    <div class="tbtns">
+      <button data-g="half" title="速度减半（把识别出的拍子两拍并一拍）">÷2</button><button data-g="double" title="速度加倍（每拍中间插一拍）">×2</button>
+      <button data-g="left" title="小节线左移一拍">◀|</button><button data-g="right" title="小节线右移一拍">|▶</button>
+    </div>`, 34, drawTempo);
+  lane.label.onclick = (e) => {
+    const a = e.target.closest("[data-g]")?.dataset.g;
+    if (!a) return;
+    const scale = g.scale || 1, shift = g.bar_shift || 0;
+    if (a === "half") setGrid(Math.max(0.5, scale / 2), shift);
+    if (a === "double") setGrid(Math.min(2, scale * 2), shift);
+    if (a === "left") setGrid(scale, (shift + 3) % 4);
+    if (a === "right") setGrid(scale, (shift + 1) % 4);
+  };
+  // double-click a beat: it becomes beat 1 of its bar
+  lane.canvas.addEventListener("dblclick", (e) => {
+    const t = tOf(e.offsetX), bars = S.song.bars;
+    const bar = bars.find((b) => b.start <= t && t < b.end);
+    if (!bar) return;
+    const j = bar.beats.reduce((best, bt, k) => (Math.abs(bt - t) < Math.abs(bar.beats[best] - t) ? k : best), 0);
+    if (j === 0) { setStatus("这一拍已经是小节第一拍"); return; }
+    setGrid(g.scale || 1, ((g.bar_shift || 0) + j) % 4);
+  });
+  lane.canvas.addEventListener("mousemove", (e) => {
+    const tt = $("#tooltip");
+    tt.textContent = `${S.song.grid.bpm} BPM${g.scale !== 1 ? ` · 识别速度 ×${g.scale}` : ""}${g.bar_shift ? ` · 小节线 +${g.bar_shift} 拍` : ""}\n双击某一拍：把它设为小节第一拍（小节 ${barAt(tOf(e.offsetX))}）`;
+    tt.hidden = false;
+    tt.style.left = `${e.clientX + 14}px`;
+    tt.style.top = `${e.clientY + 14}px`;
+  });
+  lane.canvas.addEventListener("mouseleave", () => ($("#tooltip").hidden = true));
+}
+
+function audioTrack(src, height) {
+  const lane = makeLane("wave", `<div class="trk"><span class="name" style="color:${SRC_COLOR[src] || "#d8dbe3"}">${TRACK_NAME[src] || src}</span>
+      <button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button></div>`,
+    height, (c, w, h) => drawWave(c, w, h, src));
+  const head = document.createElement("div");
+  head.className = "trackhead";
+  head.dataset.ch = src;
+  lane.label.append(head);
+  lane.label.querySelector("[data-spec]").onclick = () => toggleSpec(src);
+  loadPeaks(src);
+  if (specShown(src)) {
+    makeLane("spec", `<span class="sub">频谱 · ${TRACK_NAME[src] || src}</span>`, src === "mix" || src === "drums" ? 150 : 110,
+      (c, w, h) => drawSpec(c, w, h, src));
+  }
+}
+
+function midiTrack(kind) {
+  // compact view of a MIDI track in the arrange area; double-click opens the editor
+  const ref = kind === "ref";
+  const ch = ref ? "synthRef" : "synthHits";
+  const lane = makeLane("midi", `<div class="trk"><span class="name">${ref ? "参考谱 MIDI" : "鼓 MIDI"}</span>
+      ${ref ? "" : `<button class="tbtn" data-edit="1" title="在下方打开鼓 MIDI 编辑器（E）">编辑</button>`}</div>
+    <div class="trackhead" data-ch="${ch}"></div>`, 54, (c, w, h) => drawMidiCompact(c, w, h, ref));
+  lane.label.querySelector("[data-edit]")?.addEventListener("click", () => toggleEditor(true));
+  lane.canvas.addEventListener("click", (e) => { if (!S.playing) seek(tOf(e.offsetX)); });
+  lane.canvas.addEventListener("dblclick", () => toggleEditor(true));
+  lane.canvas.title = "单击定位 · 双击打开编辑器";
+}
+
+export function buildLanes() {
+  for (const id of ["#lanes", "#editorlanes"]) $(id).innerHTML = "";
+  S.lanes = [];
+  const song = S.song;
+
+  // ---- arrange view
+  S.laneParent = $("#lanes");
+  makeRuler();
+  buildTempoLane();
+  for (const src of song.sources.filter((s) => s === "mix" || s === "drums")) audioTrack(src, 56);
+  midiTrack("hits");
+  if (song.reference) midiTrack("ref");
+  const stems = STEMS.filter((s) => song.sources.includes(s));
+  if (stems.length) {
+    const folder = makeLane("folder", `<button class="fold" title="展开 / 收起鼓内部分离出的子轨">${S.showStems ? "▾" : "▸"} 鼓内子轨 <small>${stems.length}</small></button>`, 0, () => {});
+    folder.canvas.remove();
+    folder.label.querySelector(".fold").onclick = () => { S.showStems = !S.showStems; buildLanes(); };
+    if (S.showStems) for (const src of stems) audioTrack(src, 40);
   }
 
-  makeLane("spec", `<span class="name">频谱</span><span>${S.specSrc}</span>`, 200, drawSpec);
-
+  // ---- MIDI editor
+  S.laneParent = $("#editorlanes");
+  makeRuler();
   const rowH = 18;
   const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * song.rows.length + 4, drawRoll, { rowH });
   const rowLabels = document.createElement("div");
@@ -95,12 +189,10 @@ export function buildLanes() {
     if (row && !$("#labelmenu")) openAddMenu(row, tOf(e.offsetX), e.clientX, e.clientY);
   });
   roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
-
   buildTemplateLane();
-
   buildSampleLane();
-
-  makeLane("score", `<span class="name">谱面</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "量化结果"}</span>`, 130, drawScore);
+  makeLane("score", `<span class="name">量化结果</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "按网格量化"}</span>`, 130, drawScore);
+  S.laneParent = null;
 
   renderMixer();
   renderReview();
@@ -250,12 +342,12 @@ export function drawWave(c, w, h, src) {
   }
 }
 
-export function drawSpec(c, w, h) {
+export function drawSpec(c, w, h, src) {
   const { spec_fps: fps, spec_tile_sec: tileSec } = S.cfg;
   const first = Math.max(0, Math.floor(S.t0 / tileSec)), last = Math.floor(tOf(w) / tileSec);
   c.imageSmoothingEnabled = S.pps < fps;
   for (let i = first; i <= last; i++) {
-    const img = tile(i);
+    const img = tile(src, i);
     if (!img || !img.complete || !img.naturalWidth) continue;
     const tStart = i * tileSec;
     c.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, xOf(tStart), 0, (img.naturalWidth / fps) * S.pps, h);
@@ -271,17 +363,76 @@ export function drawSpec(c, w, h) {
   }
 }
 
+export function drawTempo(c, w, h) {
+  c.fillStyle = "#1b1d23";
+  c.fillRect(0, 0, w, h);
+  const bars = visibleBars(w);
+  const beatPx = S.pps * ((S.song.bars[0]?.end - S.song.bars[0]?.start) / 4 || 0.5);
+  for (const bar of bars) {
+    bar.beats.forEach((t, k) => {
+      const x = xOf(t);
+      if (k === 0) {
+        c.fillStyle = "#6aa8ff";
+        c.fillRect(Math.round(x), 4, 2, h - 8);
+      } else if (beatPx > 6) {
+        c.fillStyle = "rgba(255,255,255,0.35)";
+        c.fillRect(Math.round(x), h / 2 - 3, 1, 6);
+      }
+    });
+  }
+  // tempo value at the left edge of the view and wherever it changes noticeably
+  c.font = "11px -apple-system, sans-serif";
+  c.fillStyle = "#d8dbe3";
+  let last = null;
+  for (const bar of bars) {
+    const bpm = 60 / ((bar.end - bar.start) / bar.beats.length);
+    if (last === null || Math.abs(bpm - last) > 1) {
+      c.fillText(`♩=${bpm.toFixed(bpm % 1 ? 1 : 0)}`, Math.max(4, xOf(bar.start) + 5), h - 6);
+      last = bpm;
+    }
+  }
+}
+
+// compact MIDI track: one thin row per kit piece, like a clip in a DAW's arrange view
+export function drawMidiCompact(c, w, h, ref) {
+  drawGrid(c, w, h, { beats: false });
+  const rows = S.song.rows, rh = (h - 6) / rows.length;
+  const y = Object.fromEntries(rows.map((r, i) => [r, 3 + i * rh]));
+  const a = S.t0 - 0.1, b = tOf(w) + 0.1;
+  const bw = Math.max(2, Math.min(5, S.pps * 0.012));
+  c.fillStyle = ref ? "rgba(220,225,235,0.06)" : "rgba(106,168,255,0.06)";
+  c.fillRect(0, 1, w, h - 2);
+  if (ref) {
+    for (const n of S.song.reference || []) {
+      if (n.t < a || n.t > b || y[n.row] === undefined) continue;
+      c.fillStyle = n.status === "miss" ? "#ff5c6c" : "rgba(220,225,235,0.75)";
+      c.fillRect(xOf(n.t) - bw / 2, y[n.row], bw, Math.max(2, rh - 1));
+    }
+    return;
+  }
+  for (const n of S.song.hits) {
+    if (n.t < a || n.t > b) continue;
+    c.globalAlpha = 0.45 + 0.55 * Math.min(1, n.conf);
+    c.fillStyle = ROW_COLOR[n.row];
+    c.fillRect(xOf(n.t) - bw / 2, y[n.row], bw, Math.max(2, rh - 1));
+  }
+  c.globalAlpha = 1;
+  // pending to-confirm items: small marks along the top edge
+  c.fillStyle = "#f0b43c";
+  for (const it of rvItems()) if (it.t >= a && it.t <= b) c.fillRect(xOf(it.t) - 1, 0, 2, 3);
+}
+
 export function melFrac(f) {
   const m = (x) => 2595 * Math.log10(1 + x / 700);
   return (m(f) - m(S.cfg.spec_fmin)) / (m(S.cfg.spec_fmax) - m(S.cfg.spec_fmin));
 }
 
-export function tile(i) {
-  const key = `${S.specSrc}:${i}`;
+export function tile(src, i) {
+  const key = `${src}:${i}`;
   if (!S.tiles[key]) {
     const img = new Image();
     img.onload = redraw;
-    img.src = api(`/spec/${S.specSrc}/${i}.png`);
+    img.src = api(`/spec/${src}/${i}.png`);
     S.tiles[key] = img;
   }
   return S.tiles[key];

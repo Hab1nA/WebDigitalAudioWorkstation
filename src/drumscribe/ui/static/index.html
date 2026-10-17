@@ -11,41 +11,59 @@
     <button id="to-library" title="回到曲目库">← 曲目库</button>
     <span id="songtitle"></span>
     <span class="sep"></span>
-    <button id="zoom-out" title="缩小（-）">−</button>
-    <button id="zoom-in" title="放大（+）">+</button>
-    <span class="sep"></span>
     <button id="undo" title="撤销（⌘Z）">↶</button>
     <button id="redo" title="重做（⇧⌘Z）">↷</button>
-    <label title="开：改类别时这一下也作为样本，本曲模型据此重判同类的音；关：只改这一下（数字键加 Shift 临时反转）"><input type="checkbox" id="teach" checked> 改类别作为样本</label>
     <span class="sep"></span>
-    <span id="bpm" title="当前网格速度">– BPM</span>
-    <button id="tempo-half" title="速度减半（÷2）">÷2</button>
-    <button id="tempo-double" title="速度加倍（×2）">×2</button>
-    <button id="bar-left" title="小节线左移一拍">◀|</button>
-    <button id="bar-right" title="小节线右移一拍">|▶</button>
-    <span class="sep"></span>
-    <button id="review-toggle" title="待确认清单：存疑 / 可能漏报 / 反拍底鼓处假踩镲，逐个试听后接受或拒绝（R）">待确认 <b id="review-count">0</b></button>
-    <span class="sep"></span>
+    <button id="zoom-out" title="缩小（-）">−</button>
+    <button id="zoom-in" title="放大（+）">+</button>
     <label><input type="checkbox" id="follow" checked> 跟随播放头</label>
-    <label><input type="checkbox" id="show-ref" checked> 显示参考谱</label>
-    <span class="sep"></span>
-    <label>频谱 <select id="spec-src"></select></label>
-    <label><input type="checkbox" id="show-stems"> 鼓内子轨</label>
+    <button id="keys-help" title="快捷键与操作">⌨</button>
     <span id="status"></span>
   </header>
   <section id="library" hidden></section>
   <div id="workspace">
-    <main id="lanes"></main>
+    <div id="mainpane">
+      <main id="lanes"></main>
+      <section id="editor" hidden>
+        <div id="editor-resize" title="拖动调整编辑器高度"></div>
+        <div class="edhead">
+          <span class="edtitle">鼓 MIDI 编辑器</span>
+          <label title="开：改类别时这一下也作为样本，本曲模型据此重判同类的音；关：只改这一下（数字键加 Shift 临时反转）"><input type="checkbox" id="teach" checked> 改类别作为样本</label>
+          <label title="在卷帘上叠加你的参考谱（对 / 类别错 / 多报 / 漏报）"><input type="checkbox" id="show-ref" checked> 叠加参考谱</label>
+          <button id="review-toggle" title="待确认清单：存疑 / 可能漏报 / 反拍底鼓处假踩镲，逐个试听后接受或拒绝（R）">待确认 <b id="review-count">0</b></button>
+          <button id="export-revised" title="把修订版写成 MIDI + MusicXML + PDF（work/&lt;歌&gt;/drums.revised.mid、score.revised.musicxml、score.revised.pdf）">导出修订版</button>
+          <span id="legend"></span>
+          <span style="flex:1"></span>
+          <button id="editor-close" title="收起编辑器（E）">✕</button>
+        </div>
+        <div id="editorlanes"></div>
+      </section>
+    </div>
     <aside id="review" hidden></aside>
   </div>
   <div id="tooltip" hidden></div>
+  <div id="keyshelp" hidden>
+    <h3>快捷键与操作</h3>
+    <dl>
+      <dt>空格</dt><dd>播放 / 暂停</dd><dt>Home</dt><dd>回到开头</dd><dt>L</dt><dd>循环开关（在小节栏上拖选设置范围）</dd>
+      <dt>[ ]</dt><dd>变速 −5% / +5%</dd><dt>C</dt><dd>节拍器</dd><dt>X</dt><dd>调音台</dd><dt>S</dt><dd>谱面</dd>
+      <dt>E</dt><dd>鼓 MIDI 编辑器（或双击编排区的鼓 MIDI 轨）</dd><dt>R</dt><dd>待确认清单（↑↓ 选择试听 · Enter 再听 · Y 接受 · N 拒绝）</dd>
+      <dt>⌘Z / ⇧⌘Z</dt><dd>撤销 / 重做</dd>
+      <dt>+ − / ⌘ 滚轮</dt><dd>缩放</dd><dt>← → / 横向滑动 / ⇧ 滚轮</dt><dd>平移</dd>
+      <dt>编辑器里</dt><dd>点击一个音改类别 · 悬停 + 数字键改类别（Shift 反转"作为样本"）· Delete 删除 · 拖动移位 · 点击空白处添加</dd>
+      <dt>速度轨</dt><dd>÷2 ×2 修正速度倍半 · ◀| |▶ 小节线移一拍 · 双击某一拍把它设为小节第一拍</dd>
+      <dt>音轨头</dt><dd>M 静音 · S 独奏 · 推子音量（双击复位）· 「频谱」显示 / 隐藏这条音轨的频谱</dd>
+    </dl>
+  </div>
   <section id="scorepanel" hidden>
+    <div id="score-resize" title="拖动调整谱面高度"></div>
     <div class="shead">
       <span class="stitle">谱面</span>
       <select id="scoresrc" title="显示哪份谱"><option value="reference">你的 MuseScore 谱</option><option value="transcription">识别结果（修订版）</option></select>
       <span id="scoreinfo" class="hint"></span>
       <span style="margin-left:auto"></span>
-      <button data-a="zoom-out" title="缩小谱面">−</button><button data-a="zoom-in" title="放大谱面">+</button>
+      <button data-a="fit" title="适应高度：谱面自动缩放到刚好填满面板高度（拖上边缘调高度）">适应高度</button>
+      <button data-a="zoom-out" title="缩小谱面（关闭适应高度）">−</button><button data-a="zoom-in" title="放大谱面（关闭适应高度）">+</button>
       <label class="hint"><input type="checkbox" data-a="follow" checked> 跟随</label>
     </div>
     <div id="scorebody"><div id="scoreinner"><div id="scoresvg"></div><div id="scorenums"></div><div id="scoreloop"></div><div id="scorebar"></div><div id="scorecursor"></div></div></div>
@@ -76,13 +94,15 @@
       <button id="click" title="节拍器（C）：按识别出的网格打拍，每小节第一拍重音">♩ 节拍器</button>
     </div>
     <div class="tgroup">
+      <button id="editor-toggle" title="鼓 MIDI 编辑器：卷帘、音色模板、样本、待确认（E；也可以双击编排区里的鼓 MIDI 轨）">✎ 编辑器</button>
+    </div>
+    <div class="tgroup">
       <button id="score-toggle" title="谱面：播放时单行五线谱跟着走，点击谱面跳转（S）">𝄞 谱面</button>
     </div>
     <div class="tgroup">
       <button id="console-toggle" title="展开 / 收起调音台（X）">🎚 调音台</button>
     </div>
   </footer>
-  <footer id="legend"></footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>

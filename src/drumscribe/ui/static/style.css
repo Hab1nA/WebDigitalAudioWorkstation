@@ -34,7 +34,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #status { margin-left: auto; color: var(--muted); }
 
 #workspace { flex: 1; display: flex; min-height: 0; }
-#lanes { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
+#mainpane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+#lanes { flex: 1; min-height: 60px; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
 .lane.ruler { position: sticky; top: 0; z-index: 5; box-shadow: 0 2px 6px #0006; }
 .lane { display: flex; border-bottom: 1px solid var(--line); }
 .lane .label { flex: 0 0 150px; padding: 4px 8px; background: var(--panel); border-right: 1px solid var(--line);
@@ -51,8 +52,6 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 
 #tooltip { position: fixed; pointer-events: none; background: #000d; border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 8px; font-size: 12px; white-space: pre; z-index: 10; }
-#legend { display: flex; gap: 16px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--line);
-  color: var(--muted); font-size: 12px; flex-wrap: wrap; }
 #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 #legend i.ring { background: none; border: 2px solid; border-radius: 50%; }
 
@@ -179,7 +178,10 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #scorepanel .stitle { color: var(--text); }
 #scorepanel button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px;
   padding: 0 8px; font: inherit; cursor: pointer; }
-#scorebody { overflow-x: auto; overflow-y: hidden; background: #fbfaf6; }
+#scorebody { overflow-x: auto; overflow-y: auto; background: #fbfaf6; height: 170px; }
+#score-resize { height: 5px; margin-top: -3px; cursor: ns-resize; }
+#score-resize:hover { background: var(--accent); }
+#scorepanel .shead button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
 #scoreinner { position: relative; width: max-content; min-height: 60px; cursor: pointer; }
 #scoresvg svg { display: block; }
 #scoresvg .placeholder { color: #666; padding: 18px 16px; font-size: 13px; cursor: default; }
@@ -235,3 +237,50 @@ body.view-library #library { display: block; }
 #libdrop { position: fixed; inset: 0; background: rgba(106, 168, 255, 0.12); border: 3px dashed var(--accent); z-index: 30;
   display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--accent); pointer-events: none; }
 #libdrop[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- arrange view tracks */
+.lane .label .trk { display: flex; align-items: center; gap: 6px; }
+.lane .label .trk .name { font-weight: 600; }
+.lane .label .tbtn { padding: 0 5px !important; font-size: 10px !important; }
+.lane .label .tbtn.on { color: var(--accent) !important; border-color: var(--accent) !important; }
+.lane.tempo .label { background: #1b1d23; }
+.lane.tempo .label .bpm { color: var(--text); font-variant-numeric: tabular-nums; }
+.lane.tempo .label .tbtns { display: flex; gap: 2px; }
+.lane.tempo .label .tbtns button { padding: 0 4px; }
+.lane.tempo canvas { cursor: pointer; }
+.lane.spec .label { justify-content: flex-start; padding-top: 4px; }
+.lane.spec .label .sub { color: var(--muted); font-size: 11px; }
+.lane.folder .label { flex: 1; padding: 2px 8px; flex-direction: row; background: #1b1d23; }
+.lane.folder .fold { background: none !important; border: 0 !important; color: var(--muted) !important; font-size: 12px !important; padding: 0 !important; cursor: pointer; }
+.lane.folder .fold small { color: var(--muted); }
+.lane.midi .label { background: #1d2230; }
+.lane.midi canvas { cursor: pointer; }
+
+/* ---------------------------------------------------------------- MIDI editor (bottom panel) */
+#editor { flex: 0 0 auto; height: 40vh; display: flex; flex-direction: column; min-height: 0; border-top: 2px solid #2d3340; background: var(--bg); }
+#editor[hidden] { display: none; }
+#editor-resize { height: 5px; margin-top: -4px; cursor: ns-resize; flex: 0 0 auto; }
+#editor-resize:hover { background: var(--accent); }
+#editor .edhead { display: flex; align-items: center; gap: 12px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
+  font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+#editor .edtitle { color: var(--text); font-weight: 600; }
+#editor .edhead label { display: inline-flex; align-items: center; gap: 4px; }
+#editor .edhead button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; font: inherit; cursor: pointer; }
+#editor .edhead button:hover { border-color: var(--accent); }
+#editor .edhead button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
+#editor .edhead button.on b { color: #0d1117; }
+#editor .edhead button b { color: #f0b43c; }
+#editorlanes { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
+#editorlanes .lane.ruler { position: sticky; top: 0; z-index: 5; }
+#legend { display: inline-flex; gap: 10px; color: var(--muted); font-size: 11px; }
+#legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+#legend i.ring { background: none; border: 2px solid; border-radius: 50%; }
+#transport button#editor-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
+
+#keyshelp { position: fixed; top: 46px; right: 16px; z-index: 40; width: 460px; max-width: calc(100vw - 32px); background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 12px; box-shadow: 0 10px 30px #000a; font-size: 12px; }
+#keyshelp[hidden] { display: none; }
+#keyshelp h3 { margin: 0 0 8px; font-size: 13px; }
+#keyshelp dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+#keyshelp dt { color: var(--accent); font-family: ui-monospace, monospace; }
+#keyshelp dd { margin: 0; color: var(--text); }
