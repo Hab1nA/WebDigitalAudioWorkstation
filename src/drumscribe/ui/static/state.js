@@ -25,6 +25,8 @@ export const S = {
   t0: 0, pps: 120,
   pos: 0, playing: false, follow: true, showRef: true, showStems: false,
   peaks: {}, tiles: {}, lanes: [],
+  sel: new Set(),      // selected hits in the MIDI editor (box-select)
+  box: null,           // box being dragged: {x0, y0, x1, y1, add}
   tpl: null, act: null, checkIdx: -1,
   audio: { ctx: null, master: null, gains: {}, buffers: {}, loading: {}, nodes: {}, startCtx: 0, startPos: 0,
            schedCtx: 0, timer: null, noise: null },

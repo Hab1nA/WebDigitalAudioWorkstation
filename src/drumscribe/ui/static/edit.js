@@ -2,7 +2,7 @@ import { showSimilarGroup } from "./review.js";
 import { updateStatusLine } from "./app.js";
 import { buffer, ensureCtx, play } from "./audio.js";
 import { loadScore, scoreOpen } from "./score.js";
-import { $, S, fmtTime, setStatus } from "./state.js";
+import { $, S, fmtTime, redraw, setStatus } from "./state.js";
 import { postJSON } from "./templates.js";
 import { buildLanes, makeLane } from "./timeline.js";
 
@@ -21,6 +21,7 @@ export async function applyPayload(promise, msg) {
     const keepT0 = S.t0, keepPps = S.pps;
     S.song = payload;
     S.hoverHit = null;
+    clearSelection(true);
     S.t0 = keepT0; S.pps = keepPps;
     buildLanes();
     updateStatusLine();
@@ -67,6 +68,104 @@ export function openLabelMenu(hit, x, y) {
     else if (b.dataset.del) deleteHit(hit);
     else if (b.dataset.play) playSnippets([hit.t]);
     else if (b.dataset.similar) findSimilar(hit);
+  };
+}
+
+// ------------------------------------------------------------------ selection + batch edits
+// Box-select (drag on empty space), Shift / ⌘-click a hit, or click a row name. A batch is one "batch" op in the
+// edit log (revision.py): one undo step. Every batch shows how many hits it changes before it is applied.
+
+export function setSelection(hits, add = false) {
+  if (!add) S.sel.clear();
+  for (const h of hits) S.sel.add(h);
+  selectionStatus();
+  redraw();
+}
+
+export function toggleSelected(hit) {
+  if (S.sel.has(hit)) S.sel.delete(hit); else S.sel.add(hit);
+  selectionStatus();
+  redraw();
+}
+
+export function clearSelection(quiet = false) {
+  if (!S.sel.size) return;
+  S.sel.clear();
+  if (!quiet) { setStatus(""); redraw(); }
+}
+
+function selectionStatus() {
+  setStatus(S.sel.size ? `已选 ${S.sel.size} 个音（${selBreakdown()}）· 点其中一个或按数字键改类别 · Delete 删除 · Esc 取消选择` : "");
+}
+
+const names = (l) => S.song.label_names[l] || l;
+
+function selBreakdown() {
+  const c = {};
+  for (const h of S.sel) c[h.label] = (c[h.label] || 0) + 1;
+  return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${names(l)} ${n}`).join("、");
+}
+
+export function batchKeys() {
+  // labels of the selected families, then their movable siblings (hats <-> cymbals), as with one hit
+  const n = {};
+  for (const h of S.sel) n[h.family] = (n[h.family] || 0) + 1;
+  const fams = Object.keys(n).sort((a, b) => n[b] - n[a]); // the family most of the selection is in comes first
+  const all = [...fams, ...fams.map((f) => S.song.movable[f])].filter(Boolean);
+  const labels = [...new Set([...new Set(all)].flatMap((f) => S.song.vocab[f] || []))];
+  return labels.slice(0, 9).map((l, i) => [String(i + 1), l]);
+}
+
+function batchOp(label) {
+  // label = null: delete. Hits that already carry the label are left out (nothing to change).
+  const teach = $("#teach").checked;
+  const hits = [...S.sel].filter((h) => label === null || h.label !== label);
+  const items = hits.map((h) => label === null ? { op: "delete", t: h.t, family: h.family }
+    : { op: "label", t: h.t, family: h.family, label, teach });
+  const what = label === null ? `删除 ${hits.length} 个音` : `把 ${hits.length} 个音改成 ${names(label)}${teach ? "（作为样本）" : "（只改这些）"}`;
+  return { items, what, run: () => editOp({ op: "batch", items }, `已${what}（一步，可撤销）`) };
+}
+
+export function openBatchMenu(x, y) {
+  closeLabelMenu();
+  $("#tooltip").hidden = true;
+  const teach = $("#teach").checked;
+  const m = document.createElement("div");
+  m.id = "labelmenu";
+  m.innerHTML = `<div class="mhead">已选 ${S.sel.size} 个音：${selBreakdown()}<br>改类别${teach ? "作为样本" : "只改这些"} · 一步，可撤销</div>` +
+    batchKeys().map(([k, l]) => {
+      const n = [...S.sel].filter((h) => h.label !== l).length;
+      return `<button data-l="${l}" ${n ? "" : "disabled"}><kbd>${k}</kbd>${names(l)}<small>${n ? `改 ${n} 个` : "都已是"}</small></button>`;
+    }).join("") +
+    `<button data-del="1"><kbd>Del</kbd>删除这 ${S.sel.size} 个音</button><button data-play="1">▶ 依次试听</button>` +
+    `<button data-clear="1"><kbd>Esc</kbd>取消选择</button>`;
+  placeMenu(m, x, y);
+  m.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled) return;
+    if (b.dataset.l) batchOp(b.dataset.l).run();
+    else if (b.dataset.del) batchOp(null).run();
+    else if (b.dataset.play) playSnippets([...S.sel].map((h) => h.t).sort((p, q) => p - q));
+    else if (b.dataset.clear) { closeLabelMenu(); clearSelection(); }
+  };
+}
+
+// keyboard on a selection: say what will happen, Enter applies it
+export function confirmBatch(label) {
+  const b = batchOp(label);
+  if (!b.items.length) { setStatus(`选中的音都已经是 ${names(label)}`); return; }
+  closeLabelMenu();
+  const m = document.createElement("div");
+  m.id = "labelmenu";
+  m.innerHTML = `<div class="mhead">已选 ${S.sel.size} 个音：${selBreakdown()}</div>` +
+    `<button data-ok="1" class="cur"><kbd>Enter</kbd>${b.what}</button><button data-no="1"><kbd>Esc</kbd>取消</button>`;
+  const r = $("#editorlanes").getBoundingClientRect();
+  placeMenu(m, r.left + r.width / 2 - 120, r.top + 20);
+  S.pendingBatch = b.run;
+  m.onclick = (e) => {
+    const btn = e.target.closest("button");
+    if (btn?.dataset.ok) b.run();
+    else if (btn?.dataset.no) closeLabelMenu();
   };
 }
 
@@ -131,7 +230,7 @@ export function placeMenu(m, x, y) {
 }
 
 export function outsideClose(e) { if (!e.target.closest("#labelmenu")) closeLabelMenu(); }
-export function closeLabelMenu() { $("#labelmenu")?.remove(); window.removeEventListener("mousedown", outsideClose); }
+export function closeLabelMenu() { S.pendingBatch = null; $("#labelmenu")?.remove(); window.removeEventListener("mousedown", outsideClose); }
 
 export async function playSnippets(times, src = "drums") {
   // play short excerpts (−50 ms … +350 ms) one after another, to hear whether samples sound alike

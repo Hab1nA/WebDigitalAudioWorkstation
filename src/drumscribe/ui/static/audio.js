@@ -1,5 +1,5 @@
 import { scoreBarAt } from "./score.js";
-import { $, S, api, fmtTime, redraw, setStatus } from "./state.js";
+import { $, S, api, fmtTime, redraw, setStatus, viewSec } from "./state.js";
 import { barAt, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
@@ -366,6 +366,8 @@ export function seek(t) {
   const was = S.playing;
   if (was) stop();
   S.pos = Math.max(0, t);
+  const v = viewSec(); // off screen (|<, Home, a score click): bring the timeline there too, as playback-follow does
+  if (S.pos < S.t0 || S.pos > S.t0 + v) S.t0 = Math.max(0, S.pos - v * 0.15);
   updateClock();
   if (was) play(); else redraw();
 }

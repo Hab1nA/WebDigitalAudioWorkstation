@@ -399,6 +399,11 @@ def add_edit(song_id: str, req: Op):
                 raise HTTPException(400, f"bad review item {it}")
             if it["kind"] == "missed" and it.get("accept"):
                 it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
+    if req.op == "batch":
+        keep = ("op", "t", "family", "label", "teach")
+        op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") for it in op["items"]):
+            raise HTTPException(400, "batch items need t and family")
     try:
         revision.push(d, op)
     except ValueError as e:

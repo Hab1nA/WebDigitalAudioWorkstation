@@ -1,6 +1,6 @@
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { DEFAULT_VOL, MASTER, applyMixer, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
-import { closeLabelMenu, deleteHit, findSimilar, labelKeys, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
+import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findSimilar, labelKeys, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
 import { initReview, onReviewKey, rvInitState, toggleReview } from "./review.js";
 import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
 import { $, S, STATUS_COLOR, api, getJSON, redraw, setStatus, tOf, viewSec } from "./state.js";
@@ -131,8 +131,19 @@ export function init() {
     if (e.target.tagName === "SELECT" && e.code !== "Space") return;
     if (e.target.tagName === "SELECT") e.target.blur();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redoEdit() : undoEdit(); return; }
-    if (onReviewKey(e)) { e.preventDefault(); return; }
+    if (e.key === "Enter" && S.pendingBatch) { e.preventDefault(); S.pendingBatch(); return; }
     const digit = e.code.startsWith("Digit") ? e.code.slice(5) : null;
+    if (S.sel.size) { // a selection takes the editing keys: numbers relabel it, Delete removes it (both ask first)
+      if (digit && digit !== "0") {
+        e.preventDefault();
+        const pair = batchKeys().find(([k]) => k === digit);
+        if (pair) confirmBatch(pair[1]);
+        return;
+      }
+      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); confirmBatch(null); return; }
+      if (e.key === "Escape") { e.preventDefault(); if ($("#labelmenu")) closeLabelMenu(); else clearSelection(); return; }
+    }
+    if (onReviewKey(e)) { e.preventDefault(); return; }
     if (digit && digit !== "0" && S.hoverHit) {
       e.preventDefault();
       const pair = labelKeys(S.hoverHit).find(([k]) => k === digit);

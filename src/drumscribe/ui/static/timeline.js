@@ -1,6 +1,7 @@
 import { loadPeaks } from "./app.js";
 import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
-import { buildSampleLane, canFindSimilar, editOp, gridSnap, labelKeys, openAddMenu, openLabelMenu, setGrid } from "./edit.js";
+import { buildSampleLane, canFindSimilar, clearSelection, editOp, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setGrid,
+  setSelection, toggleSelected } from "./edit.js";
 import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { toggleEditor } from "./editor.js";
 import { updateScore } from "./score.js";
@@ -163,12 +164,19 @@ export function buildLanes() {
   const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * song.rows.length + 4, drawRoll, { rowH });
   const rowLabels = document.createElement("div");
   rowLabels.className = "rowlabels";
-  rowLabels.innerHTML = song.rows.map((r) => `<span style="height:${rowH}px;color:${ROW_COLOR[r]}">${ROW_LABEL[r]}</span>`).join("");
+  rowLabels.innerHTML = song.rows.map((r) => `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${ROW_COLOR[r]};cursor:pointer">${ROW_LABEL[r]}</span>`).join("");
+  rowLabels.onclick = (e) => {
+    const row = e.target.closest("[data-row]")?.dataset.row;
+    if (!row) return;
+    const a = S.t0, b = tOf(roll.canvas.clientWidth);
+    setSelection(S.song.hits.filter((h) => h.row === row && h.t >= a && h.t <= b), e.shiftKey);
+  };
   roll.label.innerHTML = "";
   roll.label.append(rowLabels);
   roll.label.style.justifyContent = "flex-start";
   roll.label.style.paddingTop = "2px";
   roll.canvas.addEventListener("mousemove", (e) => {
+    if (S.box) return;
     if (S.drag) {
       if (Math.abs(e.offsetX - S.drag.x0) > 4) S.drag.moved = true;
       const g = gridSnap(tOf(e.offsetX), e.altKey);
@@ -180,16 +188,39 @@ export function buildLanes() {
     hoverRoll(roll, e);
   });
   roll.canvas.addEventListener("mousedown", (e) => {
-    if (S.hoverHit && !$("#labelmenu")) S.drag = { hit: S.hoverHit, x0: e.offsetX, t: S.hoverHit.t, moved: false };
+    if ($("#labelmenu") || e.button !== 0) return;
+    hoverRoll(roll, e); // the hit under the pointer, even without a mousemove before the press
+    if (S.hoverHit && (e.shiftKey || e.metaKey || e.ctrlKey)) { toggleSelected(S.hoverHit); S.toggled = true; return; }
+    if (S.hoverHit) { S.drag = { hit: S.hoverHit, x0: e.offsetX, t: S.hoverHit.t, moved: false }; return; }
+    // empty space: drag a box to select (tracked on the window so it may leave the roll); a plain click adds a hit
+    const rect = roll.canvas.getBoundingClientRect();
+    const at = (ev) => [Math.max(0, Math.min(rect.width, ev.clientX - rect.left)), Math.max(0, Math.min(rect.height, ev.clientY - rect.top))];
+    const [x0, y0] = at(e);
+    S.box = { x0, y0, x1: x0, y1: y0, add: e.shiftKey || e.metaKey };
+    const move = (ev) => { [S.box.x1, S.box.y1] = at(ev); redraw(); };
+    const up = (ev) => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      const b = S.box;
+      S.box = null;
+      if (Math.abs(b.x1 - b.x0) > 4 || Math.abs(b.y1 - b.y0) > 4) { selectInBox(roll, b); return; }
+      redraw();
+      if (S.sel.size) { clearSelection(); return; } // first click on empty space just drops the selection
+      const row = S.song.rows[Math.floor((b.y0 - 2) / roll.rowH)];
+      const g = gridSnap(tOf(b.x0), ev.altKey);
+      if (row) openAddMenu(row, g.t, ev.clientX, ev.clientY, g.grid);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    e.preventDefault();
   });
   roll.canvas.addEventListener("mouseup", (e) => {
+    if (S.toggled) { S.toggled = false; return; }
     const d = S.drag;
     S.drag = null;
     if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: !d.grid }, "已移动"); return; }
-    if (d) { openLabelMenu(d.hit, e.clientX, e.clientY); return; }
-    const row = S.song.rows[Math.floor((e.offsetY - 2) / roll.rowH)];
-    const g = gridSnap(tOf(e.offsetX), e.altKey);
-    if (row && !$("#labelmenu")) openAddMenu(row, g.t, e.clientX, e.clientY, g.grid);
+    if (d && S.sel.size > 1 && S.sel.has(d.hit)) { openBatchMenu(e.clientX, e.clientY); return; }
+    if (d) openLabelMenu(d.hit, e.clientX, e.clientY);
   });
   roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
   buildTemplateLane();
@@ -489,11 +520,31 @@ export function drawRoll(c, w, h, lane) {
       c.globalAlpha = 0.5; c.fillStyle = "#ffffff";
       c.fillRect(xOf(S.drag.t) - bw / 2, rowY[n.row] - rh / 2 + 4, bw, rh - 8); c.globalAlpha = 1;
     }
+    if (S.sel.has(n)) {
+      c.strokeStyle = "#ffd75e"; c.lineWidth = 2;
+      c.strokeRect(xOf(n.t) - bw / 2 - 3, rowY[n.row] - rh / 2 + 1, bw + 6, rh - 2);
+      c.lineWidth = 1;
+    }
     if (S.hoverHit === n) { c.strokeStyle = "#6aa8ff"; c.strokeRect(xOf(n.t) - bw / 2 - 3, rowY[n.row] - rh / 2 + 1, bw + 6, rh - 2); }
+  }
+  if (S.box) {
+    const x = Math.min(S.box.x0, S.box.x1), y = Math.min(S.box.y0, S.box.y1);
+    c.fillStyle = "rgba(255,215,94,0.10)";
+    c.fillRect(x, y, Math.abs(S.box.x1 - S.box.x0), Math.abs(S.box.y1 - S.box.y0));
+    c.strokeStyle = "rgba(255,215,94,0.8)";
+    c.strokeRect(x + 0.5, y + 0.5, Math.abs(S.box.x1 - S.box.x0), Math.abs(S.box.y1 - S.box.y0));
   }
   c.globalAlpha = 1;
   c.lineWidth = 1;
   drawReviewMarks(c, rowY, rh);
+}
+
+function selectInBox(lane, b) {
+  const rows = S.song.rows, rh = lane.rowH;
+  const r0 = Math.floor((Math.min(b.y0, b.y1) - 2) / rh), r1 = Math.floor((Math.max(b.y0, b.y1) - 2) / rh);
+  const ta = tOf(Math.min(b.x0, b.x1)), tb = tOf(Math.max(b.x0, b.x1));
+  const inRows = new Set(rows.filter((_, i) => i >= r0 && i <= r1));
+  setSelection(S.song.hits.filter((h) => inRows.has(h.row) && h.t >= ta && h.t <= tb), b.add);
 }
 
 export function hoverRoll(lane, e) {

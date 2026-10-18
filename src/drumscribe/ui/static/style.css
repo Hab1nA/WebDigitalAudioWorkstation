@@ -73,6 +73,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   font: inherit; cursor: pointer; display: flex; gap: 8px; align-items: center; }
 #labelmenu button:hover { background: #ffffff14; }
 #labelmenu button.cur { color: var(--accent); }
+#labelmenu button small { margin-left: auto; color: var(--muted); font-size: 11px; padding-left: 10px; }
+#labelmenu button:disabled { opacity: 0.4; cursor: default; }
 kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
 .lane.samples .label { padding: 5px 8px; }
 .chip { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; padding: 0 8px; font-size: 11px; cursor: pointer; }

@@ -11,6 +11,8 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
     {"op": "move",   "t": s, "family": F, "to": s2}                   move it to s2
     {"op": "label",  "t": s, "family": F, "label": L, "teach": bool}  relabel; teach=True also makes it a
                                                                       sample the song model learns from
+    {"op": "batch",  "items": [label / delete ops]}                   several hits changed at once (box-select in the
+                                                                      editor): one step to undo
     {"op": "grid",   "scale": 1 | 2 | 0.5, "bar_shift": k}            tempo x2 / half and bar-line shift
                                                                       (absolute state, last one wins)
     {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items (review.py),
@@ -39,6 +41,7 @@ MATCH = 0.04
 BEATS_PER_BAR = 4
 ADD_KINDS = {"missed", "floor_tom"}  # review kinds whose acceptance adds a hit (review.py)
 RELABEL_KINDS = {"model", "similar"}  # review kinds that relabel a hit (accept / reject both teach)
+BATCH_OPS = ("label", "delete")
 
 
 def edits_path(song_dir: Path) -> Path:
@@ -56,8 +59,10 @@ def save(song_dir: Path, log: dict) -> None:
 
 def push(song_dir: Path, op: dict) -> dict:
     """Append an op at head (dropping any redo history)."""
-    if op.get("op") not in ("add", "delete", "move", "label", "grid", "review"):
+    if op.get("op") not in ("add", "delete", "move", "label", "grid", "review", "batch"):
         raise ValueError(f"unknown op {op.get('op')}")
+    if op["op"] == "batch" and (not op.get("items") or any(it.get("op") not in BATCH_OPS for it in op["items"])):
+        raise ValueError("batch needs label / delete items")
     for o in [op, *op.get("items", [])]:
         if "label" in o and o["label"] not in COARSE_OF_LABEL:
             raise ValueError(f"unknown label {o['label']}")
@@ -84,10 +89,15 @@ def redo(song_dir: Path) -> dict:
     return log
 
 
+def _flat(ops: list[dict]) -> list[dict]:
+    """A batch counts and replays as its items, in order."""
+    return [it for o in ops for it in (o["items"] if o["op"] == "batch" else [o])]
+
+
 def summary(log: dict) -> dict:
     ops = log["ops"][: log["head"]]
     counts: dict[str, int] = {}
-    for o in ops:
+    for o in _flat(ops):
         k = o["op"] if o["op"] != "label" else ("teach" if o.get("teach") else "label")
         counts[k] = counts.get(k, 0) + 1
         for it in o.get("items", []):
@@ -158,7 +168,7 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
     grid = {"scale": 1, "bar_shift": 0}
     stale = 0
     reviewed: list[dict] = []
-    for op in log["ops"][: log["head"]]:
+    for op in _flat(log["ops"][: log["head"]]):
         kind = op["op"]
         if kind == "grid":
             grid = {"scale": op.get("scale", 1), "bar_shift": op.get("bar_shift", 0)}

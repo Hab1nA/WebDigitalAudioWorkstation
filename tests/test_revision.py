@@ -89,6 +89,21 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(state["reviewed"]), 2)
         self.assertEqual(state["stale_ops"], 0)
 
+    def test_batch_is_one_step(self):
+        revision.push(self.dir, {"op": "batch", "items": [
+            {"op": "label", "t": 0.25 * k, "family": "hihat", "label": "hh_open", "teach": True} for k in range(3)]
+            + [{"op": "delete", "t": 1.0, "family": "hihat"}]})
+        tr, info, _ = revision.apply(self.dir, self.base)
+        self.assertEqual([self.label(tr, 0.25 * k) for k in range(3)], ["hh_open"] * 3)
+        self.assertEqual(len(tr.hits), len(self.base.hits) - 1)
+        self.assertEqual(revision.summary(revision.load(self.dir))["counts"], {"teach": 3, "delete": 1})
+        revision.undo(self.dir)
+        tr, _, _ = revision.apply(self.dir, self.base)
+        self.assertEqual(len(tr.hits), len(self.base.hits))
+        self.assertEqual(self.label(tr, 0.0), "hh_closed")
+        with self.assertRaises(ValueError):
+            revision.push(self.dir, {"op": "batch", "items": [{"op": "move", "t": 0.0, "family": "hihat", "to": 0.1}]})
+
     def test_old_logs_still_replay(self):
         # ops written before suggestions existed: plain label / delete / doubt review
         self.log([{"op": "label", "t": 0.5, "family": "hihat", "label": "hh_open", "teach": False, "ts": 1},
@@ -137,3 +152,18 @@ class Crash2ExportTests(unittest.TestCase):
             self.assertEqual(crash2[0].findtext("unpitched/display-step") + crash2[0].findtext("unpitched/display-octave"), "B5")
             write_midi(bars, Path(tmp) / "t.mid")
         self.assertEqual(GM_NOTE["crash2"], 57)
+
+
+class CrashRingTests(unittest.TestCase):
+    def test_crash_without_lift_after_a_crash_is_flagged(self):
+        from drumscribe import review
+
+        beats = list(np.arange(0, 10, 0.5))
+        hit = lambda t, src="base": {"t": t, "label": "crash", "family": "cymbal", "source": src}
+        hits = [hit(1.0), hit(1.5), hit(2.0), hit(4.0), hit(4.5, "taught")]
+        lifts = {1.0: 12.0, 1.5: -3.0, 2.0: 2.5, 4.0: 10.0, 4.5: -5.0}
+        attack = lambda t: 6.0
+        attack.lift = lambda t: lifts[t]
+        items = review._crash_rings(hits, beats, attack)
+        # 1.0 / 4.0: nothing before them; 2.0: the level rises again (a new stroke); 4.5: the user labelled it
+        self.assertEqual([(i["t"], i["level"]) for i in items], [(1.5, "high")])

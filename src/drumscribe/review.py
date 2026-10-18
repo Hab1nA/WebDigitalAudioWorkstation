@@ -9,9 +9,11 @@ Kinds (each suggests one edit; nothing is applied until the user accepts it):
                  pushed crashes, a common J-pop figure)
     similar      the hits that sound most like one the user picked (similar.py) -> give it that hit's label
                  (accepting or rejecting both teach the model)
-    crash_ring   crash on the beat one 8th after an off-beat crash, with a      -> delete it
-                 >6 kHz attack more than 3 dB weaker than that one: the ring
-                 of the pushed crash heard as a second stroke
+    crash_ring   crash within 1 s after another crash, with no rise of the      -> delete it
+                 >6 kHz level 120-250 ms after it (a new stroke lifts the ring,
+                 a snare or kick on top of it does not), "high" below -2 dB; or
+                 on the beat one 8th after an off-beat crash with a >3 dB weaker
+                 attack: the ring of the first crash heard as a second stroke
     model        the song model (samples.py), trained on the user's samples,    -> relabel it (accepting or
                  hears this hit as another label; "high" at confidence >= 0.8      rejecting both teach the model)
     floor_tom    kick where the toms sub-stem is about as loud as at the song's -> add a floor tom
@@ -21,8 +23,9 @@ Kinds (each suggests one edit; nothing is applied until the user accepts it):
 Calibration: doubt flags were real false positives 73-94% of the time and missed flags real misses ~80%
 (docs/stage3-exemplars.md). Off-beat kick hats on the 9 benchmark songs: 48% real false positives overall,
 65% with a weak attack, and 331 of the 413 real ones have a strong attack (experiments/review/hf_attack.py;
-the earlier isolation split gave 59% / 41%, offbeat_hats.py). crash_ring: 16 such crashes in the 9 songs, 19%
-real crashes in the reference; GO MY WAY!! 8 of 8 rings. All are suggestions to audition, never applied by default.
+the earlier isolation split gave 59% / 41%, offbeat_hats.py). crash_ring: of the crashes within 1 s after
+another crash in the 9 songs, 45% are real; with no lift 77% are false, below -3 dB 90% (experiments/review/
+ring_step.py); the pushed-crash rule: 16 crashes, 19% real, GO MY WAY!! 8 of 8 rings. All are suggestions to audition, never applied by default.
 
 Candidates are computed on the revised transcription every time, so hits the user already edited drop out
 by themselves; decisions are "review" ops in the edit log (revision.py), and a rejected candidate is not
@@ -42,7 +45,10 @@ KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring", "
 HF_HOP = 220 / 22050  # >6 kHz attack envelope of the drum stem
 WEAK_ATTACK = 4.0  # dB: below this an off-beat cymbal on a kick is most likely ADTOF's co-occurrence guess
 RING_DROP = 3.0  # dB weaker attack than the crash one 8th earlier = its ring
-CRASHES = ("crash", "china", "splash")
+RING_WINDOW = 1.0  # s: a crash this soon after another one may be its ring ...
+RING_LIFT = 0.0  # ... when the >6 kHz level after it is no higher than just before it (dB)
+RING_LIFT_SURE = -2.0
+CRASHES = ("crash", "crash2", "china", "splash")
 MODEL_SURE = 0.8
 TOM_FRAME = 0.01  # toms sub-stem envelope resolution (s)
 TOM_WINDOW = 0.06  # onset energy window
@@ -94,6 +100,16 @@ def _hf_attack(song_dir: Path):
         a, b = int((t - 0.025) / HF_HOP), int((t + 0.025) / HF_HOP) + 1
         seg = hf[max(0, a - 1) : b]
         return float(np.max(np.diff(seg))) if len(seg) > 1 else 0.0
+
+    def lift(t: float) -> float:
+        """>6 kHz level 120-250 ms after t minus 80-20 ms before it (dB, power means): a new cymbal stroke lifts the
+        ring of an earlier one and it stays up; a snare / kick on top of the ring is gone by then (ring_step.py)."""
+        def mean(a: float, b: float) -> float:
+            seg = hf[max(0, int((t + a) / HF_HOP)) : max(1, int((t + b) / HF_HOP))]
+            return float(np.mean(10 ** (seg / 10))) if len(seg) else 1e-12
+        return float(10 * np.log10(mean(0.12, 0.25) / mean(-0.08, -0.02)))
+
+    attack.lift = lift
     return attack
 
 
@@ -104,17 +120,22 @@ def _crash_rings(hits: list[dict], beats: list[float], attack) -> list[dict]:
     crashes = [h for h in hits if h["label"] in CRASHES]
     out = []
     for h in crashes:
+        if h["source"] in USER_SOURCES:
+            continue
+        earlier = [p for p in crashes if 0.05 < h["t"] - p["t"] < RING_WINDOW]
+        if not earlier:
+            continue
         frac, period = _beat_frac(beats, h["t"])
-        if frac > OFFBEAT or h["source"] in USER_SOURCES:
+        # the first, narrower rule: on the beat one 8th after an off-beat crash, with a much weaker attack
+        pushed = [p for p in earlier if 0.3 * period < h["t"] - p["t"] < 0.7 * period and _beat_frac(beats, p["t"])[0] > 0.35]
+        after_push = frac <= OFFBEAT and bool(pushed) and attack(h["t"]) < max(attack(p["t"]) for p in pushed) - RING_DROP
+        lift = attack.lift(h["t"])
+        if lift >= RING_LIFT and not after_push:
             continue
-        before = [p for p in crashes if 0.3 * period < h["t"] - p["t"] < 0.7 * period and _beat_frac(beats, p["t"])[0] > 0.35]
-        if not before:
-            continue
-        a_on, a_off = attack(h["t"]), max(attack(p["t"]) for p in before)
-        if a_on < a_off - RING_DROP:
-            out.append({"kind": "crash_ring", "t": round(h["t"], 3), "family": h["family"], "label": h["label"], "level": "high",
-                        "action": "delete",
-                        "note": f"前一个八分音符（反拍）刚打过 crash，这一下的高频起音弱 {a_off - a_on:.0f} dB，多半是它的余音"})
+        gap = h["t"] - max(p["t"] for p in earlier)
+        out.append({"kind": "crash_ring", "t": round(h["t"], 3), "family": h["family"], "label": h["label"],
+                    "level": "high" if after_push or lift < RING_LIFT_SURE else "low", "action": "delete",
+                    "note": f"{gap:.2f} 秒前刚打过 crash，这一下之后高频没有被重新抬高（{lift:+.1f} dB），多半是那一下的余音"})
     return out
 
 
