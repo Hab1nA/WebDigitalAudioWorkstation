@@ -1,7 +1,7 @@
 import { loadPeaks } from "./app.js";
 import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
-import { buildSampleLane, editOp, labelKeys, openAddMenu, openLabelMenu, setGrid } from "./edit.js";
-import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvSuggestion } from "./review.js";
+import { buildSampleLane, editOp, gridSnap, labelKeys, openAddMenu, openLabelMenu, setGrid } from "./edit.js";
+import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { toggleEditor } from "./editor.js";
 import { updateScore } from "./score.js";
 import { $, DPR, ROW_COLOR, ROW_LABEL, S, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
@@ -171,7 +171,9 @@ export function buildLanes() {
   roll.canvas.addEventListener("mousemove", (e) => {
     if (S.drag) {
       if (Math.abs(e.offsetX - S.drag.x0) > 4) S.drag.moved = true;
-      S.drag.t = tOf(e.offsetX);
+      const g = gridSnap(tOf(e.offsetX), e.altKey);
+      S.drag.t = g.t;
+      S.drag.grid = g.grid;
       redraw();
       return;
     }
@@ -183,10 +185,11 @@ export function buildLanes() {
   roll.canvas.addEventListener("mouseup", (e) => {
     const d = S.drag;
     S.drag = null;
-    if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t }, "已移动"); return; }
+    if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: !d.grid }, "已移动"); return; }
     if (d) { openLabelMenu(d.hit, e.clientX, e.clientY); return; }
     const row = S.song.rows[Math.floor((e.offsetY - 2) / roll.rowH)];
-    if (row && !$("#labelmenu")) openAddMenu(row, tOf(e.offsetX), e.clientX, e.clientY);
+    const g = gridSnap(tOf(e.offsetX), e.altKey);
+    if (row && !$("#labelmenu")) openAddMenu(row, g.t, e.clientX, e.clientY, g.grid);
   });
   roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
   buildTemplateLane();
@@ -512,8 +515,8 @@ export function hoverRoll(lane, e) {
     lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除`);
   }
   if (r) lines.push(`参考  ${fmtTime(r.t)}  ${r.name}${r.status === "miss" ? "  [漏报]" : ""}`);
-  const rv = rvOpen() ? rvItems().find((it) => (S.song.label_rows[it.label] || it.label) === row && Math.abs(it.t - t) < tol) : null;
-  if (rv) lines.push(`待确认  ${RV_KIND[rv.kind].label}：${rvSuggestion(rv)} · ${rv.note}`);
+  const rv = rvOpen() ? rvItems().find((it) => rvRow(it) === row && Math.abs(it.t - t) < tol) : null;
+  if (rv) lines.push(`待确认  ${(RV_KIND[rv.kind]?.label || rv.kind)}：${rvSuggestion(rv)} · ${rv.note}`);
   if (!lines.length) { tt.hidden = true; return; }
   lines.push(`小节 ${barAt(t)}`);
   tt.textContent = lines.join("\n");

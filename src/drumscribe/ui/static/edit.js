@@ -67,7 +67,29 @@ export function openLabelMenu(hit, x, y) {
   };
 }
 
-export function openAddMenu(row, t, x, y) {
+// Grid snapping for adding / moving hits: 16ths, or the triplet grid in beats the quantizer reads as triplets
+// (subdivision 3 / 6). On the grid the hit goes exactly there; with snapping off (or Alt held) the server snaps it
+// to the nearest onset in the drum stem instead, as before.
+export const snapOn = () => !!$("#snap")?.checked;
+
+export function gridSnap(t, alt = false) {
+  if (!snapOn() || alt || !S.song?.bars?.length) return { t, grid: false };
+  let best = t, bd = Infinity;
+  for (const bar of S.song.bars) {
+    if (bar.end < t - 1 || bar.start > t + 1) continue;
+    bar.beats.forEach((b0, k) => {
+      const b1 = bar.beats[k + 1] ?? bar.end, sub = bar.subdivs?.[k];
+      const step = sub === 3 || sub === 6 ? sub : 4;
+      for (let i = 0; i <= step; i++) {
+        const g = b0 + (i / step) * (b1 - b0), d = Math.abs(g - t);
+        if (d < bd) { bd = d; best = g; }
+      }
+    });
+  }
+  return { t: Math.round(best * 1000) / 1000, grid: bd < Infinity };
+}
+
+export function openAddMenu(row, t, x, y, grid = false) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
   const label = Object.entries(S.song.label_rows).find(([l, r]) => r === row && l === row)?.[0] || row;
@@ -75,14 +97,14 @@ export function openAddMenu(row, t, x, y) {
   const labels = fam ? S.song.vocab[fam] : [label];
   const m = document.createElement("div");
   m.id = "labelmenu";
-  m.innerHTML = `<div class="mhead">${fmtTime(t)} · 在这里添加一个音（会吸附到最近的起音）</div>` +
+  m.innerHTML = `<div class="mhead">${fmtTime(t)} · 在这里添加一个音（${grid ? "在网格上" : "会吸附到最近的起音"}）</div>` +
     labels.map((l) => `<button data-l="${l}" class="${l === label ? "cur" : ""}">＋ ${S.song.label_names[l]}</button>`).join("") +
     `<button data-play="1">▶ 试听这里</button>`;
   placeMenu(m, x, y);
   m.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.l) editOp({ op: "add", t, label: b.dataset.l }, `已添加 ${S.song.label_names[b.dataset.l]}`);
+    if (b.dataset.l) editOp({ op: "add", t, label: b.dataset.l, snap: !grid }, `已添加 ${S.song.label_names[b.dataset.l]}`);
     else if (b.dataset.play) playSnippets([t]);
   };
 }
@@ -120,7 +142,7 @@ export function buildSampleLane() {
   Object.assign(lane.label.style, { flex: "1", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: "6px" });
   const by = {};
   for (const h of song.hits) if (h.source === "taught") (by[h.label] ||= []).push(h.t);
-  const changed = song.hits.filter((h) => h.source === "model").length;
+  const suggested = song.model_suggestions || 0;
   const ed = song.edits, c = ed.counts;
   const names = { add: "添加", delete: "删除", move: "移动", teach: "改类别·样本", label: "改类别·只此一下", grid: "网格",
                   review: "确认", review_accept: "接受建议", review_reject: "拒绝建议" };
@@ -131,7 +153,7 @@ export function buildSampleLane() {
       return `<button class="chip ${n ? "has" : ""}" data-play="${l}" title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${song.label_names[l]} <b>${n}</b>${n ? " ▶" : ""}</button>`;
     }).join("")).join("");
   lane.label.innerHTML = `<span class="name">人工修改</span>
-    <span class="hint">${ed.head} 次操作${Object.keys(c).length ? "（" + Object.entries(c).map(([k, v]) => `${names[k] || k} ${v}`).join("、") + "）" : ""}${ed.minutes ? ` · 用时 ${ed.minutes} 分钟` : ""} · 本曲模型改判 ${changed} 个音${song.grid.stale_ops ? ` · ${song.grid.stale_ops} 个操作找不到对应的音` : ""}</span>
+    <span class="hint">${ed.head} 次操作${Object.keys(c).length ? "（" + Object.entries(c).map(([k, v]) => `${names[k] || k} ${v}`).join("、") + "）" : ""}${ed.minutes ? ` · 用时 ${ed.minutes} 分钟` : ""} · 本曲模型建议改 ${suggested} 个音（在待确认清单里试听确认；接受 / 拒绝都会成为新样本）${song.grid.stale_ops ? ` · ${song.grid.stale_ops} 个操作找不到对应的音` : ""}</span>
     <span class="fam">样本：</span>${chips}`;
   lane.label.onclick = async (e) => {
     const b = e.target.closest("button");

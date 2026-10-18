@@ -39,6 +39,10 @@ MOVABLE = {"hihat": "cymbal", "cymbal": "hihat"}
 COARSE_OF_LABEL = {lab: fam for fam, labs in VOCAB.items() for lab in labs}
 DEFAULT_OF_COARSE = {"kick": "kick", "snare": "snare", "tom": "tom_mid", "hihat": "hh_closed", "cymbal": "crash"}
 PRIOR_SCALE = 3.0  # weight of the current-label one-hot among the (standardised) features
+# a label becomes a class of its own only with this many samples; until then its hits stay as they are ("other").
+# One sample of a label made the model re-decide every hit of the family between two classes, one of them known
+# from a single example (GO MY WAY!!: one rejected suggestion turned 14 suggestions into 205).
+MIN_SAMPLES = 3
 OTHER = "__other__"
 MATCH = 0.03
 
@@ -96,14 +100,20 @@ def hit_feature_matrix(song_dir: Path, tr: Transcription) -> np.ndarray:
 # ------------------------------------------------------------------ classification
 
 
-def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: set[int] = frozenset()) -> list[dict]:
+def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: set[int] = frozenset(),
+             prior: list[str] | None = None) -> list[dict]:
     """Per-hit {label, conf, source} after song-specific re-classification.
 
     labels: current label of every hit; taught: {hit index: label} the model learns from;
-    locked: hits whose label must not change (taught hits are always locked).
+    locked: hits whose label must not change (taught hits are always locked);
+    prior: the label each hit had before the user corrected it (default: labels), used as the "current judgement"
+    feature. It must not be the taught label itself: then that feature alone separates the samples perfectly, the
+    model learns "keep every label as it is" and no other hit ever changes (GO MY WAY!!, 2026-10-19: 18 samples,
+    0 changes).
     source: "taught" (a teaching label), "model" (changed by the song model), "base" (unchanged).
     """
     labels = list(labels)
+    prior = list(prior) if prior is not None else labels
     locked = set(locked) | set(taught)
     info = [{"label": lab, "conf": None, "source": "base"} for lab in labels]
     for i, lab in taught.items():
@@ -112,7 +122,8 @@ def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: s
         return info
 
     fam_of = [family_of_label(taught.get(i, lab)) for i, lab in enumerate(labels)]
-    for i, fam in _regroup_metal(F, fam_of, taught, locked).items():
+    fam_prior = [family_of_label(p) for p in prior]
+    for i, fam in _regroup_metal(F, fam_of, taught, locked, fam_prior).items():
         fam_of[i] = fam
         labels[i] = VOCAB[fam][0]
         info[i] = {"label": labels[i], "conf": None, "source": "model"}
@@ -125,10 +136,14 @@ def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: s
         X = StandardScaler().fit_transform(F[idx])
         X = PCA(n_components=min(20, len(idx) - 1), random_state=0).fit_transform(X)
         X = StandardScaler().fit_transform(X)
-        X = np.hstack([X, np.stack([[labels[i] == v for v in vocab] for i in idx]).astype(float) * PRIOR_SCALE])
-        sampled = set(taught_here.values())
-        train = [(j, taught_here[i]) for j, i in enumerate(idx) if i in taught_here]
-        train += [(j, OTHER) for j, i in enumerate(idx) if i not in taught_here and labels[i] not in sampled]
+        X = np.hstack([X, np.stack([[prior[i] == v for v in vocab] for i in idx]).astype(float) * PRIOR_SCALE])
+        counts = {lab: list(taught_here.values()).count(lab) for lab in set(taught_here.values())}
+        sampled = {lab for lab, c in counts.items() if c >= MIN_SAMPLES}
+        if not sampled:
+            continue
+        train = [(j, taught_here[i]) for j, i in enumerate(idx) if i in taught_here and taught_here[i] in sampled]
+        train += [(j, OTHER) for j, i in enumerate(idx)
+                  if labels[i] not in sampled and (i not in taught_here or taught_here[i] not in sampled)]
         tj = np.array([j for j, _ in train])
         ty = np.array([lab for _, lab in train])
         if len(set(ty)) < 2:
@@ -147,7 +162,8 @@ def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: s
     return info
 
 
-def _regroup_metal(F: np.ndarray, fam_of: list[str], taught: dict[int, str], locked: set[int]) -> dict:
+def _regroup_metal(F: np.ndarray, fam_of: list[str], taught: dict[int, str], locked: set[int],
+                   fam_prior: list[str] | None = None) -> dict:
     """Level 1 for hats/cymbals: re-decide hi-hat vs cymbal within the song when both are taught.
     Returns {hit index: new family} for unlocked hits that move."""
     idx = np.array([i for i in range(len(fam_of)) if fam_of[i] in ("hihat", "cymbal")], int)
@@ -156,7 +172,8 @@ def _regroup_metal(F: np.ndarray, fam_of: list[str], taught: dict[int, str], loc
         return {}
     X = StandardScaler().fit_transform(F[idx])
     X = StandardScaler().fit_transform(PCA(n_components=min(20, len(idx) - 1), random_state=0).fit_transform(X))
-    X = np.hstack([X, np.array([[fam_of[i] == "cymbal"] for i in idx], float) * PRIOR_SCALE])
+    fam_prior = fam_prior or fam_of
+    X = np.hstack([X, np.array([[fam_prior[i] == "cymbal"] for i in idx], float) * PRIOR_SCALE])
     tj = np.array([j for j, i in enumerate(idx) if i in smp])
     clf = LogisticRegression(C=0.3, max_iter=3000, class_weight="balanced").fit(X[tj], [smp[idx[j]] for j in tj])
     pred = clf.predict(X)

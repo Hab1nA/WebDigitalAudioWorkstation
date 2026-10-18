@@ -1,0 +1,105 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from drumscribe import revision, samples
+from drumscribe.events import Hit, Transcription
+
+
+def two_clusters(n=40, seed=0):
+    """Hi-hats in two timbre clusters: the first half sounds closed, the second half open."""
+    rng = np.random.default_rng(seed)
+    F = np.vstack([rng.normal(0, 1, (n, 24)), rng.normal(3, 1, (n, 24))])
+    return F
+
+
+class SongModelTests(unittest.TestCase):
+    def test_prior_is_the_label_before_correction(self):
+        F = two_clusters()
+        n = len(F) // 2
+        labels = ["hh_closed"] * len(F)  # the detector called everything closed
+        taught = {n + k: "hh_open" for k in range(4)} | {k: "hh_closed" for k in range(4)}
+        for i, lab in taught.items():
+            labels[i] = lab  # the user's corrections
+        prior = ["hh_closed"] * len(F)  # what those hits were before the corrections
+        locked = set(taught)
+
+        old = samples.classify(labels, F, taught, locked)  # prior = the corrected labels themselves
+        self.assertEqual(sum(o["source"] == "model" for o in old), 0)
+
+        new = samples.classify(labels, F, taught, locked, prior=prior)
+        flipped = [i for i, o in enumerate(new) if o["source"] == "model" and o["label"] == "hh_open"]
+        right = [i for i in flipped if i >= n]  # the open-sounding cluster
+        self.assertGreater(len(right), n // 2)
+        # 8 samples make a noisy model: some wrong suggestions, but fewer and less confident than the right ones
+        self.assertGreater(len(right), 1.5 * (len(flipped) - len(right)))
+        self.assertTrue(all(i >= n for i in flipped if new[i]["conf"] >= 0.7))
+
+
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        times = np.arange(40) * 0.25
+        hits = [Hit(float(t), "hihat", 90, 0.8, fine="hh_closed") for t in times]
+        hits += [Hit(20.0, "kick", 100, 0.9)]
+        self.base = Transcription("x.wav", hits, list(np.arange(0, 25, 0.5)), list(np.arange(0, 25, 2.0)))
+        self.F = two_clusters(20)
+        patcher = mock.patch.object(revision, "features_at", lambda d, ts: self.F[: len(ts)] if len(ts) <= len(self.F)
+                                    else np.vstack([self.F, np.zeros((len(ts) - len(self.F), self.F.shape[1]))]))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def log(self, ops):
+        (self.dir / "edits.json").write_text(json.dumps({"ops": ops, "head": len(ops)}))
+
+    def label(self, tr, t):
+        return next(h.fine for h in tr.hits if abs(h.time - t) < 1e-6)
+
+    def test_model_changes_are_suggestions_not_edits(self):
+        teach = [{"op": "label", "t": 0.25 * (20 + k), "family": "hihat", "label": "hh_open", "teach": True} for k in range(4)]
+        teach += [{"op": "label", "t": 0.25 * k, "family": "hihat", "label": "hh_closed", "teach": True} for k in range(4)]
+        self.log(teach)
+        tr, info, state = revision.apply(self.dir, self.base)
+        self.assertGreater(len(state["model"]), 5)
+        # nothing changed without the user: every suggested hit still has its label
+        for s in state["model"]:
+            self.assertEqual(self.label(tr, s["t"]), s["from"])
+            self.assertEqual((s["from"], s["to"]), ("hh_closed", "hh_open"))
+
+    def test_accepting_and_rejecting_a_suggestion_both_teach(self):
+        acc = {"kind": "model", "t": 0.25 * 30, "family": "hihat", "label": "hh_open", "accept": True}
+        rej = {"kind": "model", "t": 0.25 * 31, "family": "hihat", "label": "hh_open", "accept": False}
+        self.log([{"op": "review", "items": [acc, rej]}])
+        tr, info, _ = revision.apply(self.dir, self.base)
+        by_t = {h.time: (h.fine, i["source"]) for h, i in zip(tr.hits, info)}
+        self.assertEqual(by_t[0.25 * 30], ("hh_open", "taught"))
+        self.assertEqual(by_t[0.25 * 31], ("hh_closed", "taught"))
+
+    def test_floor_tom_accept_adds_and_reject_does_nothing(self):
+        self.log([{"op": "review", "items": [
+            {"kind": "floor_tom", "t": 20.0, "family": "tom", "label": "tom_low", "accept": True},
+            {"kind": "floor_tom", "t": 5.0, "family": "tom", "label": "tom_low", "accept": False}]}])
+        tr, _, state = revision.apply(self.dir, self.base)
+        toms = [h.time for h in tr.hits if h.fine == "tom_low"]
+        self.assertEqual(toms, [20.0])
+        self.assertEqual(len(state["reviewed"]), 2)
+        self.assertEqual(state["stale_ops"], 0)
+
+    def test_old_logs_still_replay(self):
+        # ops written before suggestions existed: plain label / delete / doubt review
+        self.log([{"op": "label", "t": 0.5, "family": "hihat", "label": "hh_open", "teach": False, "ts": 1},
+                  {"op": "delete", "t": 0.75, "family": "hihat", "ts": 2},
+                  {"op": "review", "items": [{"kind": "offbeat_hat", "t": 1.0, "family": "hihat", "label": "hh_closed", "accept": True}], "ts": 3}])
+        tr, info, state = revision.apply(self.dir, self.base)
+        self.assertEqual(len(tr.hits), len(self.base.hits) - 2)
+        self.assertEqual(self.label(tr, 0.5), "hh_open")
+        self.assertEqual(state["model"], [])
+        self.assertEqual(revision.summary(revision.load(self.dir))["counts"], {"label": 1, "delete": 1, "review": 1, "review_accept": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()

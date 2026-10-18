@@ -13,13 +13,21 @@ export const RV_KIND = {
   doubt: { label: "存疑", color: "#ff5c6c" },
   missed: { label: "可能漏报", color: "#f0b43c" },
   offbeat_hat: { label: "反拍假镲", color: "#c58cff" },
+  model: { label: "模型建议", color: "#5fd3c6" },
+  floor_tom: { label: "漏了落地嗵？", color: "#7a9cff" },
+  crash_ring: { label: "crash 余音？", color: "#f5c542" },
 };
-export const RV_GROUPS = [["all", "全部"], ["doubt", "存疑"], ["missed", "可能漏报"], ["offbeat_high", "反拍假镲·孤立"], ["offbeat_low", "反拍假镲·有上下文"]];
+export const RV_GROUPS = [["all", "全部"], ["model_high", "模型建议·高把握"], ["model_low", "模型建议·低把握"], ["doubt", "存疑"],
+  ["missed", "可能漏报"], ["floor_tom", "漏了落地嗵？"], ["crash_ring", "crash 余音？"], ["offbeat_high", "反拍假镲·起音弱"], ["offbeat_low", "反拍假镲·起音强"]];
 export const RV_SRC = [["drums", "鼓轨"], ["sub", "对应子轨"], ["mix", "原曲"]];
 export const RV_PRE = 0.6, RV_POST = 0.5; // audition window around the flagged time (s)
 
 export const rvKey = (it) => `${it.kind}|${it.family}|${it.t}`;
-export const rvGroup = (it) => (it.kind === "offbeat_hat" ? `offbeat_${it.level}` : it.kind);
+// a kind this page does not know yet (e.g. a newer server): shown plainly instead of breaking the list
+const rvKind = (it) => RV_KIND[it.kind] || { label: it.kind, color: "#8a90a0" };
+export const rvGroup = (it) => (it.kind === "offbeat_hat" ? `offbeat_${it.level}` : it.kind === "model" ? `model_${it.level}` : it.kind);
+// the row a to-confirm mark sits on: the hit's current label (a model suggestion is about changing it)
+export const rvRow = (it) => S.song.label_rows[it.from || it.label] || it.from || it.label;
 export const rvItems = () => S.song?.review?.items || [];
 export const rvShown = () => rvItems().filter((it) => S.rv.group === "all" || rvGroup(it) === S.rv.group);
 export const rvOpen = () => !$("#review").hidden;
@@ -42,6 +50,7 @@ export function toggleReview(force) {
 
 export function rvSuggestion(it) {
   const name = S.song.label_names[it.label] || it.label;
+  if (it.action === "relabel") return `${S.song.label_names[it.from] || it.from} → ${name}`;
   return it.action === "add" ? `建议添加 ${name}` : `建议删除 ${name}`;
 }
 
@@ -82,7 +91,7 @@ export function renderReview() {
     <div class="rvlist">${shown.length ? shown.map((it, i) => `
       <div class="rvitem ${i === rv.selIdx ? "sel" : ""}" data-i="${i}">
         <input type="checkbox" data-a="check" ${rv.checked.has(rvKey(it)) ? "checked" : ""}>
-        <span class="what"><span class="bar">小节 ${barAt(it.t)}</span><span class="kind" style="color:${RV_KIND[it.kind].color}">${RV_KIND[it.kind].label}</span><span class="sugg">${rvSuggestion(it)}</span></span>
+        <span class="what"><span class="bar">小节 ${barAt(it.t)}</span><span class="kind" style="color:${rvKind(it).color}">${rvKind(it).label}</span><span class="sugg">${rvSuggestion(it)}</span></span>
         <span class="btns"><button data-a="play" title="试听（Enter）">▶</button><button class="acc" data-a="acc" title="接受建议（Y）">✓</button><button class="rej" data-a="rej" title="拒绝建议，保持原样（N）">✕</button></span>
         <span class="note">${fmtTime(it.t)} · ${it.note}</span>
       </div>`).join("") : `<div class="rvempty">${items.length ? "这一组没有待确认的项目" : "没有待确认的项目"}</div>`}</div>
@@ -156,7 +165,7 @@ export function rvDecideSelected(accept) {
   const it = rvShown()[S.rv.selIdx];
   if (!it) return;
   S.rv.audNext = true;
-  rvDecide([it], accept, `${accept ? "已接受" : "已拒绝"}：小节 ${barAt(it.t)} ${RV_KIND[it.kind].label}`);
+  rvDecide([it], accept, `${accept ? "已接受" : "已拒绝"}：小节 ${barAt(it.t)} ${rvKind(it).label}`);
 }
 
 export function onReviewClick(e) {
@@ -235,18 +244,19 @@ export function drawReviewMarks(c, rowY, rh) {
   const sel = S.rv.sel;
   for (const it of rvItems()) {
     if (it.t < a || it.t > b) continue;
-    const row = S.song.label_rows[it.label] || it.label, y = rowY[row];
+    const row = rvRow(it), y = rowY[row];
     if (y === undefined) continue;
     const x = xOf(it.t), r = rh / 2 - 2;
-    c.strokeStyle = RV_KIND[it.kind].color;
+    c.strokeStyle = rvKind(it).color;
     c.lineWidth = 1.5;
     c.beginPath();
     if (it.action === "add") { c.setLineDash([2, 2]); c.arc(x, y, r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
+    else if (it.action === "relabel") { c.strokeRect(x - r, y - r, 2 * r, 2 * r); }
     else { c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x - r, y + r); c.lineTo(x + r, y - r); c.stroke(); }
     if (rvKey(it) === sel) {
       c.strokeStyle = "#ffffff"; c.lineWidth = 2;
       c.strokeRect(x - r - 4, y - r - 4, 2 * r + 8, 2 * r + 8);
-      c.globalAlpha = 0.25; c.fillStyle = RV_KIND[it.kind].color;
+      c.globalAlpha = 0.25; c.fillStyle = rvKind(it).color;
       c.fillRect(x - 1, 2, 2, Object.keys(rowY).length * rh); c.globalAlpha = 1;
     }
   }

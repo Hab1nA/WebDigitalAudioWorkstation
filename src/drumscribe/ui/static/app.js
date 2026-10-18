@@ -99,6 +99,8 @@ export function init() {
   $("#redo").onclick = () => redoEdit();
   $("#show-ref").onchange = (e) => { S.showRef = e.target.checked; e.target.blur(); redraw(); };
   $("#teach").onchange = (e) => e.target.blur();
+  try { $("#snap").checked = localStorage.getItem("drumscribe.snap") !== "0"; } catch {}
+  $("#snap").onchange = (e) => { e.target.blur(); try { localStorage.setItem("drumscribe.snap", e.target.checked ? "1" : "0"); } catch {} };
   $("#to-library").onclick = () => { location.hash = "library"; };
   $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#keyshelp, #keys-help")) $("#keyshelp").hidden = true; });

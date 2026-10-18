@@ -488,7 +488,17 @@ def config():
             "spec_fmin": 30, "spec_fmax": 15000}
 
 
-app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+class FreshStatic(StaticFiles):
+    """Front-end files with "no-cache": the browser revalidates every load (an unchanged file is still a 304), so a
+    plain reload picks up new code instead of mixing a cached old module with a newer server."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", FreshStatic(directory=STATIC, html=True), name="static")
 
 
 def main() -> None:

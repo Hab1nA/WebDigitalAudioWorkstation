@@ -4,13 +4,23 @@ Kinds (each suggests one edit; nothing is applied until the user accepts it):
     doubt        kick / snare hit where its song template is (almost) silent    -> delete it
     missed       strong kick / snare template hit with no hit there             -> add it
     offbeat_hat  hi-hat / cymbal on an off-beat kick (ADTOF's co-occurrence     -> delete it
-                 false positive), "high" when no off-beat hat without a kick
-                 is within 2 beats, else "low"
+                 false positive), "high" when its >6 kHz attack in the drum stem
+                 is weak (< 4 dB), else "low" (strong attacks are mostly real
+                 pushed crashes, a common J-pop figure)
+    crash_ring   crash on the beat one 8th after an off-beat crash, with a      -> delete it
+                 >6 kHz attack more than 3 dB weaker than that one: the ring
+                 of the pushed crash heard as a second stroke
+    model        the song model (samples.py), trained on the user's samples,    -> relabel it (accepting or
+                 hears this hit as another label; "high" at confidence >= 0.8      rejecting both teach the model)
+    floor_tom    kick where the toms sub-stem is about as loud as at the song's -> add a floor tom
+                 floor-tom hits and no tom was detected (kick + floor tom in
+                 unison, where only the kick was heard; GO MY WAY!! 19)
 
 Calibration: doubt flags were real false positives 73-94% of the time and missed flags real misses ~80%
-(docs/stage3-exemplars.md). Off-beat kick hats on the 9 benchmark songs: 47% real false positives overall,
-59% "high" vs 41% "low" (experiments/review/offbeat_hats.py) -- so they are suggestions to audition, never
-applied by default.
+(docs/stage3-exemplars.md). Off-beat kick hats on the 9 benchmark songs: 48% real false positives overall,
+65% with a weak attack, and 331 of the 413 real ones have a strong attack (experiments/review/hf_attack.py;
+the earlier isolation split gave 59% / 41%, offbeat_hats.py). crash_ring: 16 such crashes in the 9 songs, 19%
+real crashes in the reference; GO MY WAY!! 8 of 8 rings. All are suggestions to audition, never applied by default.
 
 Candidates are computed on the revised transcription every time, so hits the user already edited drop out
 by themselves; decisions are "review" ops in the edit log (revision.py), and a rejected candidate is not
@@ -19,12 +29,23 @@ listed again.
 
 from pathlib import Path
 
+
 import numpy as np
+import soundfile as sf
 
 from . import templates as tpl
 from .events import Transcription
 
-KINDS = ("doubt", "missed", "offbeat_hat")
+KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring")
+HF_HOP = 220 / 22050  # >6 kHz attack envelope of the drum stem
+WEAK_ATTACK = 4.0  # dB: below this an off-beat cymbal on a kick is most likely ADTOF's co-occurrence guess
+RING_DROP = 3.0  # dB weaker attack than the crash one 8th earlier = its ring
+CRASHES = ("crash", "china", "splash")
+MODEL_SURE = 0.8
+TOM_FRAME = 0.01  # toms sub-stem envelope resolution (s)
+TOM_WINDOW = 0.06  # onset energy window
+TOM_MARGIN = 6.0  # dB below the median floor-tom level that still counts
+TOM_MIN_REF = 5  # floor-tom hits needed to know how loud one is
 SAME = 0.03  # hat and kick count as one stroke within this
 OFFBEAT = 0.15  # off-beat: further than this (fraction of a beat) from the nearest beat
 CONTEXT_BEATS = 2
@@ -51,7 +72,51 @@ def _beat_frac(beats: np.ndarray, t: float) -> tuple[float, float]:
     return float(min(abs(frac), abs(1 - frac))) if 0 <= frac <= 1 else 0.5, period
 
 
-def _offbeat_hats(hits: list[dict], beats: list[float]) -> list[dict]:
+def _hf_attack(song_dir: Path):
+    """attack(t): the largest 10 ms rise of >6 kHz energy in the drum stem within +-25 ms (dB); envelope cached."""
+    import librosa
+
+    stem = tpl.drum_stem(song_dir)
+    cache = song_dir / "ui_cache" / "hf_env.npy"
+    if cache.exists() and cache.stat().st_mtime >= stem.stat().st_mtime:
+        hf = np.load(cache)
+    else:
+        y, _ = librosa.load(stem, sr=22050, mono=True)
+        S = np.abs(librosa.stft(y, n_fft=1024, hop_length=220)) ** 2
+        f = librosa.fft_frequencies(sr=22050, n_fft=1024)
+        hf = (10 * np.log10(S[f >= 6000].sum(0) + 1e-10)).astype(np.float32)
+        cache.parent.mkdir(exist_ok=True)
+        np.save(cache, hf)
+
+    def attack(t: float) -> float:
+        a, b = int((t - 0.025) / HF_HOP), int((t + 0.025) / HF_HOP) + 1
+        seg = hf[max(0, a - 1) : b]
+        return float(np.max(np.diff(seg))) if len(seg) > 1 else 0.0
+    return attack
+
+
+def _crash_rings(hits: list[dict], beats: list[float], attack) -> list[dict]:
+    if len(beats) < 2:
+        return []
+    beats = np.asarray(beats, float)
+    crashes = [h for h in hits if h["label"] in CRASHES]
+    out = []
+    for h in crashes:
+        frac, period = _beat_frac(beats, h["t"])
+        if frac > OFFBEAT or h["source"] in USER_SOURCES:
+            continue
+        before = [p for p in crashes if 0.3 * period < h["t"] - p["t"] < 0.7 * period and _beat_frac(beats, p["t"])[0] > 0.35]
+        if not before:
+            continue
+        a_on, a_off = attack(h["t"]), max(attack(p["t"]) for p in before)
+        if a_on < a_off - RING_DROP:
+            out.append({"kind": "crash_ring", "t": round(h["t"], 3), "family": h["family"], "label": h["label"], "level": "high",
+                        "action": "delete",
+                        "note": f"前一个八分音符（反拍）刚打过 crash，这一下的高频起音弱 {a_off - a_on:.0f} dB，多半是它的余音"})
+    return out
+
+
+def _offbeat_hats(hits: list[dict], beats: list[float], attack=None) -> list[dict]:
     if len(beats) < 2:
         return []
     beats = np.asarray(beats, float)
@@ -70,14 +135,76 @@ def _offbeat_hats(hits: list[dict], beats: list[float]) -> list[dict]:
         if not (off and kick) or h["source"] in USER_SOURCES:
             continue
         ctx = len(free) > 0 and float(np.min(np.abs(free - h["t"]))) < CONTEXT_BEATS * period
+        a = attack(h["t"]) if attack else None
+        weak = a < WEAK_ATTACK if a is not None else not ctx  # no drum stem: fall back to the isolation split
         out.append({"kind": "offbeat_hat", "t": round(h["t"], 3), "family": h["family"], "label": h["label"],
-                    "level": "low" if ctx else "high", "action": "delete",
-                    "note": f"反拍底鼓处的{'踩镲' if h['family'] == 'hihat' else '镲片'}（置信度 {h['conf']:.2f}）"
-                            + ("，附近有不带底鼓的反拍镲" if ctx else "，附近反拍没有别的镲")})
+                    "level": "high" if weak else "low", "action": "delete",
+                    "note": f"反拍底鼓处的{'踩镲' if h['family'] == 'hihat' else '镲片'}（置信度 {h['conf']:.2f}"
+                            + (f"，高频起音 {a:.0f} dB{'，偏弱' if weak else '，较强，可能是真的切分镲'}" if a is not None else "")
+                            + "）" + ("，附近有不带底鼓的反拍镲" if ctx else "，附近反拍没有别的镲")})
     return out
 
 
-def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: list[float], decided: list[dict]) -> dict:
+def _toms_envelope(song_dir: Path) -> tuple[np.ndarray, float] | None:
+    """Power envelope (dB per TOM_FRAME) of the drumsep toms sub-stem, cached next to the song."""
+    stem = next((song_dir / "drumsep").glob("*(toms)*.wav"), None)
+    if stem is None:
+        return None
+    cache = song_dir / "ui_cache" / "toms_env.npy"
+    if cache.exists() and cache.stat().st_mtime >= stem.stat().st_mtime:
+        return np.load(cache), TOM_FRAME
+    y, sr = sf.read(stem, dtype="float32", always_2d=True)
+    y = y.mean(1)
+    hop = int(sr * TOM_FRAME)
+    n = len(y) // hop
+    env = 10 * np.log10(np.mean(y[: n * hop].reshape(n, hop) ** 2, axis=1) + 1e-10).astype(np.float32)
+    cache.parent.mkdir(exist_ok=True)
+    np.save(cache, env)
+    return env, TOM_FRAME
+
+
+def _floor_toms(song_dir: Path, hits: list[dict]) -> list[dict]:
+    floor = [h["t"] for h in hits if h["label"] == "tom_low"]
+    if len(floor) < TOM_MIN_REF:
+        return []
+    got = _toms_envelope(song_dir)
+    if got is None:
+        return []
+    env, step = got
+    k = max(1, int(round(TOM_WINDOW / step)))
+
+    def level(t: float) -> float:
+        a = int(t / step)
+        seg = env[a : a + k]
+        return float(10 * np.log10(np.mean(10 ** (seg / 10)) + 1e-12)) if len(seg) else -120.0
+
+    ref = float(np.median([level(t) for t in floor]))
+    toms = np.array(sorted(h["t"] for h in hits if h["family"] == "tom"))
+    out = []
+    for h in hits:
+        if h["family"] != "kick" or (len(toms) and float(np.min(np.abs(toms - h["t"]))) <= DECIDED):
+            continue
+        lv = level(h["t"])
+        if lv >= ref - TOM_MARGIN:
+            out.append({"kind": "floor_tom", "t": round(h["t"], 3), "family": "tom", "label": "tom_low", "level": "high",
+                        "action": "add", "note": f"底鼓处嗵鼓子轨有声音（{lv - ref:+.1f} dB，相对本曲落地嗵），但没有识别出嗵鼓"})
+    return out
+
+
+def _model_items(suggestions: list[dict], names: dict[str, str]) -> list[dict]:
+    out = []
+    for s in suggestions:
+        conf = s.get("conf")
+        sure = conf is not None and conf >= MODEL_SURE
+        out.append({"kind": "model", "t": s["t"], "family": s["family"], "label": s["to"], "from": s["from"],
+                    "level": "high" if sure else "low", "action": "relabel",
+                    "note": f"本曲模型根据你的样本，把这一下（{names.get(s['from'], s['from'])}）听成 {names.get(s['to'], s['to'])}"
+                            + (f"（把握 {conf:.2f}）" if conf is not None else "")})
+    return out
+
+
+def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: list[float], decided: list[dict],
+               model: list[dict] | None = None, names: dict[str, str] | None = None) -> dict:
     """Pending to-confirm items for the revised hits (viewer dicts: t / family / label / conf / source)."""
     checks, tpl_state = _template_checks(song_dir, base)
     by_fam: dict[str, np.ndarray] = {}
@@ -93,7 +220,15 @@ def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: lis
         elif c["kind"] == "missed" and d > MISSED_NEAR:
             items.append({"kind": "missed", "t": c["t"], "family": c["family"], "label": c["family"], "level": "high",
                           "action": "add", "note": c["note"]})
-    items += _offbeat_hats(hits, beats)
+    try:
+        attack = _hf_attack(song_dir)
+    except FileNotFoundError:
+        attack = None
+    items += _offbeat_hats(hits, beats, attack)
+    if attack:
+        items += _crash_rings(hits, beats, attack)
+    items += _model_items(model or [], names or {})
+    items += _floor_toms(song_dir, hits)
 
     def is_decided(it: dict) -> bool:
         return any(d["kind"] == it["kind"] and d.get("family") == it["family"] and abs(d["t"] - it["t"]) <= DECIDED

@@ -3,7 +3,7 @@
 work/<song>/edits.json = {"ops": [...], "head": n}. ops[:head] are in effect; undo moves head back, redo
 forward, and a new op drops everything after head. The original transcription is never modified:
 
-    revised = classify(replay(original, ops[:head]))
+    revised = replay(original, ops[:head])   (+ song-model suggestions from the taught samples)
 
 Ops (all carry "ts", the wall-clock time they were made, for counting effort):
     {"op": "add",    "t": s, "label": L}                              add a hit the detector missed
@@ -13,12 +13,15 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
                                                                       sample the song model learns from
     {"op": "grid",   "scale": 1 | 2 | 0.5, "bar_shift": k}            tempo x2 / half and bar-line shift
                                                                       (absolute state, last one wins)
-    {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items
-                                "label": L, "accept": bool,           (review.py), one op per click / batch:
-                                "to": s2 (missed: snapped time)}]}
-                                                                      accepted doubt / offbeat_hat deletes the
-                                                                      hit, accepted missed adds one; rejected
-                                                                      ones change nothing but are not listed again
+    {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items (review.py),
+                                "label": L, "accept": bool,           one op per click / batch:
+                                "to": s2}, ...]}                        doubt / offbeat_hat: accept deletes the hit;
+                                                                      missed / floor_tom: accept adds L (at "to",
+                                                                      the snapped time); model: accept teaches L,
+                                                                      reject teaches the hit's own label; other
+                                                                      rejections change nothing but are not listed
+                                                                      again
+The song model never changes labels on its own: its re-classification is returned as suggestions (state "model").
 Hits are found by time (+ family) rather than index, so ops survive re-running detection.
 """
 
@@ -34,6 +37,8 @@ from .samples import COARSE_OF_LABEL, current_label, family_of_label, classify, 
 
 MATCH = 0.04
 BEATS_PER_BAR = 4
+ADD_KINDS = {"missed", "floor_tom"}  # review kinds whose acceptance adds a hit (review.py)
+RELABEL_KINDS = {"model"}  # review kinds that relabel a hit
 
 
 def edits_path(song_dir: Path) -> Path:
@@ -107,6 +112,15 @@ class Work:
     source: str = "base"  # base | added | moved
     taught: bool = False
     locked: bool = False
+    prior: str | None = None  # label before the user first relabelled it (the song model's "current judgement")
+
+
+def _relabel(w: "Work", label: str, teach: bool) -> None:
+    if w.prior is None:
+        w.prior = w.label
+    w.label = label
+    w.locked = True
+    w.taught = teach
 
 
 def _find(items: list[Work], t: float, family: str | None) -> int | None:
@@ -152,11 +166,21 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
         if kind == "review":
             for it in op["items"]:
                 reviewed.append(it)
-                if not it.get("accept"):
+                if it["kind"] in ADD_KINDS:
+                    if it.get("accept"):
+                        # "to": the flag's time snapped to the onset (the flag's own "t" identifies the decision)
+                        items.append(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
                     continue
-                if it["kind"] == "missed":
-                    # "to": the flag's time snapped to the onset (the flag's own "t" identifies the decision)
-                    items.append(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
+                if it["kind"] in RELABEL_KINDS:
+                    # a song-model suggestion: either way the answer becomes a sample (accept = the suggested label,
+                    # reject = the label it has), so every decision teaches the model a positive or a negative
+                    i = _find(items, it["t"], it.get("family"))
+                    if i is None:
+                        stale += 1
+                    else:
+                        _relabel(items[i], it["label"] if it.get("accept") else items[i].label, True)
+                    continue
+                if not it.get("accept"):
                     continue
                 i = _find(items, it["t"], it.get("family"))
                 if i is None:
@@ -177,24 +201,26 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
             items[i].time = op["to"]
             items[i].source = "moved" if items[i].source == "base" else items[i].source
         elif kind == "label":
-            items[i].label = op["label"]
-            items[i].locked = True
-            items[i].taught = bool(op.get("teach"))
+            _relabel(items[i], op["label"], bool(op.get("teach")))
     items.sort(key=lambda w: w.time)
 
     taught = {i: w.label for i, w in enumerate(items) if w.taught}
     locked = {i for i, w in enumerate(items) if w.locked}
     F = features_at(song_dir, [w.time for w in items]) if taught else None
-    cls = classify([w.label for w in items], F, taught, locked) if taught else \
+    cls = classify([w.label for w in items], F, taught, locked, prior=[w.prior or w.label for w in items]) if taught else \
         [{"label": w.label, "conf": None, "source": "base"} for w in items]
 
-    info, hits = [], []
+    # the song model only suggests (review.py lists the suggestions); labels change when the user accepts one
+    suggestions, info, hits = [], [], []
     for w, c in zip(items, cls):
+        if c["source"] == "model" and c["label"] != w.label:
+            suggestions.append({"t": round(w.time, 3), "family": family_of_label(w.label), "from": w.label,
+                                "to": c["label"], "conf": c["conf"]})
         source = ("taught" if w.taught else "set") if w.locked and w.source != "added" else \
-                 "added" if w.source == "added" else c["source"] if c["source"] == "model" else w.source
-        info.append({"label": c["label"], "conf": c["conf"], "source": source})
-        hits.append(Hit(time=w.time, inst=COARSE_OF_LABEL[c["label"]], velocity=w.velocity,
-                        confidence=w.confidence, fine=c["label"]))
+                 "added" if w.source == "added" else w.source
+        info.append({"label": w.label, "conf": c["conf"], "source": source})
+        hits.append(Hit(time=w.time, inst=COARSE_OF_LABEL[w.label], velocity=w.velocity,
+                        confidence=w.confidence, fine=w.label))
     beats, downbeats = apply_grid(base.beats, base.downbeats, grid["scale"], grid["bar_shift"])
     revised = Transcription(base.audio, hits, beats, downbeats)
-    return revised, info, {**grid, "stale_ops": stale, "reviewed": reviewed}
+    return revised, info, {**grid, "stale_ops": stale, "reviewed": reviewed, "model": suggestions}

@@ -29,6 +29,7 @@
         <div class="edhead">
           <span class="edtitle">鼓 MIDI 编辑器</span>
           <label title="开：改类别时这一下也作为样本，本曲模型据此重判同类的音；关：只改这一下（数字键加 Shift 临时反转）"><input type="checkbox" id="teach" checked> 改类别作为样本</label>
+          <label title="添加 / 拖动音符时吸附到网格：十六分音符，三连拍里吸到三连网格（按住 Alt 临时不吸附，改为吸附到最近的起音）"><input type="checkbox" id="snap" checked> 吸附网格</label>
           <label title="在卷帘上叠加你的参考谱（对 / 类别错 / 多报 / 漏报）"><input type="checkbox" id="show-ref" checked> 叠加参考谱</label>
           <button id="review-toggle" title="待确认清单：存疑 / 可能漏报 / 反拍底鼓处假踩镲，逐个试听后接受或拒绝（R）">待确认 <b id="review-count">0</b></button>
           <button id="export-revised" title="把修订版写成 MIDI + MusicXML + PDF（work/&lt;歌&gt;/drums.revised.mid、score.revised.musicxml、score.revised.pdf）">导出修订版</button>

@@ -80,6 +80,7 @@ def song_payload(song_dir: Path) -> dict:
     base = Transcription.load(transcription_path(song_dir))
     tr, info, grid = revision.apply(song_dir, base)
     reviewed = grid.pop("reviewed")
+    model = grid.pop("model")
     bars = quantize(tr)
 
     hits = []
@@ -125,7 +126,9 @@ def song_payload(song_dir: Path) -> dict:
         "reference_title": entry["title"] if entry else None,
         "masks": masks,
         "edits": revision.summary(revision.load(song_dir)),
-        "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed),
+        "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed,
+                                    model, LABEL_NAME),
+        "model_suggestions": len(model),
         "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None},
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
