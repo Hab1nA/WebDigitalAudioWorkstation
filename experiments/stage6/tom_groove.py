@@ -9,8 +9,8 @@ and few other sounds on top, so it is a clean test of in-song tom grouping. For 
               shape only (max band = 0 dB), on the toms sub-stem, the drum stem and the mix
 
 Each view is clustered (Gaussian mixture, k by BIC, 1-5); the views are compared with each other (ARI) and with the
-pipeline's tom_low / tom_mid / tom_high. For listening, one WAV per pitch cluster (drum stem, 0.35 s per stroke)
-and the cluster of every hit are written to work/<song>/tom_groove/.
+pipeline's tom_low / tom_mid / tom_high. For listening, one WAV per pitch cluster and source (drum stem / toms
+sub-stem; each stroke alone, cut before the next hit, no strokes on a kick) and the cluster of every hit are written to work/<song>/tom_groove/.
 
     python experiments/stage6/tom_groove.py "work/07. 「ねえ、言っちゃうよ。」" 0.3 42.3 [--no-kick]
 """
@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from drumscribe.ui import data  # noqa: E402
 
 SR, NFFT, HOP = 22050, 4096, 220
+CLIP = 0.3
 EDGES = 50 * 2 ** (np.arange(0, np.log2(1000 / 50) * 24 + 1) / 24)
 
 
@@ -119,13 +120,38 @@ def main(song_dir: Path, t0: float, t1: float) -> None:
 
     out = song_dir / "tom_groove"
     out.mkdir(exist_ok=True)
-    y = librosa.load(stem, sr=44100, mono=True)[0]
-    gap = np.zeros(int(0.15 * 44100), np.float32)
-    for c in sorted(set(groups["pitch"])):
-        idx = np.where(groups["pitch"] == c)[0]
-        idx = idx[np.argsort(np.abs(np.log(hz[idx]) - np.median(np.log(hz[idx]))))][:16]  # the most typical ones
-        clips = [np.concatenate([y[int(times[i] * 44100) : int((times[i] + 0.35) * 44100)], gap]) for i in sorted(idx)]
-        sf.write(out / f"pitch_group_{c}.wav", np.concatenate(clips), 44100)
+    for old in out.glob("pitch_group_*.wav"):
+        old.unlink()
+    def bar_beat(t: float) -> str:
+        k = next((k for k, bb in enumerate(p["bars"]) if bb["start"] - 0.03 <= t < bb["end"] - 0.03), None)
+        if k is None:
+            return "?"
+        bb = p["bars"][k]
+        return f"{k + 1}.{(t - bb['start']) / ((bb['end'] - bb['start']) / 4) + 1:.2f}"
+    # listening clips: each stroke alone, cut 15 ms before the next detected hit of ANY instrument (at most 300 ms,
+    # 10 ms fade), strokes on a kick or with < 90 ms before the next hit left out; drum stem and toms sub-stem
+    every = np.array(sorted(h["t"] for h in p["hits"]))
+    def span(t: float) -> tuple[float, float]:
+        later = every[every > t + 0.02]
+        return t - 0.005, min(t + CLIP, later[0] - 0.015) if len(later) else t + CLIP
+    gap = np.zeros(int(0.4 * 44100), np.float32)
+    fade = np.linspace(1, 0, int(0.01 * 44100), dtype=np.float32)
+    for src, path in (("stem", stem), ("toms", sub)):
+        y = librosa.load(path, sr=44100, mono=True)[0]
+        for c in sorted(set(groups["pitch"])):
+            idx = [i for i in np.where(groups["pitch"] == c)[0] if not kick[i] and np.diff(span(times[i]))[0] >= 0.09]
+            idx = sorted(idx, key=lambda i: abs(np.log(hz[i]) - np.median(np.log(hz[idx]))))[:12]  # the most typical
+            clips = []
+            for i in sorted(idx):
+                a, b = span(times[i])
+                seg = y[int(a * 44100) : int(b * 44100)].copy()
+                seg[-len(fade):] *= fade
+                clips += [seg, gap]
+            if clips:
+                sf.write(out / f"pitch_group_{c}_{src}.wav", np.concatenate(clips), 44100)
+            if src == "stem":
+                print(f"  group {c}: {len(idx)} clips, {np.median([np.diff(span(times[i]))[0] for i in idx]) * 1000:.0f} ms each, "
+                      f"bar.beat " + " ".join(f"{bar_beat(times[i])}" for i in sorted(idx)))
     bars = p["bars"]
     with open(out / "hits.tsv", "w") as fh:
         fh.write("t\tbar\tbeat\tpitch_hz\t" + "\t".join(names) + "\tpipeline\ton_kick\n")
