@@ -6,3 +6,5 @@ dataset/songs/
 .DS_Store
 library/
 experiments/stage6/cache/
+experiments/stage6/cache_fp/
+experiments/stage6/cache_ring/
