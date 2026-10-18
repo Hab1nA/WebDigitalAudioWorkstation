@@ -82,6 +82,28 @@ class GridTests(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertEqual(notes[0].start, 0)
 
+    def busy_sixteenths(self, drift=0.0):
+        """Kicks / snares at 137 BPM spread over the 16ths like 「ねえ、言っちゃうよ。」 (51 % on the beat, 8 / 19 / 21 % on
+        e / & / a): low 8th-note coherence although the tempo is constant. Optionally with a slow tempo drift."""
+        rng = np.random.default_rng(3)
+        period = 60 / 137
+        grid16 = np.arange(0.1, 200, period / 4)
+        p_pos = np.array([0.95, 0.15, 0.35, 0.4])[np.arange(len(grid16)) % 4]
+        pick = grid16[rng.random(len(grid16)) < p_pos]
+        warp = lambda x: x + drift * 60 / (2 * np.pi) * np.sin(2 * np.pi * np.asarray(x) / 60)
+        hits = [Hit(float(warp(t) + rng.normal(0, .004)), "kick" if i % 3 else "snare", 90, .8) for i, t in enumerate(pick)]
+        beats = warp(np.arange(0.1, 200, period))
+        return Transcription("busy", hits, list(beats), list(beats[::4]))
+
+    def test_busy_sixteenth_groove_is_constant(self):
+        fit = fit_constant_grid(self.busy_sixteenths())
+        self.assertTrue(fit.accepted, fit.reason)
+        self.assertAlmostEqual(60 / fit.period, 137, delta=.05)
+
+    def test_busy_sixteenth_groove_with_drift_falls_back(self):
+        fit = fit_constant_grid(self.busy_sixteenths(drift=0.02))
+        self.assertTrue(fit is None or not fit.accepted)
+
     def test_invalid_beats(self):
         tr = song()
         for beats in ([], [0], [0, 0], [0, float("nan")]):

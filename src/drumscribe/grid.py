@@ -60,14 +60,28 @@ def fit_constant_grid(tr: Transcription) -> GridFit | None:
     offsets = offset + np.arange(2) / frequency
     errors = [np.median(np.abs((beats - o + period / 2) % period - period / 2)) for o in offsets]
     offset = float(offsets[int(np.argmin(errors))])
-    residual = (times - offset + period / 4) % (period / 2) - period / 4
-    tolerance = min(0.03, period * 0.10)
-    coverage = float(np.mean(np.abs(residual) < tolerance))
+    # Judge the fitted tempo on the 8th grid, and on the 16th grid with a tighter tolerance: a busy 16th groove
+    # scores low on 8ths even at a dead constant tempo (「ねえ、言っちゃうよ。」: 8th coherence 0.44, 16th 0.90).
+    # The 16th thresholds sit well above slow-drift negatives (+-1-3 % tempo drift on all songs: at most 0.57
+    # coherence, 65 % coverage, 40 % worst window; experiments/stage6/grid16.py).
+    ok8, coherence, coverage = _judge(times, weights, offset, period / 2, min(0.03, period * 0.10), 0.45, 0.65)
+    ok16, coh16, cov16 = _judge(times, weights, offset, period / 4, min(0.02, period / 4 * 0.2), 0.6, 0.8)
+    accepted = ok8 or ok16
+    reason = ("stable onset timing across song" + ("" if ok8 else " (16th-note grid)")) if accepted \
+        else "insufficient constant-tempo evidence; using tracker"
+    return GridFit(period, offset, accepted, coherence if ok8 or not ok16 else coh16, coverage if ok8 or not ok16 else cov16, reason)
 
-    # Global periodicity alone can be dominated by one long stable section.
-    # Require evidence across the song, including its beginning and ending.
-    windows_ok = True
-    windows = 0
+
+def _judge(times: np.ndarray, weights: np.ndarray, offset: float, step: float, tolerance: float,
+           min_coherence: float, min_coverage: float) -> tuple[bool, float, float]:
+    """(accepted, coherence, coverage) of onsets against a grid of `step` through `offset`.
+
+    Global periodicity alone can be dominated by one long stable section, so every 15 s window (with >= 8 onsets)
+    must also have half its onsets on the grid and no systematic offset, and there must be at least two windows."""
+    coherence = float(abs(np.sum(weights * np.exp(2j * np.pi * (times - offset) / step))) / weights.sum())
+    residual = (times - offset + step / 2) % step - step / 2
+    coverage = float(np.mean(np.abs(residual) < tolerance))
+    windows, windows_ok = 0, True
     for start in np.arange(times.min(), times.max(), 15):
         r = residual[(times >= start) & (times < start + 15)]
         if len(r) < 8:
@@ -75,9 +89,7 @@ def fit_constant_grid(tr: Transcription) -> GridFit | None:
         windows += 1
         if np.mean(np.abs(r) < tolerance) < 0.5 or abs(float(np.median(r))) > tolerance:
             windows_ok = False
-    accepted = coherence >= 0.45 and coverage >= 0.65 and windows >= 2 and windows_ok
-    reason = "stable onset timing across song" if accepted else "insufficient constant-tempo evidence; using tracker"
-    return GridFit(period, offset, accepted, coherence, coverage, reason)
+    return coherence >= min_coherence and coverage >= min_coverage and windows >= 2 and windows_ok, coherence, coverage
 
 
 def bar_phase(grid: list[float], downbeats: list[float], beats_per_bar: int) -> int:
