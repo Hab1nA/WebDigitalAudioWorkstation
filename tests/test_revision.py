@@ -103,3 +103,37 @@ class ReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SimilarTests(unittest.TestCase):
+    def test_similar_decisions_teach(self):
+        d = Path(tempfile.mkdtemp())
+        hits = [Hit(float(t), "cymbal", 90, 0.8, fine="crash") for t in np.arange(10) * 0.5]
+        base = Transcription("x.wav", hits, list(np.arange(0, 6, 0.5)), [0.0, 2.0, 4.0])
+        (d / "edits.json").write_text(json.dumps({"ops": [{"op": "review", "items": [
+            {"kind": "similar", "t": 1.0, "family": "cymbal", "label": "crash2", "accept": True},
+            {"kind": "similar", "t": 1.5, "family": "cymbal", "label": "crash2", "accept": False}]}], "head": 1}))
+        with mock.patch.object(revision, "features_at", lambda _d, ts: np.vstack([two_clusters(5)] * 2)[: len(ts)]):
+            tr, info, _ = revision.apply(d, base)
+        by_t = {h.time: (h.fine, i["source"]) for h, i in zip(tr.hits, info)}
+        self.assertEqual(by_t[1.0], ("crash2", "taught"))
+        self.assertEqual(by_t[1.5], ("crash", "taught"))
+
+
+class Crash2ExportTests(unittest.TestCase):
+    def test_crash2_notation(self):
+        import xml.etree.ElementTree as ET
+
+        from drumscribe.export import GM_NOTE, write_midi, write_musicxml
+        from drumscribe.quantize import Bar, Beat
+
+        bars = [Bar([Beat(0, .5, 1, {0: {"crash2": 100, "kick": 90}}), Beat(.5, 1), Beat(1, 1.5), Beat(1.5, 2)])]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "t.musicxml"
+            write_musicxml(bars, p, "t")
+            notes = [n for n in ET.parse(p).getroot().iter("note") if n.find("instrument") is not None]
+            crash2 = [n for n in notes if n.find("instrument").get("id") == "P1-I58"]
+            self.assertEqual(len(crash2), 1)
+            self.assertEqual(crash2[0].findtext("unpitched/display-step") + crash2[0].findtext("unpitched/display-octave"), "B5")
+            write_midi(bars, Path(tmp) / "t.mid")
+        self.assertEqual(GM_NOTE["crash2"], 57)

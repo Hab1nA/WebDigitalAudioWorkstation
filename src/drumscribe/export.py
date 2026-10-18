@@ -60,7 +60,7 @@ LY_NAME = {
     "kick": "bd", "snare": "sn", "tom": "tommh", "hihat": "hh", "cymbal": "cymc",
     "hh_closed": "hh", "hh_open": "hho", "ride": "cymr", "crash": "cymc",
     "tom_high": "tomh", "tom_mid": "tomml", "tom_low": "tomfh",
-    "cross_stick": "ss", "hh_pedal": "hhp", "ride_bell": "rb", "china": "cymch", "splash": "cyms",
+    "cross_stick": "ss", "hh_pedal": "hhp", "ride_bell": "rb", "china": "cymch", "splash": "cyms", "crash2": "cymcb",
 }
 LOWER = ["kick", "hh_pedal"]  # feet
 UPPER = [k for k in LY_NAME if k not in LOWER]
@@ -170,12 +170,12 @@ XML_NOTE = {
     "tom_high": (48, "E5", "normal", 1), "tom_mid": (47, "D5", "normal", 1), "tom_low": (43, "A4", "normal", 1),
     "hh_closed": (42, "G5", "x", 1), "hh_open": (46, "G5", "circle-x", 1),
     "ride": (51, "F5", "x", 1), "ride_bell": (53, "F5", "diamond", 1),
-    "crash": (49, "A5", "x", 1), "china": (52, "B5", "other", 1), "splash": (55, "C6", "x", 1),
+    "crash": (49, "A5", "x", 1), "crash2": (57, "B5", "x", 1), "china": (52, "B5", "other", 1), "splash": (55, "C6", "x", 1),
 }
 XML_COARSE = {"tom": "tom_mid", "hihat": "hh_closed", "cymbal": "crash"}  # coarse keys without a fine label
 XML_INST_NAME = {36: "Bass Drum 1", 44: "Pedal Hi-Hat", 38: "Acoustic Snare", 37: "Side Stick", 48: "Hi-Mid Tom",
                  47: "Low-Mid Tom", 43: "High Floor Tom", 42: "Closed Hi-Hat", 46: "Open Hi-Hat", 51: "Ride Cymbal 1",
-                 53: "Ride Bell", 49: "Crash Cymbal 1", 52: "China Cymbal", 55: "Splash Cymbal"}
+                 53: "Ride Bell", 49: "Crash Cymbal 1", 57: "Crash Cymbal 2", 52: "China Cymbal", 55: "Splash Cymbal"}
 DIV = 24  # divisions per quarter: 16ths, 32nds, triplets and sextuplets are all whole numbers
 # slots of a beat split in s -> note type (+ dot) for that many slots; triplet-family subdivisions are 3:2 tuplets
 XML_TYPES = {

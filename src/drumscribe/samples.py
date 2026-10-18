@@ -33,7 +33,7 @@ VOCAB = {
     "snare": ["snare", "cross_stick"],
     "tom": ["tom_mid", "tom_high", "tom_low"],
     "hihat": ["hh_closed", "hh_open", "hh_pedal"],
-    "cymbal": ["ride", "ride_bell", "crash", "china", "splash"],
+    "cymbal": ["ride", "ride_bell", "crash", "china", "splash", "crash2"],  # crash2 last: number keys stay put
 }
 MOVABLE = {"hihat": "cymbal", "cymbal": "hihat"}
 COARSE_OF_LABEL = {lab: fam for fam, labs in VOCAB.items() for lab in labs}

@@ -7,6 +7,8 @@ Kinds (each suggests one edit; nothing is applied until the user accepts it):
                  false positive), "high" when its >6 kHz attack in the drum stem
                  is weak (< 4 dB), else "low" (strong attacks are mostly real
                  pushed crashes, a common J-pop figure)
+    similar      the hits that sound most like one the user picked (similar.py) -> give it that hit's label
+                 (accepting or rejecting both teach the model)
     crash_ring   crash on the beat one 8th after an off-beat crash, with a      -> delete it
                  >6 kHz attack more than 3 dB weaker than that one: the ring
                  of the pushed crash heard as a second stroke
@@ -36,7 +38,7 @@ import soundfile as sf
 from . import templates as tpl
 from .events import Transcription
 
-KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring")
+KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring", "similar")
 HF_HOP = 220 / 22050  # >6 kHz attack envelope of the drum stem
 WEAK_ATTACK = 4.0  # dB: below this an off-beat cymbal on a kick is most likely ADTOF's co-occurrence guess
 RING_DROP = 3.0  # dB weaker attack than the crash one 8th earlier = its ring
@@ -203,6 +205,24 @@ def _model_items(suggestions: list[dict], names: dict[str, str]) -> list[dict]:
     return out
 
 
+def _similar_items(song_dir: Path, hits: list[dict], names: dict[str, str]) -> list[dict]:
+    from . import similar
+
+    found = similar.load(song_dir)
+    if not found:
+        return []
+    seed = found["seed"]
+    now = {(round(h["t"], 3), h["family"]): h["label"] for h in hits}
+    out = []
+    for it in found["items"]:
+        if now.get((it["t"], it["family"])) != it["from"]:  # changed or gone since the search
+            continue
+        out.append({"kind": "similar", "t": it["t"], "family": it["family"], "label": it["to"], "from": it["from"],
+                    "level": "high", "action": "relabel", "rank": it["rank"],
+                    "note": f"和你选的那一下（{seed['t']:.2f} s 的 {names.get(seed['label'], seed['label'])}）第 {it['rank']} 像"})
+    return out
+
+
 def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: list[float], decided: list[dict],
                model: list[dict] | None = None, names: dict[str, str] | None = None) -> dict:
     """Pending to-confirm items for the revised hits (viewer dicts: t / family / label / conf / source)."""
@@ -228,6 +248,7 @@ def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: lis
     if attack:
         items += _crash_rings(hits, beats, attack)
     items += _model_items(model or [], names or {})
+    items += _similar_items(song_dir, hits, names or {})
     items += _floor_toms(song_dir, hits)
 
     def is_decided(it: dict) -> bool:

@@ -17,7 +17,7 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
                                 "label": L, "accept": bool,           one op per click / batch:
                                 "to": s2}, ...]}                        doubt / offbeat_hat: accept deletes the hit;
                                                                       missed / floor_tom: accept adds L (at "to",
-                                                                      the snapped time); model: accept teaches L,
+                                                                      the snapped time); model / similar: accept teaches L,
                                                                       reject teaches the hit's own label; other
                                                                       rejections change nothing but are not listed
                                                                       again
@@ -38,7 +38,7 @@ from .samples import COARSE_OF_LABEL, current_label, family_of_label, classify, 
 MATCH = 0.04
 BEATS_PER_BAR = 4
 ADD_KINDS = {"missed", "floor_tom"}  # review kinds whose acceptance adds a hit (review.py)
-RELABEL_KINDS = {"model"}  # review kinds that relabel a hit
+RELABEL_KINDS = {"model", "similar"}  # review kinds that relabel a hit (accept / reject both teach)
 
 
 def edits_path(song_dir: Path) -> Path:

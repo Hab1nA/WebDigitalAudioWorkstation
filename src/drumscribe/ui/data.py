@@ -20,10 +20,10 @@ COARSE_ROW = {"cymbal": "crash", "hihat": "hh_closed", "tom": "tom_mid"}
 COARSE = {"crash": "cymbal", "ride": "cymbal", "hh_open": "hihat", "hh_closed": "hihat",
           "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom", "snare": "snare", "cross_stick": "snare", "kick": "kick"}
 # sample labels -> roll row (labels the roll does not have a row for share a neighbour)
-LABEL_ROW = {"hh_pedal": "hh_closed", "ride_bell": "ride", "china": "crash", "splash": "crash"}
+LABEL_ROW = {"hh_pedal": "hh_closed", "ride_bell": "ride", "china": "crash", "splash": "crash", "crash2": "crash"}
 LABEL_NAME = {"kick": "底鼓", "snare": "军鼓", "cross_stick": "Cross stick", "tom_high": "高嗵", "tom_mid": "中嗵",
               "tom_low": "落地嗵", "hh_closed": "闭镲", "hh_open": "开镲", "hh_pedal": "踩镲(脚)", "ride": "Ride",
-              "ride_bell": "Ride bell", "crash": "Crash", "china": "China", "splash": "Splash"}
+              "ride_bell": "Ride bell", "crash": "Crash", "crash2": "Crash 2", "china": "China", "splash": "Splash"}
 # Reference GM pitch -> (row, fine name shown in the tooltip)
 GM_ROW = {
     35: ("kick", "kick"), 36: ("kick", "kick"), 37: ("cross_stick", "cross stick"), 38: ("snare", "snare"), 40: ("snare", "snare"),

@@ -406,6 +406,33 @@ def add_edit(song_id: str, req: Op):
     return data.song_payload(d)
 
 
+class SimilarReq(BaseModel):
+    t: float
+    family: str
+
+
+@app.post("/api/songs/{song_id}/similar")
+def find_similar(song_id: str, req: SimilarReq):
+    """List the song's hits that sound most like the one at t (to-confirm kind "similar"); replaces the last search."""
+    from .. import similar
+
+    d = _song_dir(song_id)
+    payload = data.song_payload(d)
+    try:
+        similar.search(d, payload["hits"], req.t, req.family)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+    return data.song_payload(d)
+
+
+@app.post("/api/songs/{song_id}/similar/clear")
+def clear_similar(song_id: str):
+    from .. import similar
+
+    similar.clear(_song_dir(song_id))
+    return data.song_payload(_song_dir(song_id))
+
+
 @app.post("/api/songs/{song_id}/edits/undo")
 def undo_edit(song_id: str):
     from .. import revision

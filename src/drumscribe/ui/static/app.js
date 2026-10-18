@@ -1,6 +1,6 @@
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { DEFAULT_VOL, MASTER, applyMixer, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
-import { closeLabelMenu, deleteHit, labelKeys, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
+import { closeLabelMenu, deleteHit, findSimilar, labelKeys, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
 import { initReview, onReviewKey, rvInitState, toggleReview } from "./review.js";
 import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
 import { $, S, STATUS_COLOR, api, getJSON, redraw, setStatus, tOf, viewSec } from "./state.js";
@@ -140,6 +140,7 @@ export function init() {
       return;
     }
     if ((e.key === "Delete" || e.key === "Backspace") && S.hoverHit) { e.preventDefault(); deleteHit(S.hoverHit); return; }
+    if ((e.key === "f" || e.key === "F") && S.hoverHit) { e.preventDefault(); findSimilar(S.hoverHit); return; }
     if (e.key === "Escape") { closeLabelMenu(); $("#keyshelp").hidden = true; return; }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);

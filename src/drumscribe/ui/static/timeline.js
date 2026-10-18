@@ -1,6 +1,6 @@
 import { loadPeaks } from "./app.js";
 import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
-import { buildSampleLane, editOp, gridSnap, labelKeys, openAddMenu, openLabelMenu, setGrid } from "./edit.js";
+import { buildSampleLane, canFindSimilar, editOp, gridSnap, labelKeys, openAddMenu, openLabelMenu, setGrid } from "./edit.js";
 import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { toggleEditor } from "./editor.js";
 import { updateScore } from "./score.js";
@@ -512,7 +512,7 @@ export function hoverRoll(lane, e) {
     const src = { taught: "你改的（作为样本）", set: "你改的（只改这一下）", added: "你添加的", moved: "你移动过",
                   model: "本曲模型改判", base: "识别结果" }[h.source];
     lines.push(`识别  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}${h.status ? `  [${{ ok: "正确", wrong: "类别错", fp: "多报", masked: "不评测" }[h.status]}]` : ""}`);
-    lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除`);
+    lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除${canFindSimilar(h) ? " · F 找相似" : ""}`);
   }
   if (r) lines.push(`参考  ${fmtTime(r.t)}  ${r.name}${r.status === "miss" ? "  [漏报]" : ""}`);
   const rv = rvOpen() ? rvItems().find((it) => rvRow(it) === row && Math.abs(it.t - t) < tol) : null;
@@ -536,7 +536,7 @@ export function barAt(t) {
 export const STAFF = {
   kick: { step: 1 }, tom_low: { step: 3 }, snare: { step: 5 }, cross_stick: { step: 5, x: true }, tom_mid: { step: 6 }, tom_high: { step: 7 },
   ride: { step: 8, x: true }, hh_closed: { step: 9, x: true }, hh_open: { step: 9, x: true, open: true },
-  crash: { step: 10, x: true },
+  crash: { step: 10, x: true }, crash2: { step: 11, x: true }, china: { step: 11, x: true }, splash: { step: 12, x: true },
 };
 
 export function drawScore(c, w, h) {

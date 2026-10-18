@@ -1,8 +1,8 @@
 import { buffer, ensureCtx, play, stop, updateClock } from "./audio.js";
-import { editOp } from "./edit.js";
+import { applyPayload, editOp } from "./edit.js";
 import { toggleEditor } from "./editor.js";
 import { $, S, fmtTime, redraw, setStatus, viewSec, xOf } from "./state.js";
-import { onTemplateButton } from "./templates.js";
+import { onTemplateButton, postJSON } from "./templates.js";
 import { barAt, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
@@ -16,8 +16,9 @@ export const RV_KIND = {
   model: { label: "模型建议", color: "#5fd3c6" },
   floor_tom: { label: "漏了落地嗵？", color: "#7a9cff" },
   crash_ring: { label: "crash 余音？", color: "#f5c542" },
+  similar: { label: "相似", color: "#ff7ad9" },
 };
-export const RV_GROUPS = [["all", "全部"], ["model_high", "模型建议·高把握"], ["model_low", "模型建议·低把握"], ["doubt", "存疑"],
+export const RV_GROUPS = [["all", "全部"], ["similar", "找相似"], ["model_high", "模型建议·高把握"], ["model_low", "模型建议·低把握"], ["doubt", "存疑"],
   ["missed", "可能漏报"], ["floor_tom", "漏了落地嗵？"], ["crash_ring", "crash 余音？"], ["offbeat_high", "反拍假镲·起音弱"], ["offbeat_low", "反拍假镲·起音强"]];
 export const RV_SRC = [["drums", "鼓轨"], ["sub", "对应子轨"], ["mix", "原曲"]];
 export const RV_PRE = 0.6, RV_POST = 0.5; // audition window around the flagged time (s)
@@ -86,6 +87,7 @@ export function renderReview() {
         <button class="acc" data-a="acc-checked" ${nChecked ? "" : "disabled"}>接受勾选</button>
         <button class="rej" data-a="rej-checked" ${nChecked ? "" : "disabled"}>拒绝勾选</button>
         <button class="acc" data-a="acc-group" ${shown.length ? "" : "disabled"} title="接受「${groupName}」里的全部 ${shown.length} 项">接受本组全部</button>
+        ${items.some((it) => it.kind === "similar") ? `<button data-a="clear-similar" title="清掉上一次「找相似」的结果">清除找相似</button>` : ""}
       </div>
     </div>
     <div class="rvlist">${shown.length ? shown.map((it, i) => `
@@ -177,6 +179,7 @@ export function onReviewClick(e) {
   const it = row ? shown[Number(row.dataset.i)] : null;
   if (a === "src") return;
   if (a === "tplrun") { onTemplateButton(document.querySelector('.tplbtns button[data-a="run"]')); return; }
+  if (a === "clear-similar") { rv.group = "all"; rv.selIdx = 0; applyPayload(postJSON("/similar/clear"), "已清除找相似"); return; }
   if (a === "checkall") {
     const all = shown.length && shown.every((x) => rv.checked.has(rvKey(x)));
     for (const x of shown) all ? rv.checked.delete(rvKey(x)) : rv.checked.add(rvKey(x));
@@ -261,4 +264,14 @@ export function drawReviewMarks(c, rowY, rh) {
     }
   }
   c.lineWidth = 1;
+}
+
+// after a "find similar" search: open the list on its group, first candidate selected and auditioned
+export function showSimilarGroup() {
+  S.rv.group = "similar";
+  S.rv.selIdx = 0;
+  S.rv.sel = null;
+  if (!rvOpen()) toggleReview(true);
+  else renderReview();
+  if (rvShown().length) rvSelect(0);
 }

@@ -1,3 +1,4 @@
+import { showSimilarGroup } from "./review.js";
 import { updateStatusLine } from "./app.js";
 import { buffer, ensureCtx, play } from "./audio.js";
 import { loadScore, scoreOpen } from "./score.js";
@@ -56,7 +57,8 @@ export function openLabelMenu(hit, x, y) {
   m.innerHTML = `<div class="mhead">${fmtTime(hit.t)} · ${teach ? "作为样本" : "只改这一下"}（Shift+点击反转）</div>` +
     labelKeys(hit).map(([k, l]) =>
       `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
-    `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">▶ 试听这一下</button>`;
+    `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">▶ 试听这一下</button>` +
+    (canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "");
   placeMenu(m, x, y);
   m.onclick = (e) => {
     const b = e.target.closest("button");
@@ -64,7 +66,19 @@ export function openLabelMenu(hit, x, y) {
     if (b.dataset.l) setLabel(hit, b.dataset.l, e.shiftKey);
     else if (b.dataset.del) deleteHit(hit);
     else if (b.dataset.play) playSnippets([hit.t]);
+    else if (b.dataset.similar) findSimilar(hit);
   };
+}
+
+// Find similar (similar.py): the song's hits that sound most like this one go into the to-confirm list
+export const canFindSimilar = (hit) => ["cymbal", "hihat", "tom"].includes(hit.family) && !["hh_closed", "hh_pedal"].includes(hit.label);
+
+export async function findSimilar(hit) {
+  if (!canFindSimilar(hit)) { setStatus("找相似只支持镲片 / 开镲和嗵鼓"); return; }
+  closeLabelMenu();
+  setStatus(`找和 ${S.song.label_names[hit.label]}（${fmtTime(hit.t)}）相似的音…（第一次要算几秒）`);
+  await applyPayload(postJSON("/similar", { t: hit.t, family: hit.family }), `已列出和 ${S.song.label_names[hit.label]} 最像的音`);
+  showSimilarGroup();
 }
 
 // Grid snapping for adding / moving hits: 16ths, or the triplet grid in beats the quantizer reads as triplets
