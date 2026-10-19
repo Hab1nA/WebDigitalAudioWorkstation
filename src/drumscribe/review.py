@@ -19,6 +19,9 @@ Kinds (each suggests one edit; nothing is applied until the user accepts it):
     floor_tom    kick where the toms sub-stem is about as loud as at the song's -> add a floor tom
                  floor-tom hits and no tom was detected (kick + floor tom in
                  unison, where only the kick was heard; GO MY WAY!! 19)
+    gap          grid positions most like a missed stroke the user added      -> add that stroke
+                 (gaps.py, "找漏检"); accepted ones join the seeds, so the
+                 list re-ranks as the user confirms
 
 Calibration: doubt flags were real false positives 73-94% of the time and missed flags real misses ~80%
 (docs/stage3-exemplars.md). Off-beat kick hats on the 9 benchmark songs: 48% real false positives overall,
@@ -41,7 +44,7 @@ import soundfile as sf
 from . import templates as tpl
 from .events import Transcription
 
-KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring", "similar")
+KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring", "similar", "gap")
 HF_HOP = 220 / 22050  # >6 kHz attack envelope of the drum stem
 WEAK_ATTACK = 4.0  # dB: below this an off-beat cymbal on a kick is most likely ADTOF's co-occurrence guess
 RING_DROP = 3.0  # dB weaker attack than the crash one 8th earlier = its ring
@@ -244,8 +247,21 @@ def _similar_items(song_dir: Path, hits: list[dict], names: dict[str, str]) -> l
     return out
 
 
+def _gap_items(song_dir: Path, hits: list[dict], bars: list[dict], decided: list[dict], names: dict[str, str]) -> list[dict]:
+    from . import gaps
+
+    seed = gaps.load(song_dir)
+    if not seed:
+        return []
+    name = names.get(seed["label"], seed["label"])
+    return [{"kind": "gap", "t": it["t"], "family": seed["family"], "label": seed["label"], "level": "high",
+             "action": "add", "rank": it["rank"],
+             "note": f"像你补的那一下（{seed['t']:.2f} s 的 {name}），这里没有识别出{name}（第 {it['rank']} 像）"}
+            for it in gaps.items(song_dir, hits, bars, decided)]
+
+
 def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: list[float], decided: list[dict],
-               model: list[dict] | None = None, names: dict[str, str] | None = None) -> dict:
+               model: list[dict] | None = None, names: dict[str, str] | None = None, bars: list[dict] | None = None) -> dict:
     """Pending to-confirm items for the revised hits (viewer dicts: t / family / label / conf / source)."""
     checks, tpl_state = _template_checks(song_dir, base)
     by_fam: dict[str, np.ndarray] = {}
@@ -271,6 +287,7 @@ def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: lis
     items += _model_items(model or [], names or {})
     items += _similar_items(song_dir, hits, names or {})
     items += _floor_toms(song_dir, hits)
+    items += _gap_items(song_dir, hits, bars or [], decided, names or {})
 
     def is_decided(it: dict) -> bool:
         return any(d["kind"] == it["kind"] and d.get("family") == it["family"] and abs(d["t"] - it["t"]) <= DECIDED

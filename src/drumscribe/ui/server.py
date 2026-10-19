@@ -22,7 +22,7 @@ from PIL import Image
 
 from pydantic import BaseModel
 
-from .. import review, templates as tpl
+from .. import review, samples as smp, templates as tpl
 from ..events import Transcription
 from . import data, jobs
 
@@ -449,6 +449,35 @@ def find_similar(song_id: str, req: SimilarReq):
     except (ValueError, FileNotFoundError) as e:
         raise HTTPException(400, str(e))
     return data.song_payload(d)
+
+
+class GapReq(BaseModel):
+    t: float
+    label: str
+
+
+@app.post("/api/songs/{song_id}/gaps")
+def find_gaps(song_id: str, req: GapReq):
+    """Start a missed-stroke search from the hit at t (to-confirm kind "gap"); replaces the last search."""
+    from .. import gaps
+
+    d = _song_dir(song_id)
+    if req.label not in smp.COARSE_OF_LABEL:
+        raise HTTPException(400, f"unknown label {req.label}")
+    try:
+        gaps.substem(d, req.label, smp.family_of_label(req.label))
+    except FileNotFoundError as e:
+        raise HTTPException(400, str(e))
+    gaps.start(d, req.t, req.label, smp.family_of_label(req.label))
+    return data.song_payload(d)
+
+
+@app.post("/api/songs/{song_id}/gaps/clear")
+def clear_gaps(song_id: str):
+    from .. import gaps
+
+    gaps.clear(_song_dir(song_id))
+    return data.song_payload(_song_dir(song_id))
 
 
 @app.post("/api/songs/{song_id}/similar/clear")

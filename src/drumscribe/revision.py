@@ -18,7 +18,7 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
     {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items (review.py),
                                 "label": L, "accept": bool,           one op per click / batch:
                                 "to": s2}, ...]}                        doubt / offbeat_hat: accept deletes the hit;
-                                                                      missed / floor_tom: accept adds L (at "to",
+                                                                      missed / floor_tom / gap: accept adds L (at "to",
                                                                       the snapped time); model / similar: accept teaches L,
                                                                       reject teaches the hit's own label; other
                                                                       rejections change nothing but are not listed
@@ -49,7 +49,7 @@ log_ = logging.getLogger(__name__)
 MATCH = 0.04
 IDLE = 120  # s; a longer pause between two edits counts as a break, not checking time (p99 gap in real logs ~90 s)
 BEATS_PER_BAR = 4
-ADD_KINDS = {"missed", "floor_tom"}  # review kinds whose acceptance adds a hit (review.py)
+ADD_KINDS = {"missed", "floor_tom", "gap"}  # review kinds whose acceptance adds a hit (review.py)
 RELABEL_KINDS = {"model", "similar"}  # review kinds that relabel a hit (accept / reject both teach)
 BATCH_OPS = ("label", "delete")
 

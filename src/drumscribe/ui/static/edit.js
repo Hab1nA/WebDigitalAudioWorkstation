@@ -71,7 +71,8 @@ export function openLabelMenu(hit, x, y) {
     labelKeys(hit).map(([k, l]) =>
       `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
     `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">▶ 试听这一下</button>` +
-    (canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "");
+    (canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "") +
+    `<button data-gaps="1" title="在没有识别出这类音的拍点里，找听起来像这一下的位置，列进待确认清单，接受 = 在那里添加；接受的越多排得越准"><kbd>G</kbd>🔎 找漏检</button>`;
   placeMenu(m, x, y);
   m.onclick = (e) => {
     const b = e.target.closest("button");
@@ -80,6 +81,7 @@ export function openLabelMenu(hit, x, y) {
     else if (b.dataset.del) deleteHit(hit);
     else if (b.dataset.play) playSnippets([hit.t]);
     else if (b.dataset.similar) findSimilar(hit);
+    else if (b.dataset.gaps) findGaps(hit);
   };
 }
 
@@ -190,6 +192,15 @@ export async function findSimilar(hit) {
   setStatus(`找和 ${S.song.label_names[hit.label]}（${fmtTime(hit.t)}）相似的音…（第一次要算几秒）`);
   await applyPayload(() => postJSON("/similar", { t: hit.t, family: hit.family }), `已列出和 ${S.song.label_names[hit.label]} 最像的音`);
   showSimilarGroup();
+}
+
+// Find missed (gaps.py): grid positions with no hit of this family that sound like this one (usually a stroke the
+// user just added) go into the to-confirm list; accepted ones join the search, so the list re-ranks as you confirm
+export async function findGaps(hit) {
+  closeLabelMenu();
+  setStatus(`找像 ${S.song.label_names[hit.label]}（${fmtTime(hit.t)}）的漏检…（第一次要算几秒）`);
+  await applyPayload(() => postJSON("/gaps", { t: hit.t, label: hit.label }), `已列出可能漏掉的 ${S.song.label_names[hit.label]}`);
+  showSimilarGroup("gap");
 }
 
 // Grid snapping for adding / moving hits: 16ths, or the triplet grid in beats the quantizer reads as triplets

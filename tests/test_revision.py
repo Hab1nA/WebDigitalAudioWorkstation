@@ -205,3 +205,52 @@ class EditLogStorageTests(unittest.TestCase):
         self.assertEqual((s["minutes"], s["span_minutes"], s["hits_changed"]), (0.8, 16.8, 0))
         del log["touched"]  # older logs: op times only
         self.assertEqual(revision.active_minutes(log), (0.5, 2))
+
+
+class GapTests(unittest.TestCase):
+    """Find missed (gaps.py): a synthetic hh sub-stem with noise bursts on some 8ths; the detector heard half of them."""
+
+    def setUp(self):
+        import soundfile as sf
+
+        self.dir = Path(tempfile.mkdtemp())
+        (self.dir / "drumsep").mkdir()
+        sr, rng = 22050, np.random.default_rng(0)
+        y = rng.normal(0, 1e-4, sr * 9).astype(np.float32)
+        self.bursts = [0.5 + 0.25 * k for k in range(0, 32, 2)]  # 8ths from 0.5 s (beats 0.5 s, 16ths 0.125 s)
+        for t in self.bursts:
+            i = int(t * sr)
+            y[i : i + 1500] += rng.normal(0, 0.3, 1500) * np.exp(-np.arange(1500) / 300)
+        sf.write(self.dir / "drumsep" / "drums_(hh)_x.wav", y, sr)
+        self.detected = self.bursts[::2]
+        self.missed = self.bursts[1::2]
+        self.hits = [{"t": t, "family": "hihat", "label": "hh_closed"} for t in self.detected]
+        self.bars = [{"start": 0.5 + 2 * b, "end": 2.5 + 2 * b, "beats": [0.5 + 2 * b + 0.5 * j for j in range(4)],
+                      "subdivs": [4, 4, 4, 4]} for b in range(4)]
+
+    def test_ranks_undetected_bursts_first_and_learns_from_answers(self):
+        from drumscribe import gaps
+
+        gaps.start(self.dir, self.missed[0], "hh_closed", "hihat")
+        items = gaps.items(self.dir, self.hits, self.bars, [])
+        self.assertEqual(len(items), gaps.PER_ROUND)
+        top = [it["t"] for it in items[: len(self.missed) - 1]]
+        self.assertTrue(all(min(abs(t - m) for m in self.missed) < 0.03 for t in top), top)
+        # nothing where a hat was already detected
+        self.assertTrue(all(min(abs(it["t"] - d) for d in self.detected) > gaps.NEAR for it in items))
+        # a rejected position is not listed again; an accepted one (now a hit) neither
+        decided = [{"kind": "gap", "t": top[0], "label": "hh_closed", "accept": False},
+                   {"kind": "gap", "t": top[1], "label": "hh_closed", "accept": True}]
+        hits = self.hits + [{"t": top[1], "family": "hihat", "label": "hh_closed"}]
+        again = [it["t"] for it in gaps.items(self.dir, hits, self.bars, decided)]
+        self.assertFalse(any(abs(t - top[0]) < 0.03 or abs(t - top[1]) < 0.03 for t in again))
+
+    def test_accept_adds_the_stroke(self):
+        base = Transcription("x.wav", [Hit(t, "hihat", 90, 0.8, fine="hh_closed") for t in self.detected], [], [])
+        (self.dir / "edits.json").write_text(json.dumps({"ops": [{"op": "review", "items": [
+            {"kind": "gap", "t": self.missed[0], "family": "hihat", "label": "hh_closed", "accept": True},
+            {"kind": "gap", "t": self.missed[1], "family": "hihat", "label": "hh_closed", "accept": False}]}], "head": 1}))
+        tr, info, state = revision.apply(self.dir, base)
+        added = [(h.time, h.fine) for h, i in zip(tr.hits, info) if i["source"] == "added"]
+        self.assertEqual(added, [(self.missed[0], "hh_closed")])
+        self.assertEqual(len(state["reviewed"]), 2)
