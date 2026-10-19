@@ -12,10 +12,17 @@ const SORTS = {
   title: ["名称", (a, b) => titleOf(a).localeCompare(titleOf(b), ["ja", "zh"], { numeric: true, sensitivity: "base" })],
 };
 const titleOf = (s) => s.title || s.id;
-const storedSort = () => { try { return localStorage.getItem("drumscribe.librarySort"); } catch { return null; } };
+const stored = (k) => { try { return localStorage.getItem(`drumscribe.${k}`); } catch { return null; } };
+const store = (k, v) => { try { localStorage.setItem(`drumscribe.${k}`, v); } catch {} };
+const fmtDate = (t) => {
+  if (!t) return "–";
+  const d = new Date(t * 1000), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 const L = { songs: [], jobs: [], stages: [], stats: {}, statsLoading: new Set(), timer: null, onOpen: null, filter: "",
-            sort: SORTS[storedSort()] ? storedSort() : "touched" };
+            sort: SORTS[stored("librarySort")] ? stored("librarySort") : "touched",
+            view: stored("libraryView") === "list" ? "list" : "grid" };
 
 export function libraryOpen() { return document.body.classList.contains("view-library"); }
 
@@ -28,6 +35,9 @@ export function initLibrary({ onOpen }) {
       <input id="libfilter" type="search" placeholder="搜索曲目" autocomplete="off">
       <label class="libsort">排序 <select id="libsort">${Object.entries(SORTS).map(([k, [n]]) =>
         `<option value="${k}" ${k === L.sort ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <span class="libview" role="group" aria-label="显示方式">
+        <button data-view="grid" title="网格">▦ 网格</button><button data-view="list" title="列表">☰ 列表</button>
+      </span>
       <span style="flex:1"></span>
       <label class="libimport">＋ 导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff" multiple hidden></label>
     </div>
@@ -39,7 +49,7 @@ export function initLibrary({ onOpen }) {
   $("#libfilter").oninput = (e) => { L.filter = e.target.value.trim().toLowerCase(); renderSongs(); };
   $("#libsort").onchange = (e) => {
     L.sort = e.target.value;
-    try { localStorage.setItem("drumscribe.librarySort", L.sort); } catch {}
+    store("librarySort", L.sort);
     renderSongs();
   };
   el.addEventListener("click", onClick);
@@ -155,6 +165,7 @@ function cardHTML(s) {
     <div class="cbadges">${s.has_reference ? `<span class="badge ref" title="有你的 MuseScore 参考谱">参考谱</span>` : ""}${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>
     <div class="cfacts">${facts || "&nbsp;"}</div>
     <div class="cchips">${chips}</div>
+    <div class="cdate" title="${L.sort === "created" ? "导入时间" : "最近修改"}">${fmtDate(L.sort === "created" ? s.created : s.touched)}</div>
     <div class="cprog">${busy ? `${STATUS[s.job.status]}…` : progress}${st ? ` · <span class="${st.review ? "pending" : ""}">待确认 ${st.review}</span>` : ""}</div>
   </div>`;
 }
@@ -162,7 +173,12 @@ function cardHTML(s) {
 function renderSongs() {
   const songs = L.songs.filter((s) => !L.filter || s.id.toLowerCase().includes(L.filter) || titleOf(s).toLowerCase().includes(L.filter))
     .sort(SORTS[L.sort][1]);
-  $("#libsongs").innerHTML = songs.length ? songs.map(cardHTML).join("")
+  const list = L.view === "list";
+  $("#libsongs").className = list ? "libgrid list" : "libgrid";
+  for (const b of document.querySelectorAll("#library [data-view]")) b.classList.toggle("on", b.dataset.view === L.view);
+  const head = list ? `<div class="libhdr"><span class="h-title">名称</span><span class="h-facts">时长 · 速度 · 小节</span>
+    <span class="h-chips">处理</span><span class="h-prog">校对进度</span><span class="h-date">${L.sort === "created" ? "导入时间" : "最近修改"}</span></div>` : "";
+  $("#libsongs").innerHTML = songs.length ? head + songs.map(cardHTML).join("")
     : `<p class="libhint">${L.songs.length ? "没有匹配的曲目" : "还没有曲目：导入一个音频文件开始"}</p>`;
 }
 
@@ -199,6 +215,8 @@ async function onClick(e) {
     await refresh();
     return;
   }
+  const vb = e.target.closest("[data-view]");
+  if (vb) { L.view = vb.dataset.view; store("libraryView", L.view); renderSongs(); return; }
   const rn = e.target.closest("[data-rename]");
   if (rn) { await rename(rn.dataset.rename); return; }
   const open = e.target.closest("[data-open]")?.dataset.open;
