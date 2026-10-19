@@ -22,7 +22,7 @@ from PIL import Image
 
 from pydantic import BaseModel
 
-from .. import review, samples as smp, templates as tpl
+from .. import oneshots, review, samples as smp, templates as tpl
 from ..events import Transcription
 from . import data, jobs
 
@@ -267,6 +267,45 @@ def spec_tile(song_id: str, src: str, tile: int):
         Image.fromarray(_LUT[(seg * 255).astype(np.uint8)]).save(buf, format="PNG", optimize=True)
         cache.write_bytes(buf.getvalue())
     return Response(cache.read_bytes(), media_type="image/png")
+
+
+# ------------------------------------------------------------------ the song's own one-shot kit (oneshots.py)
+
+_kit_locks: dict[str, threading.Lock] = {}
+
+
+def _kit_payload(d: Path) -> dict:
+    meta = oneshots.load_song_kit(d)
+    if meta is None:
+        return {"kit": None}
+    hits = oneshots.revised_hits(d)
+    lv = oneshots.hit_levels(d, hits, meta)
+    # per hit, keyed "<ms>|<label>": [onset offset ms, level dB, hat cluster or null]
+    levels = {f"{round(t * 1000)}|{lab}": [round(x[0] * 1000, 1), round(x[1], 1), x[2]] for (t, lab), x in zip(hits, lv) if x}
+    return {"kit": meta, "levels": levels, "fallback": oneshots.FALLBACK}
+
+
+@app.get("/api/songs/{song_id}/kit")
+def kit(song_id: str):
+    return _kit_payload(_song_dir(song_id))
+
+
+@app.post("/api/songs/{song_id}/kit/build")
+def kit_build(song_id: str, method: str = oneshots.KIT_METHOD[0]):
+    if method not in ("typical", oneshots.KIT_METHOD[0]):
+        raise HTTPException(400, "method: typical | " + oneshots.KIT_METHOD[0])
+    d = _song_dir(song_id)
+    with _kit_locks.setdefault(song_id, threading.Lock()):
+        oneshots.build_song_kit(d, method)
+    return _kit_payload(d)
+
+
+@app.get("/api/songs/{song_id}/kit/sample/{name}")
+def kit_sample(song_id: str, name: str):
+    f = oneshots.kit_dir(_song_dir(song_id)) / name
+    if "/" in name or not name.endswith(".wav") or not f.exists():
+        raise HTTPException(404, "no such sample")
+    return FileResponse(f)
 
 
 # ------------------------------------------------------------------ timbre templates

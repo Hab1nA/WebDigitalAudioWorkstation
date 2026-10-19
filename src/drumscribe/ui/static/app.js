@@ -1,5 +1,5 @@
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
-import { DEFAULT_VOL, MASTER, applyMixer, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
+import { DEFAULT_VOL, MASTER, applyMixer, loadKit, toggleAB, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
 import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, showSameBars, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
 import { initReview, onReviewKey, rvInitState, toggleReview } from "./review.js";
 import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
@@ -45,6 +45,7 @@ export async function loadSong(id) {
   for (const k of Object.keys(S.mix)) if (k.startsWith("tpl:")) delete S.mix[k];
   S.loop = { on: false, a: null, b: null };
   await loadTemplates();
+  loadKit().catch((e) => console.warn("kit", e));
   S.pos = 0;
   S.t0 = 0;
   $("#show-ref").disabled = !S.song.reference;
@@ -167,6 +168,7 @@ export function init() {
     else if (e.key === "x" || e.key === "X") toggleConsole();
     else if (e.key === "r" || e.key === "R") toggleReview();
     else if (e.key === "b" || e.key === "B") showSameBars();
+    else if (e.key === "a" || e.key === "A") toggleAB();
     else if (e.key === "s" || e.key === "S") toggleScore();
     else if (e.key === "e" || e.key === "E") toggleEditor();
     else if (e.key === "[" || e.key === "]") {

@@ -286,6 +286,7 @@ body.view-library #library { display: block; }
 .lane .label .trk .name { font-weight: 600; }
 .lane .label .tbtn { padding: 0 5px !important; font-size: 10px !important; }
 .lane .label .tbtn.on { color: var(--accent) !important; border-color: var(--accent) !important; }
+.lane .label .tbtn.hint { color: #f0b43c !important; border-color: #f0b43c !important; }
 .lane.tempo .label { background: #1b1d23; }
 .lane.tempo .label .bpm { color: var(--text); font-variant-numeric: tabular-nums; }
 .lane.tempo .label .tbtns { display: flex; gap: 2px; }

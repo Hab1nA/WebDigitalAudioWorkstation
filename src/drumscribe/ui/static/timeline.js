@@ -1,5 +1,5 @@
 import { loadPeaks } from "./app.js";
-import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
+import { buildKit, currentTime, kitButtons, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, toggleAB, toggleHatBank, updateClock, updateMeters } from "./audio.js";
 import { buildSampleLane, canFindSimilar, clearSelection, editOp, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setGrid,
   setSelection, toggleSelected } from "./edit.js";
 import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
@@ -136,9 +136,12 @@ function midiTrack(kind) {
   const ref = kind === "ref";
   const ch = ref ? "synthRef" : "synthHits";
   const lane = makeLane("midi", `<div class="trk"><span class="name">${ref ? "参考谱 MIDI" : "鼓 MIDI"}</span>
-      ${ref ? "" : `<button class="tbtn" data-edit="1" title="在下方打开鼓 MIDI 编辑器（E）">编辑</button>`}</div>
+      ${ref ? "" : `<button class="tbtn" data-edit="1" title="在下方打开鼓 MIDI 编辑器（E）">编辑</button><button class="tbtn" data-kit="1">取样</button><button class="tbtn" data-ab="1" title="在鼓轨（A）和用本曲采样播放的识别结果（B）之间切换（A 键）">A/B</button>`}</div>
     <div class="trackhead" data-ch="${ch}"></div>`, 54, (c, w, h) => drawMidiCompact(c, w, h, ref));
   lane.label.querySelector("[data-edit]")?.addEventListener("click", () => toggleEditor(true));
+  lane.label.querySelector("[data-kit]")?.addEventListener("click", (e) => (e.altKey ? toggleHatBank() : buildKit(e.shiftKey)));
+  lane.label.querySelector("[data-ab]")?.addEventListener("click", () => toggleAB());
+  if (!ref) kitButtons();
   lane.canvas.addEventListener("click", (e) => { if (!S.playing) seek(tOf(e.offsetX)); });
   lane.canvas.addEventListener("dblclick", () => toggleEditor(true));
   lane.canvas.title = "单击定位 · 双击打开编辑器";

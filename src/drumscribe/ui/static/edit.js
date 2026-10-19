@@ -1,6 +1,6 @@
 import { showSimilarGroup } from "./review.js";
 import { updateStatusLine } from "./app.js";
-import { buffer, ensureCtx, play } from "./audio.js";
+import { buffer, ensureCtx, play, refreshKitLevels } from "./audio.js";
 import { loadScore, scoreOpen } from "./score.js";
 import { $, S, fmtTime, redraw, setStatus } from "./state.js";
 import { postJSON } from "./templates.js";
@@ -34,6 +34,7 @@ export function applyPayload(request, msg) {
       S.t0 = keepT0; S.pps = keepPps;
       buildLanes();
       updateStatusLine();
+      refreshKitLevels();
       if (msg) setStatus(msg + " · " + $("#status").textContent);
       if (scoreOpen() && S.score?.source === "transcription") loadScore({ reload: true });
     } catch (err) {

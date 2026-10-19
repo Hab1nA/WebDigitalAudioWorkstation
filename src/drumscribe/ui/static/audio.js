@@ -1,5 +1,5 @@
 import { scoreBarAt } from "./score.js";
-import { $, S, api, fmtTime, redraw, setStatus, viewSec } from "./state.js";
+import { $, S, api, fmtTime, getJSON, redraw, setStatus, viewSec } from "./state.js";
 import { barAt, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
@@ -14,8 +14,9 @@ export function ensureChannels() {
   const song = S.song;
   const names = { mix: "原曲", drums: "鼓轨" };
   for (const src of song.sources) channel(src, names[src] || src, "buffer", src === "mix" ? { mute: false } : {});
-  channel("synthHits", "识别结果(合成)", "synth");
-  if (song.reference) channel("synthRef", "参考谱(合成)", "synth");
+  const how = kitReady() ? "本曲采样" : "合成";
+  channel("synthHits", `识别结果(${how})`, "synth");
+  if (song.reference) channel("synthRef", `参考谱(${how})`, "synth");
   else delete S.mix.synthRef;
   channel("click", "节拍器", "click", { vol: 0.5 });
   for (const id of Object.keys(S.mix)) {
@@ -177,6 +178,8 @@ export function prepare(rate) {
   const A = S.audio;
   ensureCtx();
   const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
+  // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
+  if (kitReady() && audible("synthHits") && S.mix.drums && !ids.includes("drums")) ids.push("drums");
   const missing = ids.filter((id) => !A.buffers[`${S.songId}|${id}@${rate}`]);
   const job = Promise.all(ids.map(async (id) => [id, await buffer(id, rate)]));
   if (missing.length) showPrep(rate, missing, job);
@@ -413,9 +416,164 @@ export function clickAt(when, accent) {
   o.start(when); o.stop(when + 0.06);
 }
 
+// ------------------------------------------------------------------ the song's own one-shots (oneshots.py)
+// S.kit = { meta, levels: {"<ms>|<label>": [onset offset ms, level dB]}, fallback, bufs: {file: AudioBuffer} }
+
+export const kitReady = () => !!(S.kit && S.kit.song === S.songId && S.kit.meta && S.kit.decoded);
+
+export async function loadKit(payload) {
+  const song = S.songId;
+  const k = payload || await getJSON(api("/kit"));
+  if (song !== S.songId) return;
+  const prev = S.kit && S.kit.song === song ? S.kit : null;
+  S.kit = { song, meta: k.kit, levels: k.levels || {}, fallback: k.fallback || {}, bufs: {}, decoded: false };
+  if (!k.kit) { renderMixer(); kitButtons(); return; }
+  const same = prev && prev.meta && prev.meta.built === k.kit.built && prev.decoded;
+  if (same) { S.kit.bufs = prev.bufs; S.kit.decoded = true; renderMixer(); kitButtons(); return; }
+  ensureCtx();
+  const files = Object.values(k.kit.labels).flatMap((l) => l.layers.map((L) => L.file))
+    .concat((k.kit.hat_bank?.clusters || []).map((c) => c.file));
+  await Promise.all(files.map(async (f) => {
+    const r = await fetch(api(`/kit/sample/${f}?v=${k.kit.built}`));
+    if (r.ok) S.kit.bufs[f] = await S.audio.ctx.decodeAudioData(await r.arrayBuffer());
+  }));
+  if (song !== S.songId) return;
+  S.kit.decoded = true;
+  renderMixer();
+  kitButtons();
+}
+
+// levels only (after an edit): the samples stay
+let kitLevelTimer = null;
+export function refreshKitLevels() {
+  if (!S.kit?.meta) return;
+  clearTimeout(kitLevelTimer);
+  const song = S.songId;
+  kitLevelTimer = setTimeout(async () => {
+    const k = await getJSON(api("/kit"));
+    if (song === S.songId && S.kit?.song === song) { S.kit.levels = k.levels || {}; S.kit.meta.stale = k.kit?.stale; kitButtons(); }
+  }, 400);
+}
+
+export async function buildKit(single = false) {
+  const song = S.songId;
+  const btn = document.querySelector("[data-kit]");
+  if (btn) { btn.disabled = true; btn.textContent = "取样中…"; }
+  setStatus("从本曲的鼓轨里挑选每种鼓的声音样本…");
+  try {
+    const r = await fetch(api(`/kit/build${single ? "?method=typical" : ""}`), { method: "POST" });
+    if (!r.ok) throw new Error(`${r.status}`);
+    const k = await r.json();
+    if (song !== S.songId) return;
+    S.kit = null;
+    await loadKit(k);
+    const labs = Object.keys(k.kit.labels);
+    setStatus(`本曲采样完成（${single ? "每层取最典型的一下" : "每层取几十下的中值"}）：${labs.length} 种鼓（${labs.map((l) => S.song.label_names[l] || l).join("、")}），"鼓 MIDI" 现在用这些声音播放`);
+    const c = S.mix.synthHits;
+    if (c && c.mute) { c.mute = false; applyMixer(); }
+  } catch (e) { setStatus(`取样失败：${e.message}`); }
+  finally { kitButtons(); }
+}
+
+// A/B: the drum stem vs the transcription played with the song's samples (same level, so a difference is a
+// difference in content)
+export function toggleAB() {
+  const d = S.mix.drums, h = S.mix.synthHits;
+  if (!d || !h) return;
+  const toHits = !d.mute || h.mute;
+  d.mute = toHits; h.mute = !toHits;
+  for (const c of Object.values(S.mix)) if (c.solo && c !== d && c !== h) c.solo = false;
+  if (S.mix.mix) S.mix.mix.mute = true;
+  applyMixer();
+  kitButtons();
+  setStatus(toHits ? "B：识别结果（本曲采样）" : "A：鼓轨（原声）");
+}
+
+export function kitButtons() {
+  const b = document.querySelector("[data-kit]");
+  if (b) {
+    b.disabled = false;
+    const k = S.kit?.song === S.songId ? S.kit : null;
+    b.textContent = "取样";
+    b.classList.toggle("on", !!k?.meta && !k.meta.stale);
+    b.classList.toggle("hint", !!k?.meta?.stale);
+    const single = k?.meta?.method === "typical" ? "（当前：每层最典型的一下）" : k?.meta ? "（当前：每层几十下的中值）" : "";
+    b.title = (!k?.meta ? "从本曲鼓轨里给每种鼓挑样本，用本曲自己的声音播放鼓 MIDI（几秒）"
+      : k.meta.stale ? "标注改过了，还没用来取样：点一下重新挑样本" : "已用本曲的声音播放鼓 MIDI；点一下重新取样")
+      + single + "\nShift + 点击：只用最典型的一下（不取中值），用来对比"
+      + (k?.meta?.hat_bank ? `\nAlt + 点击：踩镲在「${k.meta.hat_bank.clusters.length} 种声音、每下挑最像的」和「每类一种」之间切换（不重新取样）` : "");
+  }
+  const ab = document.querySelector("[data-ab]");
+  if (ab) {
+    const d = S.mix.drums, h = S.mix.synthHits;
+    ab.textContent = d && h && !h.mute && d.mute ? "B" : d && !d.mute && h?.mute ? "A" : "A/B";
+    ab.classList.toggle("on", !!(h && !h.mute));
+  }
+}
+
+function kitLayer(lab) {
+  const k = S.kit, L = k.meta.labels;
+  if (L[lab]) return { lab, rate: 1, gainDb: 0 };
+  const fb = k.fallback[lab];
+  if (fb && L[fb[0]]) return { lab: fb[0], rate: fb[1], gainDb: fb[2] };
+  return null;
+}
+
+// hat bank on / off at playback time (Alt + click 取样): every hat hit plays the bank sound closest to its own,
+// or the per-label samples
+export function toggleHatBank() {
+  if (!S.kit?.meta?.hat_bank) { setStatus("这首歌的取样里没有踩镲音色库（踩镲太少或要重新取样）"); return; }
+  S.hatBankOff = !S.hatBankOff;
+  setStatus(S.hatBankOff ? "踩镲：每类一种声音（开 / 闭 / 脚各按力度分层）" : `踩镲：${S.kit.meta.hat_bank.clusters.length} 种声音，每一下用最像它自己的那种`);
+}
+
+function hatVoice(when, n, ch, lv) {
+  const k = S.kit, hb = k.meta.hat_bank;
+  if (!hb || S.hatBankOff || !lv || lv[2] === null || lv[2] === undefined) return false;
+  const c = hb.clusters[lv[2]];
+  const buf = c && k.bufs[c.file];
+  if (!buf) return false;
+  const ctx = S.audio.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const g = ctx.createGain();
+  g.gain.value = Math.min(4, 10 ** ((lv[1] - c.level + c.gain) / 20));
+  src.connect(g).connect(gainNode(ch));
+  let at = when + (lv[0] / 1000 - k.meta.pre) / S.rate, off = 0;
+  if (at < ctx.currentTime) { off = ctx.currentTime - at; at = ctx.currentTime; }
+  src.start(at, off);
+  return true;
+}
+
+function sampleVoice(row, when, n, ch) {
+  const A = S.audio, ctx = A.ctx, k = S.kit;
+  const lab = n.label || row;
+  if (lab.startsWith("hh_") && hatVoice(when, n, ch, k.levels[`${Math.round(n.t * 1000)}|${lab}`])) return true;
+  const pick = kitLayer(lab);
+  if (!pick) return false;
+  const info = k.meta.labels[pick.lab];
+  const lv = k.levels[`${Math.round(n.t * 1000)}|${lab}`];
+  const level = lv ? lv[1] : info.median_level;
+  const dt = lv ? lv[0] / 1000 : 0;
+  const layer = info.layers.find((L) => (L.lo === null || level >= L.lo) && (L.hi === null || level < L.hi)) || info.layers[info.layers.length - 1];
+  const buf = k.bufs[layer.file];
+  if (!buf) return false;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = pick.rate;
+  const g = ctx.createGain();
+  g.gain.value = Math.min(4, 10 ** ((level - layer.level + pick.gainDb) / 20));
+  src.connect(g).connect(gainNode(ch));
+  let at = when + (dt - k.meta.pre) / S.rate, off = 0;
+  if (at < ctx.currentTime) { off = ctx.currentTime - at; at = ctx.currentTime; }
+  src.start(at, off);
+  return true;
+}
+
 export function voice(row, when, n, ch) {
   const A = S.audio, ctx = A.ctx;
   if (when < ctx.currentTime) return;
+  if (kitReady() && sampleVoice(row, when, n, ch)) return;
   const vel = Math.min(1, (n.vel ?? 100) / 127);
   const out = ctx.createGain();
   out.connect(gainNode(ch));

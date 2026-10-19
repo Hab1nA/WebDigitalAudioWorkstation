@@ -50,6 +50,7 @@ cd /Users/andy/dev/python/drum-transcriber
 | `revision.py` | 编辑日志 `work/<歌>/edits.json`：add / delete / move / label(teach) / grid / review；修订版 = 原始 + 重放 + 本曲重分类 |
 | `samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |
 | `templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示 |
+| `oneshots.py` | 本曲采样：每类挑样本（中值 + 力度层 + 联合音量校准），界面用它播放鼓 MIDI、A/B 对比鼓轨（`docs/oneshots.md`） |
 | `review.py` | 待确认清单（存疑 / 可能漏报 / 反拍假镲），决定记为编辑日志的 `review` 操作 |
 | `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
@@ -71,5 +72,9 @@ cd /Users/andy/dev/python/drum-transcriber
 2. ~~**空白处取样找漏检**~~（2026-10-19 已做，`gaps.py`「找漏检」，见 `docs/misses.md`）；待用户在新歌上实际用
 3. ~~**迭代推荐 + 相似段落**~~（2026-10-19：相似小节已做，`samebars.py`；"推荐下一个"模拟后不做，见 `docs/recommend.md`）
 4. 2026-10-19：速度倍半提示、编辑器分组、鬼音标签已做（`docs/tempo-toms-ghosts.md`）；嗵鼓：长窗子轨频谱加进本曲模型不胜过现有特征，不接入（同文档嗵鼓一节；时频审计 `docs/time-frequency-audit.md`）。注意：按时间块隔离后，嗵鼓教 8 个/类在 4 首里有 3 首比不教还差，待查
+
+5. 2026-10-19：**本曲采样**（`oneshots.py`，`docs/oneshots.md`）：用歌里自己的鼓声播放鼓 MIDI，A/B 对比鼓轨；踩镲用音色库。用户试听认为效果比预期好。
+   下一步（用户方向）：样本和谱面**联合优化**——起音时间、增益、标签 / 有没有这一下都作为可优化的量，和样本一起对子轨的 loss 下降；
+   起点是"鼓轨比渲染响得多 → 漏检"这个信号（top-20 里 12–20 个是漏检）和已有的时频掩模拟合（`experiments/oneshots/optimize.py`）
 
 校完一首的操作数 / 用时（"人工修改"栏自动统计）只作参考：用户认为噪声太大（2026-10-19），不作验收指标；功能好坏用各自的证据（建议命中率、找到的漏检、用户逐小节试听）判断。
