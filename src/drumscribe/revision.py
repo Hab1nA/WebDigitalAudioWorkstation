@@ -23,11 +23,18 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
                                                                       reject teaches the hit's own label; other
                                                                       rejections change nothing but are not listed
                                                                       again
+Saving is atomic (temp file + rename) and serialized per song; the version before each save is kept in
+edits.json.bak, which load() falls back to if edits.json does not parse. "touched" lists the time of every push /
+undo / redo, so effort counts the clicks that undid work too.
 The song model never changes labels on its own: its re-classification is returned as suggestions (state "model").
 Hits are found by time (+ family) rather than index, so ops survive re-running detection.
 """
 
 import json
+import logging
+import os
+import shutil
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,7 +44,10 @@ import numpy as np
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, current_label, family_of_label, classify, features_at
 
+log_ = logging.getLogger(__name__)
+
 MATCH = 0.04
+IDLE = 120  # s; a longer pause between two edits counts as a break, not checking time (p99 gap in real logs ~90 s)
 BEATS_PER_BAR = 4
 ADD_KINDS = {"missed", "floor_tom"}  # review kinds whose acceptance adds a hit (review.py)
 RELABEL_KINDS = {"model", "similar"}  # review kinds that relabel a hit (accept / reject both teach)
@@ -48,13 +58,52 @@ def edits_path(song_dir: Path) -> Path:
     return song_dir / "edits.json"
 
 
+def backup_path(song_dir: Path) -> Path:
+    return song_dir / "edits.json.bak"
+
+
+_locks: dict[Path, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _lock(song_dir: Path) -> threading.Lock:
+    """One lock per song: the server runs requests in a thread pool, and each edit is a read-modify-write."""
+    with _locks_guard:
+        return _locks.setdefault(Path(song_dir).resolve(), threading.Lock())
+
+
 def load(song_dir: Path) -> dict:
     p = edits_path(song_dir)
-    return json.loads(p.read_text()) if p.exists() else {"ops": [], "head": 0}
+    if not p.exists():
+        return {"ops": [], "head": 0}
+    try:
+        return json.loads(p.read_text())
+    except json.JSONDecodeError:
+        b = backup_path(song_dir)
+        if not b.exists():
+            raise
+        log_.warning("%s does not parse; using %s", p, b.name)
+        return json.loads(b.read_text())
 
 
 def save(song_dir: Path, log: dict) -> None:
-    edits_path(song_dir).write_text(json.dumps(log, ensure_ascii=False, indent=1))
+    p = edits_path(song_dir)
+    tmp = p.with_name(p.name + ".tmp")
+    with open(tmp, "w") as f:
+        f.write(json.dumps(log, ensure_ascii=False, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
+    if p.exists():
+        try:
+            json.loads(p.read_text())
+            shutil.copy2(p, backup_path(song_dir))  # only a version that parses replaces the backup
+        except json.JSONDecodeError:
+            pass
+    os.replace(tmp, p)
+
+
+def _touch(log: dict) -> None:
+    log.setdefault("touched", []).append(round(time.time(), 1))
 
 
 def push(song_dir: Path, op: dict) -> dict:
@@ -68,25 +117,42 @@ def push(song_dir: Path, op: dict) -> dict:
             raise ValueError(f"unknown label {o['label']}")
     if op["op"] == "review" and not op.get("items"):
         raise ValueError("review without items")
-    log = load(song_dir)
-    log["ops"] = log["ops"][: log["head"]] + [{**op, "ts": round(time.time(), 1)}]
-    log["head"] = len(log["ops"])
-    save(song_dir, log)
+    with _lock(song_dir):
+        log = load(song_dir)
+        log["ops"] = log["ops"][: log["head"]] + [{**op, "ts": round(time.time(), 1)}]
+        log["head"] = len(log["ops"])
+        _touch(log)
+        save(song_dir, log)
     return log
 
 
 def undo(song_dir: Path) -> dict:
-    log = load(song_dir)
-    log["head"] = max(0, log["head"] - 1)
-    save(song_dir, log)
+    with _lock(song_dir):
+        log = load(song_dir)
+        log["head"] = max(0, log["head"] - 1)
+        _touch(log)
+        save(song_dir, log)
     return log
 
 
 def redo(song_dir: Path) -> dict:
-    log = load(song_dir)
-    log["head"] = min(len(log["ops"]), log["head"] + 1)
-    save(song_dir, log)
+    with _lock(song_dir):
+        log = load(song_dir)
+        log["head"] = min(len(log["ops"]), log["head"] + 1)
+        _touch(log)
+        save(song_dir, log)
     return log
+
+
+def active_minutes(log: dict) -> tuple[float, int]:
+    """(Minutes spent editing, number of sittings): gaps up to IDLE between consecutive actions count, longer ones
+    are breaks. Actions are every op ever made (undone ones were work too) plus undo / redo clicks; logs written
+    before "touched" existed only have the ops' times."""
+    ts = sorted({o["ts"] for o in log["ops"] if "ts" in o} | set(log.get("touched", [])))
+    if len(ts) < 2:
+        return 0.0, len(ts)
+    gaps = np.diff(ts)
+    return round(float(gaps[gaps <= IDLE].sum()) / 60, 1), int(np.sum(gaps > IDLE)) + 1
 
 
 def _flat(ops: list[dict]) -> list[dict]:
@@ -104,9 +170,12 @@ def summary(log: dict) -> dict:
             k = "review_accept" if it.get("accept") else "review_reject"
             counts[k] = counts.get(k, 0) + 1
     ts = [o["ts"] for o in ops if "ts" in o]
+    minutes, sittings = active_minutes(log)
     return {"head": log["head"], "total": len(log["ops"]), "can_undo": log["head"] > 0,
             "can_redo": log["head"] < len(log["ops"]), "counts": counts,
-            "minutes": round((max(ts) - min(ts)) / 60, 1) if len(ts) > 1 else 0.0,
+            "minutes": minutes, "sittings": sittings,  # active editing time, see active_minutes
+            "span_minutes": round((max(ts) - min(ts)) / 60, 1) if len(ts) > 1 else 0.0,
+            "hits_changed": sum(len(o["items"]) if o["op"] == "review" else o["op"] != "grid" for o in _flat(ops)),
             "last": ops[-1] if ops else None}
 
 

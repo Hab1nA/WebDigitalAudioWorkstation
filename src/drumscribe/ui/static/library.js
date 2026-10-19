@@ -132,7 +132,7 @@ function cardHTML(s) {
   const chips = [["stem", "分轨"], ["drumsep", "鼓内分离"], ["templates", "音色模板"]]
     .map(([k, n]) => `<span class="chip ${s.stages?.[k] ? "on" : ""}">${n}</span>`).join("");
   const facts = [fmtDur(s.duration), st?.bpm ? `${st.bpm} BPM` : null, st ? `${st.bars} 小节` : null].filter(Boolean).join(" · ");
-  const progress = s.edits?.ops ? `人工修改 ${s.edits.ops} 次${s.edits.minutes ? ` · ${s.edits.minutes} 分钟` : ""}` : "还没有人工修改";
+  const progress = s.edits?.ops ? `人工修改 ${s.edits.ops} 次${s.edits.minutes ? ` · 实际校对约 ${s.edits.minutes} 分钟` : ""}` : "还没有人工修改";
   return `<div class="libcard ${busy ? "busy" : ""}" data-song="${esc(s.id)}" tabindex="0">
     <div class="ctitle">${esc(s.id)}</div>
     <div class="cbadges">${s.has_reference ? `<span class="badge ref" title="有你的 MuseScore 参考谱">参考谱</span>` : ""}${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>

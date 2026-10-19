@@ -15,27 +15,39 @@ export function labelKeys(hit) {
   return labels.slice(0, 9).map((l, i) => [String(i + 1), l]);
 }
 
-export async function applyPayload(promise, msg) {
-  try {
-    const payload = await promise;
-    const keepT0 = S.t0, keepPps = S.pps;
-    S.song = payload;
-    S.hoverHit = null;
-    clearSelection(true);
-    S.t0 = keepT0; S.pps = keepPps;
-    buildLanes();
-    updateStatusLine();
-    if (msg) setStatus(msg + " · " + $("#status").textContent);
-    if (scoreOpen() && S.score?.source === "transcription") loadScore({ reload: true });
-  } catch (err) {
-    setStatus(`错误：${err.message}`);
-  }
+// Edit requests run one at a time, in click order: two quick edits can no longer have the first one's (older)
+// response land last and wipe out the second. A response for a song the user has since left is dropped.
+let editQueue = Promise.resolve();
+
+export function applyPayload(request, msg) {
+  // request: a function starting the fetch (queued), or an already-started promise
+  const song = S.songId;
+  const run = async () => {
+    if (song !== S.songId) return;
+    try {
+      const payload = await (typeof request === "function" ? request() : request);
+      if (song !== S.songId) return;
+      const keepT0 = S.t0, keepPps = S.pps;
+      S.song = payload;
+      S.hoverHit = null;
+      clearSelection(true);
+      S.t0 = keepT0; S.pps = keepPps;
+      buildLanes();
+      updateStatusLine();
+      if (msg) setStatus(msg + " · " + $("#status").textContent);
+      if (scoreOpen() && S.score?.source === "transcription") loadScore({ reload: true });
+    } catch (err) {
+      if (song === S.songId) setStatus(`错误：${err.message}`);
+    }
+  };
+  editQueue = editQueue.then(run);
+  return editQueue;
 }
 
 export function editOp(op, msg) {
   closeLabelMenu();
   setStatus("处理中…");
-  return applyPayload(postJSON("/edits", op), msg);
+  return applyPayload(() => postJSON("/edits", op), msg);
 }
 
 export function setLabel(hit, label, invertTeach = false) {
@@ -45,8 +57,8 @@ export function setLabel(hit, label, invertTeach = false) {
 }
 
 export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family }, "已删除"); }
-export function undoEdit() { closeLabelMenu(); applyPayload(postJSON("/edits/undo"), "已撤销"); }
-export function redoEdit() { closeLabelMenu(); applyPayload(postJSON("/edits/redo"), "已重做"); }
+export function undoEdit() { closeLabelMenu(); applyPayload(() => postJSON("/edits/undo"), "已撤销"); }
+export function redoEdit() { closeLabelMenu(); applyPayload(() => postJSON("/edits/redo"), "已重做"); }
 export function setGrid(scale, bar_shift) { editOp({ op: "grid", scale, bar_shift }, `网格：×${scale}，小节线偏移 ${bar_shift} 拍`); }
 
 export function openLabelMenu(hit, x, y) {
@@ -176,7 +188,7 @@ export async function findSimilar(hit) {
   if (!canFindSimilar(hit)) { setStatus("找相似只支持镲片 / 开镲和嗵鼓"); return; }
   closeLabelMenu();
   setStatus(`找和 ${S.song.label_names[hit.label]}（${fmtTime(hit.t)}）相似的音…（第一次要算几秒）`);
-  await applyPayload(postJSON("/similar", { t: hit.t, family: hit.family }), `已列出和 ${S.song.label_names[hit.label]} 最像的音`);
+  await applyPayload(() => postJSON("/similar", { t: hit.t, family: hit.family }), `已列出和 ${S.song.label_names[hit.label]} 最像的音`);
   showSimilarGroup();
 }
 
@@ -266,7 +278,7 @@ export function buildSampleLane() {
       return `<button class="chip ${n ? "has" : ""}" data-play="${l}" title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${song.label_names[l]} <b>${n}</b>${n ? " ▶" : ""}</button>`;
     }).join("")).join("");
   lane.label.innerHTML = `<span class="name">人工修改</span>
-    <span class="hint">${ed.head} 次操作${Object.keys(c).length ? "（" + Object.entries(c).map(([k, v]) => `${names[k] || k} ${v}`).join("、") + "）" : ""}${ed.minutes ? ` · 用时 ${ed.minutes} 分钟` : ""} · 本曲模型建议改 ${suggested} 个音（在待确认清单里试听确认；接受 / 拒绝都会成为新样本）${song.grid.stale_ops ? ` · ${song.grid.stale_ops} 个操作找不到对应的音` : ""}</span>
+    <span class="hint">${ed.head} 次操作${Object.keys(c).length ? "（" + Object.entries(c).map(([k, v]) => `${names[k] || k} ${v}`).join("、") + "）" : ""}${ed.hits_changed ? ` · 改了 ${ed.hits_changed} 个音` : ""}${ed.minutes ? ` · 实际校对约 ${ed.minutes} 分钟（停顿超过 2 分钟不计）` : ""} · 本曲模型建议改 ${suggested} 个音（在待确认清单里试听确认；接受 / 拒绝都会成为新样本）${song.grid.stale_ops ? ` · ${song.grid.stale_ops} 个操作找不到对应的音` : ""}</span>
     <span class="fam">样本：</span>${chips}`;
   lane.label.onclick = async (e) => {
     const b = e.target.closest("button");

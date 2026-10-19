@@ -179,7 +179,7 @@ export function onReviewClick(e) {
   const it = row ? shown[Number(row.dataset.i)] : null;
   if (a === "src") return;
   if (a === "tplrun") { onTemplateButton(document.querySelector('.tplbtns button[data-a="run"]')); return; }
-  if (a === "clear-similar") { rv.group = "all"; rv.selIdx = 0; applyPayload(postJSON("/similar/clear"), "已清除找相似"); return; }
+  if (a === "clear-similar") { rv.group = "all"; rv.selIdx = 0; applyPayload(() => postJSON("/similar/clear"), "已清除找相似"); return; }
   if (a === "checkall") {
     const all = shown.length && shown.every((x) => rv.checked.has(rvKey(x)));
     for (const x of shown) all ? rv.checked.delete(rvKey(x)) : rv.checked.add(rvKey(x));

@@ -167,3 +167,41 @@ class CrashRingTests(unittest.TestCase):
         items = review._crash_rings(hits, beats, attack)
         # 1.0 / 4.0: nothing before them; 2.0: the level rises again (a new stroke); 4.5: the user labelled it
         self.assertEqual([(i["t"], i["level"]) for i in items], [(1.5, "high")])
+
+
+class EditLogStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def test_save_is_atomic_and_keeps_the_previous_version(self):
+        revision.push(self.dir, {"op": "grid", "scale": 2, "bar_shift": 0})
+        revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 1})
+        self.assertEqual(list(self.dir.glob("*.tmp")), [])
+        self.assertEqual(len(json.loads(revision.backup_path(self.dir).read_text())["ops"]), 1)
+        revision.edits_path(self.dir).write_text('{"ops": [')  # torn write
+        self.assertEqual(len(revision.load(self.dir)["ops"]), 1)
+        revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 2})  # a broken file never becomes the backup
+        self.assertEqual(len(json.loads(revision.backup_path(self.dir).read_text())["ops"]), 1)
+        self.assertEqual(len(revision.load(self.dir)["ops"]), 2)
+
+    def test_concurrent_pushes_are_all_kept(self):
+        import threading
+
+        def work():
+            for _ in range(10):
+                revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 0})
+        threads = [threading.Thread(target=work) for _ in range(8)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        log = revision.load(self.dir)
+        self.assertEqual((len(log["ops"]), log["head"]), (80, 80))
+
+    def test_active_minutes_skip_breaks_and_count_undo(self):
+        log = {"ops": [{"op": "grid", "ts": t} for t in (0, 10, 20, 1000, 1010)], "head": 5, "touched": [1030]}
+        self.assertEqual(revision.active_minutes(log), (round(50 / 60, 1), 2))
+        s = revision.summary(log)
+        self.assertEqual((s["minutes"], s["span_minutes"], s["hits_changed"]), (0.8, 16.8, 0))
+        del log["touched"]  # older logs: op times only
+        self.assertEqual(revision.active_minutes(log), (0.5, 2))

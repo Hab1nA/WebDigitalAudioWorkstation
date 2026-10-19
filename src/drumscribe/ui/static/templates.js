@@ -125,7 +125,7 @@ export async function onTemplateButton(b) {
       b.textContent = "计算中…";
       setStatus("模板分解中…");
       await loadTemplates(await postJSON("/templates/run"));
-      await applyPayload(getJSON(api("")));
+      await applyPayload(() => getJSON(api("")));
       setStatus("模板分解完成（待确认清单已更新）");
     } else if (a === "new") {
       const name = prompt("新音色名称（例如 clap、china）");
