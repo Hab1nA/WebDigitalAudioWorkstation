@@ -26,9 +26,17 @@ log-magnitude MR-STFT rewards explaining quiet bleed, which ruined the add / del
   --loo:   no fitting: per candidate, the loss change of deleting / adding / relabelling it with everything else fixed
            (run_loo), with picked / oracle (from reference-correct hits only) / self-cleaned samples.
 
-    .venv/bin/python experiments/oneshots/joint.py --hits [song ...]
-    .venv/bin/python experiments/oneshots/joint.py --score [--mel] [song ...]
-    .venv/bin/python experiments/oneshots/joint.py --loo [song ...]
+Round 2 / P0 (docs/oneshots-joint.md "P0"): --hits builds the kit from training-block hits only, fits and evaluates
+the held-out per-hit params on the same objective, and freezes non-target params; --loo reports the oracle's
+per-class sample sources and relabel accuracy / net corrections; --diag runs the numeric checks.
+
+    .venv/bin/python experiments/oneshots/joint.py --hits [--stems kick,snare] [song ...]       # table 1
+    .venv/bin/python experiments/oneshots/joint.py --score --mel [--variants act,joint] [--stems snare,hh] [--l1 0.02] [song ...]  # 2a
+    .venv/bin/python experiments/oneshots/joint.py --loo [--samples picked,oracle,self] [--loss mel|mr] [song ...]  # 2b, contamination
+    .venv/bin/python experiments/oneshots/joint.py --summary [--loss mel]                       # 2b / contamination tables
+    .venv/bin/python experiments/oneshots/joint.py --diag [song ...]                            # P0 numeric checks
+    .venv/bin/python experiments/oneshots/joint.py --smoke [song]                               # every path on a 24 s clip
+Options: --out DIR (default work/_oneshots/joint), --clip T0:T1 (seconds; regions, slots and candidates inside it).
 """
 
 import json
@@ -49,7 +57,9 @@ from optimize import (BLOCK, HOLDOUT, MASK_BANDS, MASK_HOP, MASK_LR, MASK_NFFT, 
 
 SR = osh.SR
 WORK = Path("work")
-OUT = WORK / "_oneshots"
+OUT = WORK / "_oneshots" / "joint"
+CLIP = None  # (t0, t1) s: restrict regions / candidates to this clip (smoke runs, diagnostics)
+POS_LOCAL = True  # render: subtract the tile start in float64 before float32 (False: round-1 behaviour)
 HIT_SONGS = ["01 GO MY WAY!! ー藤田ことねCOVERー", "07. 「ねえ、言っちゃうよ。」", "04. いつだって僕らは", "Butter-Fly", "02. SUNFADED", "future"]
 REF_SONGS = ["04. いつだって僕らは", "Butter-Fly", "02. SUNFADED", "future", "01. Star-mine", "ENDROLL feat. SennaRin, Hiroyuki SAWANO"]
 TAPS = 16
@@ -126,7 +136,10 @@ class StemModel(torch.nn.Module):
             tr = torch.zeros(self.K * T)
             if len(j):
                 jt = torch.tensor(j)
-                p = self.pos0[jt].float() + D[jt] - (c0 - self.maxL)
+                if POS_LOCAL:  # float32 has 1-sample spacing above 190 s of song: make the position local first
+                    p = (self.pos0[jt] - float(c0 - self.maxL)).float() + D[jt]
+                else:
+                    p = self.pos0[jt].float() + D[jt] - (c0 - self.maxL)
                 fl = torch.floor(p.detach())
                 kern = frac_kernel(p - fl)  # (n, TAPS)
                 idx = fl.long()[:, None] + torch.arange(-TAPS // 2 + 1, TAPS // 2 + 1)[None]
@@ -143,22 +156,28 @@ class StemModel(torch.nn.Module):
         return torch.stack([self.Y[c0: c0 + C] for c0 in c0s])
 
 
+def in_clip(t: float) -> bool:
+    return CLIP is None or CLIP[0] <= t < CLIP[1]
+
+
 def regions_of(n: int, which: str) -> list[tuple[int, int]]:
-    """Sample intervals of the training (which=train) / held-out (test) blocks, or the whole song (all)."""
+    """Sample intervals of the training (which=train) / held-out (test) blocks, or the whole song (all); inside CLIP."""
+    lo, hi = (0, n) if CLIP is None else (int(CLIP[0] * SR), min(n, int(CLIP[1] * SR)))
     if which == "all":
-        return [(0, n)]
+        return [(lo, hi)]
     nb = int(n / SR // BLOCK)
     keep = [b for b in range(nb) if (b % HOLDOUT == HOLDOUT - 1) == (which == "test")]
-    return [(int(b * BLOCK * SR), int((b + 1) * BLOCK * SR)) for b in keep]
+    out = [(int(b * BLOCK * SR), int((b + 1) * BLOCK * SR)) for b in keep]
+    return [(a, b) for a, b in out if a >= lo and b <= hi]
 
 
 TILE = 4.0  # s
 SUB = 12  # tiles per forward/backward (gradients accumulated over the whole pass)
 
 
-def tiles_of(regions, rng=None) -> list[tuple[int, int]]:
-    """Contiguous tiles over the regions, with a random phase (tile borders move between passes)."""
-    nT = int(TILE * SR)
+def tiles_of(regions, rng=None, tile: float = TILE) -> list[tuple[int, int]]:
+    """Contiguous tiles over the regions, with a random phase (tile borders move between passes) when rng is given."""
+    nT = int(tile * SR)
     out = []
     for a, b in regions:
         off = int(rng.integers(nT)) if rng is not None else 0
@@ -177,14 +196,17 @@ def fit_loss(model, x, y):
     return mrstft_dev(x, y)
 
 
-def fit_full(model: StemModel, regions, steps: int, groups: list[dict], penalty=None, seed: int = 0, log=None):
+def fit_full(model: StemModel, regions, steps: int, groups: list[dict], penalty=None, seed: int = 0, log=None,
+             tile: float = TILE, phase: bool = True, sub: int = SUB, frozen=None):
     """Full-coverage steps: every step renders every tile of the regions (gradients accumulated), so every per-hit
-    parameter gets its gradient each step. penalty(model) is added once per step (not per tile)."""
-    rng = np.random.default_rng(seed)
+    parameter gets its gradient each step. penalty(model) is added once per step (not per tile). tile / phase / sub:
+    tiling (phase=False, sub=1, tile=BLOCK: exactly eval_obj on whole blocks). frozen: [(param, bool rows)] whose
+    gradients are zeroed every step (Adam then never moves them)."""
+    rng = np.random.default_rng(seed) if phase else None
     opt = torch.optim.Adam(groups)
     hist = []
     for step in range(steps):
-        tl = tiles_of(regions, rng)
+        tl = tiles_of(regions, rng, tile)
         tot_secs = sum(e - a for a, e in tl) / SR
         opt.zero_grad()
         H = model.waves()
@@ -194,8 +216,8 @@ def fit_full(model: StemModel, regions, steps: int, groups: list[dict], penalty=
         for a, e in tl:
             by_len.setdefault(e - a, []).append(a)
         for C, starts in by_len.items():
-            for k in range(0, len(starts), SUB):
-                c0s = starts[k: k + SUB]
+            for k in range(0, len(starts), sub):
+                c0s = starts[k: k + sub]
                 w = len(c0s) * C / SR / tot_secs
                 loss = fit_loss(model, model.render(c0s, C, Hd), model.target(c0s, C)) * w
                 if loss.requires_grad:
@@ -207,6 +229,9 @@ def fit_full(model: StemModel, regions, steps: int, groups: list[dict], penalty=
             torch.autograd.backward([H, sm], [Hd.grad, None])
         if penalty is not None:
             penalty(model).backward()
+        for prm, rows in frozen or []:
+            if prm.grad is not None:
+                prm.grad[torch.as_tensor(rows)] = 0
         opt.step()
         if model.mode == "score":
             with torch.no_grad():
@@ -229,30 +254,57 @@ def eval_blocks(model: StemModel, regions) -> float:
 
 # ------------------------------------------------------------------ data
 
-def song_setup(song: str, oracle: bool = False, exclude: set | None = None):
+def song_setup(song: str, oracle: bool = False, exclude: set | None = None, train_only: bool = False):
     """oracle: samples (and reference levels) only from hits the reference score marks ok - the best case of
-    cleaning the score before / while building the samples. exclude: hit indices left out of the samples (the
-    model's own delete / relabel suggestions: one round of alternating samples and score)."""
+    cleaning the score before / while building the samples; a class with < 4 ok hits falls back to all its hits
+    (info marks it: not a clean oracle). exclude: hit indices left out of the samples (the model's own delete /
+    relabel suggestions: one round of alternating samples and score). train_only: samples and levels only from hits
+    whose sample window [t - PRE, t + TAIL] lies inside one training block (strict, no fallback; a class without
+    such hits gets no sample). Returns audio, pay, cands, mono, lref, n, info (per class: what the sample is made of)."""
     d = WORK / song
     audio = osh.Audio.load(d)
     pay = data.song_payload(d)
     hits = [(h["t"], h["label"]) for h in pay["hits"]]
     cands = osh.candidates(audio, hits)
+    n = min(audio.drums.shape[1], *(y.shape[1] for y in audio.stems.values()))
+    status = {h["i"]: h.get("status") for h in pay["hits"]}
     src = cands
+    info = {}
     if oracle or exclude:
         ok = ({h["i"] for h in pay["hits"] if h.get("status") == "ok"} if oracle
               else {h["i"] for h in pay["hits"]} - exclude)
-        src = {l: ([c for c in cs if c.i in ok] if sum(c.i in ok for c in cs) >= 4 else cs) for l, cs in cands.items()}
+        src = {}
+        for l, cs in cands.items():
+            good = [c for c in cs if c.i in ok]
+            src[l] = good if len(good) >= 4 else cs
+            info[l] = {"n": len(cs), "n_ok" if oracle else "n_kept": len(good), "fallback": len(good) < 4}
         for cs in src.values():
             osh._score(cs)
+    if train_only:
+        train = regions_of(n, "train")
+        inside = lambda c: any(a <= (c.t - osh.PRE) * SR and (c.t + osh.TAIL[c.label]) * SR <= b for a, b in train)
+        src = {}
+        for l, cs in cands.items():
+            good = [c for c in cs if inside(c)]
+            info[l] = {"n": len(cs), "n_train": len(good)}
+            if good:
+                src[l] = good
+                osh._score(good)
     picked = osh.build_kit(audio, src, *osh.KIT_METHOD)
     lref = {l: float(np.median([c.level for c in cs])) for l, cs in src.items()}
     mono = {}
     for l, ls in picked.items():
         L = ls[len(ls) // 2]
         mono[l] = (L.audio.mean(0) * 10 ** ((lref[l] - L.level) / 20)).astype(np.float32)
-    n = min(audio.drums.shape[1], *(y.shape[1] for y in audio.stems.values()))
-    return audio, pay, cands, mono, lref, n
+        used = L.src["i"] if L.src["kind"] == "median" else [L.src["i"]]
+        st = [status.get(i) for i in used]
+        info.setdefault(l, {"n": len(cands[l])})
+        info[l].update({"layer": L.src["kind"], "used": used,
+                        "used_status": {k: st.count(k) for k in dict.fromkeys(st)}})
+    for l in cands:
+        if l not in lref:  # no sample: rendered at the median level of its own hits (never happens without train_only)
+            lref[l] = float(np.median([c.level for c in cands[l]]))
+    return audio, pay, cands, mono, lref, n, info
 
 
 def stem_hits(cands, lref, labs):
@@ -270,77 +322,90 @@ HIT_DMAX = 0.010
 HIT_STEPS = 80  # full-coverage steps (each renders every training tile)
 TEST_STEPS = 60
 HIT_LR = 0.01
-GAIN_PRIOR = 0.02  # x mean s^2
+GAIN_PRIOR = 0.02  # x mean s^2 over the hits being fitted
 
 
-def gain_prior(m):
-    return GAIN_PRIOR * torch.mean(m.s ** 2)
+def gain_prior_on(rows: torch.Tensor):
+    """The gain prior over the hits being fitted only (the frozen ones would dilute it by N / N_fitted)."""
+    return lambda m: GAIN_PRIOR * torch.mean(m.s[rows] ** 2)
 
 
-def run_hits(song: str) -> dict:
-    """Held-out check of per-hit timing / gain (see module doc). Variants per sub-stem:
-      picked / picked+hit@test   the picked kit; + per-hit params fitted on the held-out blocks
+def eval_obj(m: StemModel, regions, rows: torch.Tensor) -> dict:
+    """The held-out objective the test-time fit minimises: whole-block MR-STFT (mean over blocks, as eval_blocks)
+    + the gain prior over the held-out hits."""
+    data_ = eval_blocks(m, regions)
+    with torch.no_grad():
+        prior = float(gain_prior_on(rows)(m)) if rows.any() else 0.0
+    return {"data": data_, "prior": prior}
+
+
+def run_hits(song: str, stems=None, tag: str = "") -> dict:
+    """Held-out check of per-hit timing / gain (see module doc). The kit (samples and level references) comes from
+    training-block hits only (song_setup train_only). Variants per sub-stem:
+      picked / picked+hit@test   the picked kit; + per-hit params of held-out hits fitted on the held-out blocks
       mask / mask+hit@test       learned mask (per-hit fixed during training)
-      joint / joint+hit@test     mask and per-hit params fitted together on training blocks"""
+      joint / joint+hit@test     mask and per-hit params of training hits fitted together on training blocks
+    Training never moves held-out hits' params; the test-time fit moves only held-out hits' params, on exactly the
+    objective that is reported (whole held-out blocks, no random phase, gain prior over the held-out hits)."""
     t0 = time.time()
-    audio, pay, cands, mono, lref, n = song_setup(song)
+    audio, pay, cands, mono, lref, n, info = song_setup(song, train_only=True)
     train, test = regions_of(n, "train"), regions_of(n, "test")
-    res = {"song": song, "per_stem": {}}
-    for s in osh.STEMS:
-        labs = sorted(l for l in cands if osh.STEM_OF[l] == s)
+    res = {"song": song, "per_stem": {}, "kit": info}
+    for s in stems or osh.STEMS:
+        labs = sorted(l for l in mono if osh.STEM_OF[l] == s)
         if not labs:
             continue
         cs, onset, init = stem_hits(cands, lref, labs)
         y = audio.source("resid", s)[:, :n].mean(0)
         dmax = np.full(len(cs), HIT_DMAX)
         is_test = torch.tensor([any(a <= c.t * SR < b for a, b in test) for c in cs])
-        row = {}
+        row = {"n_hits": len(cs), "n_test_hits": int(is_test.sum()),
+               "no_sample": sum(len(v) for l, v in cands.items() if osh.STEM_OF[l] == s and l not in mono)}
 
         def model(learn_mask=True):
             return StemModel(y, {l: mono[l] for l in labs}, onset, init, dmax, "hits", learn_mask)
 
-        def test_fit(m):
-            """Freeze the samples, fit the per-hit params of held-out hits on the held-out blocks."""
+        def test_fit(m, name):
+            """Freeze the samples and every training hit; fit the per-hit params of held-out hits on the held-out blocks."""
             for b in m.B:
                 b.requires_grad_(False)
             with torch.no_grad():
                 m.u[is_test] = 0
                 m.s[is_test] = 0
-            keep_u, keep_s = m.u.detach().clone(), m.s.detach().clone()
-            fit_full(m, test, TEST_STEPS, [{"params": [m.u, m.s], "lr": HIT_LR}], gain_prior, seed=1)
-            with torch.no_grad():  # training hits keep their fitted params (only gain_prior moved them)
-                m.u[~is_test] = keep_u[~is_test]
-                m.s[~is_test] = keep_s[~is_test]
-            return eval_blocks(m, test)
+            row[name] = eval_obj(m, test, is_test)
+            hist = fit_full(m, test, TEST_STEPS, [{"params": [m.u, m.s], "lr": HIT_LR}], gain_prior_on(is_test), seed=1,
+                            tile=BLOCK, phase=False, sub=1, frozen=[(m.u, ~is_test), (m.s, ~is_test)])
+            row[name + "+hit@test"] = eval_obj(m, test, is_test)
+            row[name + "+hit@test"]["hist"] = [round(hist[0], 4), round(min(hist), 4), round(hist[-1], 4)]
 
         tt = time.time()
-        m = model(False)
-        row["picked"] = eval_blocks(m, test)
-        row["picked+hit@test"] = test_fit(m)
+        test_fit(model(False), "picked")
         m = model()
         m.u.requires_grad_(False)
         m.s.requires_grad_(False)
         fit_full(m, train, HIT_STEPS, [{"params": list(m.B), "lr": MASK_LR}])
         m.u.requires_grad_(True)
         m.s.requires_grad_(True)
-        row["mask"] = eval_blocks(m, test)
-        row["mask+hit@test"] = test_fit(m)
+        test_fit(m, "mask")
         m = model()
-        fit_full(m, train, HIT_STEPS, [{"params": list(m.B), "lr": MASK_LR}, {"params": [m.u, m.s], "lr": HIT_LR}], gain_prior)
+        fit_full(m, train, HIT_STEPS, [{"params": list(m.B), "lr": MASK_LR}, {"params": [m.u, m.s], "lr": HIT_LR}],
+                 gain_prior_on(~is_test), frozen=[(m.u, is_test), (m.s, is_test)])
         with torch.no_grad():
             d_ms = (m.delta().numpy() * 1000 / SR)[~is_test.numpy()]
             g_db = (m.s.numpy() * 8.686)[~is_test.numpy()]
-        row["joint"] = eval_blocks(m, test)  # held-out hits at their initial params
-        row["joint+hit@test"] = test_fit(m)
-        row = {k: round(v, 4) for k, v in row.items()}
+            assert float(m.u[is_test].abs().max()) == 0 and float(m.s[is_test].abs().max()) == 0
+        test_fit(m, "joint")
+        for k, v in row.items():
+            if isinstance(v, dict):
+                row[k] = {a: (round(b, 4) if isinstance(b, float) else b) for a, b in v.items()}
         row["train_offset_ms"] = [round(float(np.percentile(d_ms, q)), 1) for q in (10, 50, 90)]
         row["train_gain_db"] = [round(float(np.percentile(g_db, q)), 1) for q in (10, 50, 90)]
         row["seconds"] = round(time.time() - tt, 1)
         res["per_stem"][s] = row
-        print(song, s, row, flush=True)
+        print(song, s, json.dumps(row, ensure_ascii=False), flush=True)
     res["seconds"] = round(time.time() - t0, 1)
     (OUT / song).mkdir(parents=True, exist_ok=True)
-    (OUT / song / "joint_hits.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
+    (OUT / song / f"joint_hits{tag}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
     return res
 
 
@@ -366,7 +431,7 @@ def slots(pay, audio, stem: str, cs) -> np.ndarray:
     env = audio.env[stem]
     out = []
     for t, _ in grid_positions(pay["bars"]):
-        if t < 0.05 or t > len(env) / 1000 - 3:
+        if t < 0.05 or t > len(env) / 1000 - 3 or not in_clip(t):
             continue
         rt = osh.refine_onset(env, t, SNAP, SNAP)
         if len(have) and np.min(np.abs(have - rt)) < SLOT_NEAR:
@@ -384,7 +449,7 @@ def stem_floor(y: np.ndarray) -> float:
 
 def run_score(song: str, variants=("act", "joint"), stems=None, tag: str = "") -> dict:
     t0 = time.time()
-    audio, pay, cands, mono, lref, n = song_setup(song)
+    audio, pay, cands, mono, lref, n, _ = song_setup(song)
     allreg = regions_of(n, "all")
     rows = []  # one per candidate
     for s in stems or osh.STEMS:
@@ -522,27 +587,6 @@ def evaluate(song: str, variants=("act", "joint"), top: int = 20, tag: str = "")
     return out
 
 
-if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if "--hits" in sys.argv:
-        for s in args or HIT_SONGS:
-            run_hits(s)
-    if "--mel" in sys.argv:
-        FIT_LOSS = "mel"
-    if "--score" in sys.argv:
-        for s in args or REF_SONGS:
-            run_score(s, variants=("act",))
-            evaluate(s, variants=("act",))
-    if "--loo" in sys.argv:
-        for s in args or REF_SONGS:
-            for v in ("picked", "oracle", "self"):
-                run_loo(s, v, tag="_mel", loss="mel")
-                evaluate_loo(s, v, tag="_mel")
-    if "--eval" in sys.argv:
-        rows = [evaluate(s) for s in args or REF_SONGS]
-        (OUT / "joint_eval.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1))
-
-
 # ------------------------------------------------------------------ local leave-one-out: does a change explain the stem better?
 
 LOO_WIN = (-0.03, 0.25)  # s around the candidate onset
@@ -591,7 +635,10 @@ def run_loo(song: str, samples: str = "picked", tag: str = "", loss: str = "mr")
         exclude = {r["i"] for r in prev if r["existing"] and
                    max([r["del"]] + [r[f"to:{l}"] for l in r["labels"] if l != r["label"]]) > SELF_DROP}
         print(song, "self: excluded", len(exclude), flush=True)
-    audio, pay, cands, mono, lref, n = song_setup(song, oracle=(samples == "oracle"), exclude=exclude)
+    audio, pay, cands, mono, lref, n, info = song_setup(song, oracle=(samples == "oracle"), exclude=exclude)
+    if samples in ("oracle", "self"):
+        for l, v in sorted(info.items()):
+            print(song, samples, l, {k: v.get(k) for k in ("n", "n_ok", "n_kept", "fallback", "layer", "used_status")}, flush=True)
     rows = []
     a_, b_ = int(LOO_WIN[0] * SR), int(LOO_WIN[1] * SR)
     for s in osh.STEMS:
@@ -623,9 +670,12 @@ def run_loo(song: str, samples: str = "picked", tag: str = "", loss: str = "mr")
         jobs = []  # (row index, variant name, window start, signal delta)
         cand_rows = []
         for j, c in enumerate(cs):
+            if not in_clip(c.t):
+                continue
             cand_rows.append({"stem": s, "t": float(c.t), "existing": True, "i": c.i, "label": c.label, "labels": labs})
             p, h = contrib[j]
-            jobs.append((len(rows) + j, "del", p, -h))
+            ri = len(rows) + len(cand_rows) - 1
+            jobs.append((ri, "del", p, -h))
             for l in labs:
                 if l != c.label:
                     p2 = p
@@ -633,12 +683,12 @@ def run_loo(song: str, samples: str = "picked", tag: str = "", loss: str = "mr")
                     d = np.zeros(max(len(h), len(h2)), np.float32)
                     d[: len(h)] -= h
                     d[: len(h2)] += h2
-                    jobs.append((len(rows) + j, f"to:{l}", p, d))
+                    jobs.append((ri, f"to:{l}", p, d))
         for k, t in enumerate(sl):
             cand_rows.append({"stem": s, "t": float(t), "existing": False, "labels": labs})
             p = int(round((t - osh.PRE) * SR))
             for l in labs:
-                jobs.append((len(rows) + len(cs) + k, f"add:{l}", p, level(t, l) * hs[l]))
+                jobs.append((len(rows) + len(cand_rows) - 1, f"add:{l}", p, level(t, l) * hs[l]))
         # baselines at the same candidates: sub-stem louder than the render (excess, fixed floor) and the per-hit
         # |dB| distance render vs sub-stem (compare)
         R, X = osh.logmel(y), osh.logmel(ren)
@@ -673,7 +723,7 @@ def run_loo(song: str, samples: str = "picked", tag: str = "", loss: str = "mr")
             for (ri, name, _, _), x0, x1 in zip(js, l0, l1):
                 rows[ri][name] = float(x0 - x1)  # > 0: the change explains the stem better
         print(song, s, samples, f"{time.time() - t0:.0f}s", flush=True)
-    res = {"song": song, "rows": rows, "samples": samples, "loss": loss}
+    res = {"song": song, "rows": rows, "samples": samples, "loss": loss, "kit": info}
     (OUT / song).mkdir(parents=True, exist_ok=True)
     (OUT / song / f"joint_loo_{samples}{tag}.json").write_text(json.dumps(res, ensure_ascii=False))
     return res
@@ -726,5 +776,321 @@ def evaluate_loo(song: str, samples: str = "picked", top: int = 20, tag: str = "
     multi = [r for r in ex if len(r["labels"]) > 1]
     yw = [status[r["i"]] == "wrong" for r in multi]
     out["relabel"] = block(yw, {"loo": [max(r[f"to:{l}"] for l in r["labels"] if l != r["label"]) for r in multi]}, multi)
+    truth = ref_class(pay)
+    out["relabel"].update(relabel_outcome(multi, truth, status, top))
+    out["relabel"]["by_stem"] = {}  # class_acc is trivial with two labels (open / closed): read it on toms
+    for st in dict.fromkeys(r["stem"] for r in multi):
+        rs = [r for r in multi if r["stem"] == st]
+        o = relabel_outcome(rs, truth, status, top)
+        out["relabel"]["by_stem"][st] = {"labels": rs[0]["labels"], "class_acc": o["class_acc"], "apply_gain>0": o["apply_gain>0"]}
+    out["kit"] = {l: {k: v.get(k) for k in ("n", "n_ok", "n_kept", "fallback", "used_status")} for l, v in res.get("kit", {}).items()}
     print(json.dumps(out, ensure_ascii=False), flush=True)
     return out
+
+
+def ref_class(pay) -> dict[int, str]:
+    """Hit index -> its reference row within its family (the unique one within MATCH; ok hits: their own label)."""
+    ref = pay["reference"] or []
+    rt = np.array([r["t"] for r in ref])
+    out = {}
+    for h in pay["hits"]:
+        if h.get("status") == "ok":
+            out[h["i"]] = h["label"]
+        elif h.get("status") == "wrong" and len(rt):
+            k = np.flatnonzero(np.abs(rt - h["t"]) < data.MATCH)
+            labs = {ref[j]["row"] for j in k if data.COARSE[ref[j]["row"]] == h["family"]}
+            if len(labs) == 1:
+                out[h["i"]] = labs.pop()
+    return out
+
+
+def relabel_outcome(multi, truth, status, top) -> dict:
+    """Is the suggested class right, and what does applying the suggestions do? Suggestion = the other label with the
+    largest loss gain. class_acc: suggestion == reference class, over wrong hits with a known reference class (all /
+    the ones whose gain is > 0). Applying (gain > 0, or only the top-k by gain): fixed = wrong -> its reference class,
+    broken = ok -> anything, still_wrong = wrong -> another wrong class; net = fixed - broken."""
+    sug = []
+    for r in multi:
+        g = {l: r[f"to:{l}"] for l in r["labels"] if l != r["label"]}
+        l = max(g, key=g.get)
+        sug.append((l, g[l]))
+    wr = [k for k, r in enumerate(multi) if status[r["i"]] == "wrong" and r["i"] in truth]
+    pos = [k for k in wr if sug[k][1] > 0]
+    out = {"class_acc": {"n": len(wr), "right": sum(sug[k][0] == truth[multi[k]["i"]] for k in wr),
+                         "n_gain>0": len(pos), "right_gain>0": sum(sug[k][0] == truth[multi[k]["i"]] for k in pos)}}
+    order = np.argsort([-g for _, g in sug], kind="stable")
+
+    def apply(ks):
+        o = {"n": len(ks), "fixed": 0, "broken": 0, "still_wrong": 0, "unknown": 0}
+        for k in ks:
+            st, i = status[multi[k]["i"]], multi[k]["i"]
+            if st == "ok":
+                o["broken"] += 1
+            elif i not in truth:
+                o["unknown"] += 1
+            elif sug[k][0] == truth[i]:
+                o["fixed"] += 1
+            else:
+                o["still_wrong"] += 1
+        o["net"] = o["fixed"] - o["broken"]
+        return o
+
+    out["apply_gain>0"] = apply([k for k in order if sug[k][1] > 0])
+    for kk in (top, 50):
+        out[f"apply_top{kk}"] = apply([k for k in order[:kk] if sug[k][1] > 0])
+    return out
+
+
+# ------------------------------------------------------------------ P0 numeric diagnostics
+
+def _rank_top(rs, y, sc, k=20) -> int:
+    """top-k after within-stem percentile ranking (as evaluate_loo)."""
+    sc = np.asarray(sc, float)
+    rk = np.zeros(len(sc))
+    for st in set(r["stem"] for r in rs):
+        ii = np.array([i for i, r in enumerate(rs) if r["stem"] == st])
+        rk[ii] = (np.argsort(np.argsort(sc[ii])) + 1) / len(ii)
+    return int(np.asarray(y)[np.argsort(-(rk + sc * 1e-9), kind="stable")[:k]].sum())
+
+
+def diag_grad(song: str, small: float = 0.05) -> dict:
+    """Numeric check 1: the gradient an empty slot's activation gets at init, which is all a gradient fit has to wake
+    it up. At a = 0 the slot renders nothing; where the rest of the render is silent too, the floored log-mel clamps
+    (zero gradient) and |STFT| sits at 0 (torch's |z| has zero / noise gradient there). Per slot: -dL/da (max over
+    labels) at a = 0 and at a = small x level gain, for both losses, split by whether the existing render is active
+    (above the excess floor) in the 60 ms after the slot; read as add scores vs the explicit add search (run_loo
+    picked, same slots) and the excess baseline."""
+    from sklearn.metrics import roc_auc_score
+
+    global FIT_LOSS
+    audio, pay, cands, mono, lref, n, _ = song_setup(song)
+    ref = pay["reference"] or []
+    miss = [(r["t"], data.COARSE[r["row"]]) for r in ref if r["status"] == "miss"]
+    loo_p = OUT / song / "joint_loo_picked_mel.json"
+    loo = {(r["stem"], round(r["t"], 4)): r for r in json.loads(loo_p.read_text())["rows"]} if loo_p.exists() else {}
+    rows = []
+    keep_loss = FIT_LOSS
+    for s in osh.STEMS:
+        labs = sorted(l for l in cands if osh.STEM_OF[l] == s)
+        if not labs:
+            continue
+        cs, onset_h, init_h = stem_hits(cands, lref, labs)
+        sl = slots(pay, audio, s, cs)
+        if not len(sl):
+            continue
+        onset = np.concatenate([onset_h, sl])
+        y = audio.source("resid", s)[:, :n].mean(0)
+        dmax = np.zeros(len(onset))
+        base = StemModel(y, {l: mono[l] for l in labs}, onset, np.concatenate([init_h, np.zeros((len(sl), len(labs)), np.float32)]),
+                         dmax, "score", learn_mask=False)
+        with torch.no_grad():
+            ren = np.concatenate([base.render([a], min(a + 30 * SR, n) - a).numpy()[0] for a in range(0, n, 30 * SR)])[:n]
+        R, X = osh.logmel(y), osh.logmel(ren.astype(np.float32))
+        floor = float(np.percentile(R.max(0), 99.5)) - EXCESS_RANGE
+        lev = np.array([[10 ** ((float(osh._db(osh._window(audio.env[s], t, t + osh.LEVEL_WIN).max())) - lref[l]) / 20)
+                         for l in labs] for t in sl], np.float32)
+        g = {}
+        for init_name, a_sl in (("zero", np.zeros_like(lev)), ("small", small * lev)):
+            for loss in ("mel", "mr"):
+                FIT_LOSS = loss
+                m = StemModel(y, {l: mono[l] for l in labs}, onset, np.concatenate([init_h, a_sl]), dmax, "score", learn_mask=False)
+                m.floor = stem_floor(y)
+                m.u.requires_grad_(False)
+                for b in m.B:
+                    b.requires_grad_(False)
+                tl = tiles_of(regions_of(n, "all"))
+                tot = sum(e - a for a, e in tl) / SR
+                H = m.waves()
+                by_len = {}
+                for a, e in tl:
+                    by_len.setdefault(e - a, []).append(a)
+                for C, starts in by_len.items():
+                    for k in range(0, len(starts), SUB):
+                        c0s = starts[k: k + SUB]
+                        lt = fit_loss(m, m.render(c0s, C, H), m.target(c0s, C)) * len(c0s) * C / SR / tot
+                        if lt.requires_grad:
+                            lt.backward()
+                gr = m.a.grad if m.a.grad is not None else torch.zeros_like(m.a)
+                g[(init_name, loss)] = -gr[len(cs):].numpy()  # > 0: adding lowers the loss
+        FIT_LOSS = keep_loss
+        for k, t in enumerate(sl):
+            a = int(round(t * SR / 512))
+            r = {"stem": s, "t": float(t), "active": bool(X[:, a: a + 5].size and X[:, a: a + 5].max() > floor),
+                 "miss": any(abs(mt - t) < data.MATCH and f in FAMILY_OF_STEM[s] for mt, f in miss),
+                 "excess": float(np.nan_to_num(excess_abs(R, X, t, floor)))}
+            for (i_, l_), G in g.items():
+                r[f"g_{i_}_{l_}"] = float(G[k].max())
+            lr = loo.get((s, round(float(t), 4)))
+            r["loo"] = max(lr[f"add:{l}"] for l in labs) if lr else np.nan
+            rows.append(r)
+    rows = [r for r in rows if not any(a <= r["t"] < b for a, b in pay["masks"])]
+    out = {"song": song, "n": len(rows), "true": int(sum(r["miss"] for r in rows))}
+    for cat, sel in (("active", lambda r: r["active"]), ("silent", lambda r: not r["active"])):
+        rs = [r for r in rows if sel(r)]
+        out[cat] = {"n": len(rs), "true": int(sum(r["miss"] for r in rs))}
+        for key in [k for k in rows[0] if k.startswith("g_")]:
+            v = np.abs([r[key] for r in rs])
+            out[cat][key] = {"zero_frac": round(float(np.mean(v < 1e-9)), 3) if len(v) else None,
+                             "median_abs": float(f"{np.median(v):.3g}") if len(v) else None}
+    y = [r["miss"] for r in rows]
+    have_loo = not any(np.isnan(r["loo"]) for r in rows)
+    for key in [k for k in rows[0] if k.startswith("g_")] + ["excess"] + (["loo"] if have_loo else []):
+        sc = [r[key] for r in rows]
+        out[f"auc_{key}"] = round(float(roc_auc_score(y, sc)), 3) if 0 < sum(y) < len(y) else None
+        out[f"top20_{key}"] = _rank_top(rows, y, sc)
+    print(json.dumps(out, ensure_ascii=False), flush=True)
+    (OUT / song).mkdir(parents=True, exist_ok=True)
+    (OUT / song / "diag_grad.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    return out
+
+
+def diag_pos(song: str, stem: str = "snare", span: float = 16.0) -> dict:
+    """Numeric check 2: float32 fractional positions. pos0 is in whole-song samples; above 2^23 samples (190 s) float32
+    spacing is 1 sample, so the round-1 render snapped every hit (and every timing offset) to whole / half samples late
+    in a song. Compares the old and local-first conversions on an early and a late clip: position error, render
+    difference, losses, whether a 0.3-sample offset changes the render at all, and a test-time per-hit fit."""
+    global POS_LOCAL, CLIP
+    audio, pay, cands, mono, lref, n, _ = song_setup(song)
+    labs = sorted(l for l in mono if osh.STEM_OF[l] == stem)
+    cs, onset, init = stem_hits(cands, lref, labs)
+    y = audio.source("resid", stem)[:, :n].mean(0)
+    p64 = (onset - osh.PRE) * SR
+    err32 = np.abs(p64.astype(np.float32).astype(np.float64) - p64)
+    out = {"song": song, "stem": stem, "seconds": round(n / SR, 1),
+           "pos_err_samples": {"max": round(float(err32.max()), 3),
+                               "late_median": round(float(np.median(err32[onset > 190])), 3) if (onset > 190).any() else None}}
+    keep_clip, keep_pos = CLIP, POS_LOCAL
+    for name, a in (("early", 16.0), ("late", (n / SR - span - 2) // BLOCK * BLOCK)):
+        c0, C = int(a * SR), int(span * SR)
+        r = {"t0": a}
+        ren = {}
+        for local in (False, True):
+            POS_LOCAL = local
+            m = StemModel(y, {l: mono[l] for l in labs}, onset, init, np.full(len(cs), HIT_DMAX), "hits", learn_mask=False)
+            with torch.no_grad():
+                x = m.render([c0], C)
+                tgt = m.target([c0], C)
+                m.u[:] = float(np.arctanh(0.3 / (HIT_DMAX * SR)))  # +0.3 sample on every hit
+                x3 = m.render([c0], C)
+                m.u[:] = 0
+            ren[local] = x
+            k = "local" if local else "round1"
+            r[k] = {"mrstft": round(float(mrstft_dev(x, tgt)), 5),
+                    "mel": round(float(logmel_items(x, tgt, stem_floor(y))[0]), 4),
+                    "shift0.3_rel_change": float(f"{float(torch.linalg.norm(x3 - x) / torch.linalg.norm(x)):.3g}")}
+            CLIP = (a, a + span)
+            is_hit = torch.tensor([a <= c.t < a + span for c in cs])
+            reg = [(c0, c0 + C)]
+            before = eval_blocks(m, reg)
+            fit_full(m, reg, TEST_STEPS, [{"params": [m.u, m.s], "lr": HIT_LR}], gain_prior_on(is_hit), seed=1,
+                     tile=span, phase=False, sub=1, frozen=[(m.u, ~is_hit), (m.s, ~is_hit)])
+            r[k]["hit_fit"] = [round(before, 4), round(eval_blocks(m, reg), 4)]
+            CLIP = keep_clip
+        r["render_rel_diff"] = float(f"{float(torch.linalg.norm(ren[True] - ren[False]) / torch.linalg.norm(ren[False])):.3g}")
+        out[name] = r
+    POS_LOCAL = keep_pos
+    print(json.dumps(out, ensure_ascii=False), flush=True)
+    (OUT / song).mkdir(parents=True, exist_ok=True)
+    (OUT / song / f"diag_pos_{stem}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    return out
+
+
+# ------------------------------------------------------------------ tables
+
+def summary(songs, loss: str = "mel") -> None:
+    """The 2b table and the sample-contamination table (with the P0 relabel columns) from the run_loo outputs."""
+    def ev(song, smp):
+        p_ = OUT / song / f"joint_loo_{smp}_{loss}.json"
+        return evaluate_loo_quiet(song, smp, f"_{loss}") if p_.exists() else None
+
+    f = lambda b: f"{b['auc']}/{b['top']}" if b else "-"
+    print(f"song | add excess | add loo | del dist | del loo | relabel loo  ({loss})")
+    rows = {s: {smp: ev(s, smp) for smp in ("picked", "oracle", "self")} for s in songs}
+    for s, r in rows.items():
+        a = r["picked"]
+        if a:
+            print(s[:14], "|", f(a["add"]["excess"]), "|", f(a["add"]["loo"]), "|", f(a["delete"]["dist"]), "|",
+                  f(a["delete"]["loo"]), "|", f(a["relabel"].get("loo")))
+    print("\nrelabel: AUC/top20 | class acc (right/n wrong hits; gain>0) | apply gain>0: fixed/broken/net | top20: fixed/broken/net | non-clean classes")
+    for s, r in rows.items():
+        for smp, o in r.items():
+            if not o:
+                continue
+            rl = o["relabel"]
+            ca, ap, at = rl["class_acc"], rl["apply_gain>0"], rl["apply_top20"]
+            fb = [l for l, v in o.get("kit", {}).items() if v.get("fallback")]
+            print(f"{s[:14]:14} {smp:6} | {f(rl.get('loo'))} | {ca['right']}/{ca['n']}; {ca['right_gain>0']}/{ca['n_gain>0']}"
+                  f" | {ap['fixed']}/{ap['broken']}/{ap['net']} (n {ap['n']}) | {at['fixed']}/{at['broken']}/{at['net']} | {','.join(fb) or '-'}")
+            for st, v in rl["by_stem"].items():
+                c, g = v["class_acc"], v["apply_gain>0"]
+                print(f"{'':21}  {st:5} {len(v['labels'])} labels | class acc {c['right']}/{c['n']}; {c['right_gain>0']}/{c['n_gain>0']}"
+                      f" | apply gain>0 {g['fixed']}/{g['broken']}/{g['net']} (n {g['n']})")
+
+
+def evaluate_loo_quiet(song, samples, tag):
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return evaluate_loo(song, samples, tag=tag)
+
+
+# ------------------------------------------------------------------ CLI
+
+def _opt(name, default=None):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
+def main() -> None:
+    global OUT, CLIP, FIT_LOSS, L1, HIT_STEPS, TEST_STEPS, ACT_STEPS, MASK_STEPS_S
+    valued = {"--out", "--clip", "--stems", "--variants", "--l1", "--samples", "--loss"}
+    args = [a for k, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[k - 1] not in valued]
+    OUT = Path(_opt("--out", OUT))
+    if _opt("--clip"):
+        CLIP = tuple(float(x) for x in _opt("--clip").split(":"))
+    stems = _opt("--stems").split(",") if _opt("--stems") else None
+    loss = _opt("--loss", "mel")
+    if "--smoke" in sys.argv:  # every path on a 24 s clip (blocks 2-4: train, test, train), a couple of steps each
+        OUT = OUT / "_smoke"
+        CLIP = CLIP or (16.0, 40.0)
+        HIT_STEPS = TEST_STEPS = ACT_STEPS = MASK_STEPS_S = 2
+        song = args[0] if args else "future"
+        t0 = time.time()
+        run_hits(song, stems=["kick"])
+        FIT_LOSS = "mel"
+        run_score(song, variants=("act", "joint"), stems=["snare"], tag="_smoke")
+        evaluate(song, variants=("act", "joint"), tag="_smoke")
+        for smp in ("picked", "oracle", "self"):
+            run_loo(song, smp, tag="_mel", loss="mel")
+            evaluate_loo(song, smp, tag="_mel")
+        print("smoke ok", round(time.time() - t0, 1), "s")
+        return
+    if "--hits" in sys.argv:
+        for s in args or HIT_SONGS:
+            run_hits(s, stems=stems, tag="_" + "_".join(stems) if stems else "")  # parallel per-stem runs: own files
+    if "--mel" in sys.argv:
+        FIT_LOSS = "mel"
+    if _opt("--l1"):
+        L1 = float(_opt("--l1"))
+    if "--score" in sys.argv:
+        v = tuple(_opt("--variants", "act").split(","))
+        tag = f"_{FIT_LOSS}_" + "_".join(v) + ("_" + "_".join(stems) if stems else "") + (f"_{L1:g}" if _opt("--l1") else "")
+        for s in args or REF_SONGS:
+            run_score(s, variants=v, stems=stems, tag=tag)
+            evaluate(s, variants=v, tag=tag)
+    if "--loo" in sys.argv:
+        for s in args or REF_SONGS:
+            for smp in _opt("--samples", "picked,oracle,self").split(","):
+                run_loo(s, smp, tag="_" + loss, loss=loss)
+                evaluate_loo(s, smp, tag="_" + loss)
+    if "--summary" in sys.argv:
+        summary(args or REF_SONGS, loss)
+    if "--diag" in sys.argv:
+        for s in args or REF_SONGS:
+            diag_grad(s)
+        for s in args[:1] or ["future"]:
+            for st in ("kick", "snare"):
+                diag_pos(s, st)
+
+
+if __name__ == "__main__":
+    main()
