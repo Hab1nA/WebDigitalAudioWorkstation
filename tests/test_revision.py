@@ -310,3 +310,18 @@ class SameBarTests(unittest.TestCase):
         tr, info, _ = revision.apply(d, base)
         self.assertEqual([(h.time, h.fine) for h in tr.hits], [(0.5, "hh_open"), (1.5, "kick"), (2.0, "kick")])
         self.assertEqual([i["source"] for i in info], ["set", "base", "added"])
+
+
+class TempoHintTests(unittest.TestCase):
+    def bars(self, period, n=32):
+        return [{"start": 4 * period * b, "end": 4 * period * (b + 1), "beats": [4 * period * b + period * j for j in range(4)],
+                 "subdivs": [4] * 4} for b in range(n)]
+
+    def test_half_grid_suggests_double_and_right_grid_none(self):
+        from drumscribe import tempo_hint
+
+        p = 60 / 140  # the drums: snare on beats 2 and 4 at 140 BPM
+        hits = [{"t": 4 * p * b + p * j, "label": "snare"} for b in range(16) for j in (1, 3)]
+        self.assertIsNone(tempo_hint.suggest(hits, self.bars(p, 16)))
+        h = tempo_hint.suggest(hits, self.bars(2 * p, 8))  # the grid found every other beat: 70 BPM
+        self.assertEqual((h["factor"], round(h["bpm"])), (2, 140))

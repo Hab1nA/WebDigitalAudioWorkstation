@@ -290,6 +290,7 @@ body.view-library #library { display: block; }
 .lane.tempo .label .bpm { color: var(--text); font-variant-numeric: tabular-nums; }
 .lane.tempo .label .tbtns { display: flex; gap: 2px; }
 .lane.tempo .label .tbtns button { padding: 0 4px; }
+.lane.tempo .label .tbtns button.hint { border-color: #f0b43c; color: #f0b43c; box-shadow: 0 0 0 1px #f0b43c66; }
 .lane.tempo canvas { cursor: pointer; }
 .lane.spec .label { justify-content: flex-start; padding-top: 4px; }
 .lane.spec .label .sub { color: var(--muted); font-size: 11px; }

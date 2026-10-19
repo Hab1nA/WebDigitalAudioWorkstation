@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import review, revision, samples as smp
+from .. import review, revision, samples as smp, tempo_hint
 from ..events import Transcription
 from ..quantize import quantize
 
@@ -162,12 +162,18 @@ def song_payload(song_dir: Path) -> dict:
         "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed,
                                     model, LABEL_NAME, bar_list, revision.load(song_dir)),
         "model_suggestions": len(model),
-        "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None},
+        "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None,
+                 "hint": None if _grid_touched(song_dir) else tempo_hint.suggest(hits, bar_list)},
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
         "label_names": LABEL_NAME,
         "label_rows": {lab: LABEL_ROW.get(lab, lab) for v in smp.VOCAB.values() for lab in v},
     }
+
+
+def _grid_touched(song_dir: Path) -> bool:
+    log = revision.load(song_dir)
+    return any(o["op"] == "grid" for o in log["ops"])
 
 
 def _mark_status(hits: list[dict], reference: list[dict]) -> None:

@@ -73,11 +73,18 @@ function makeRuler() {
   return ruler;
 }
 
+// tempo x2 / half hint (tempo_hint.py): the suggested button is highlighted, the reason in its tooltip
+function tempoButton(key, text, title, hinted) {
+  const h = S.song.grid.hint;
+  const tip = hinted ? `建议：可能是 ${h.bpm} BPM（现在 ${h.now_bpm}）。${h.why}\n` + title : title;
+  return `<button data-g="${key}" class="${hinted ? "hint" : ""}" title="${tip}">${text}</button>`;
+}
+
 function buildTempoLane() {
   const g = S.song.grid;
   const lane = makeLane("tempo", `<div class="trk"><span class="name">速度</span><span class="bpm">${g.bpm ?? "–"}</span></div>
     <div class="tbtns">
-      <button data-g="half" title="速度减半（把识别出的拍子两拍并一拍）">÷2</button><button data-g="double" title="速度加倍（每拍中间插一拍）">×2</button>
+      ${tempoButton("half", "÷2", "速度减半（把识别出的拍子两拍并一拍）", g.hint?.factor === 0.5)}${tempoButton("double", "×2", "速度加倍（每拍中间插一拍）", g.hint?.factor === 2)}
       <button data-g="left" title="小节线左移一拍">◀|</button><button data-g="right" title="小节线右移一拍">|▶</button>
     </div>`, 34, drawTempo);
   lane.label.onclick = (e) => {
