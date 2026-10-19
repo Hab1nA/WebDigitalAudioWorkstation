@@ -12,12 +12,12 @@ FINE = {
     "hh_closed": "hihat", "hh_open": "hihat", "hh_pedal": "hihat",
     "ride": "cymbal", "ride_bell": "cymbal", "crash": "cymbal", "crash2": "cymbal", "china": "cymbal", "splash": "cymbal",
     "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom",
-    "cross_stick": "snare",
+    "cross_stick": "snare", "snare_ghost": "snare",
 }
 GM_NOTE = {
     "kick": 36, "snare": 38, "tom": 47, "hihat": 42, "cymbal": 49,
     "hh_closed": 42, "hh_open": 46, "ride": 51, "crash": 49, "tom_high": 48, "tom_mid": 45, "tom_low": 43,
-    "cross_stick": 37, "hh_pedal": 44, "ride_bell": 53, "china": 52, "splash": 55, "crash2": 57,
+    "cross_stick": 37, "hh_pedal": 44, "ride_bell": 53, "china": 52, "splash": 55, "crash2": 57, "snare_ghost": 38,
 }
 
 

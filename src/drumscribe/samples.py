@@ -30,7 +30,7 @@ from .timbre.features import SR, hit_features, snippet
 # instrument families and their labels (first = default when nothing finer is known)
 VOCAB = {
     "kick": ["kick"],
-    "snare": ["snare", "cross_stick"],
+    "snare": ["snare", "cross_stick", "snare_ghost"],
     "tom": ["tom_mid", "tom_high", "tom_low"],
     "hihat": ["hh_closed", "hh_open", "hh_pedal"],
     "cymbal": ["ride", "ride_bell", "crash", "china", "splash", "crash2"],  # crash2 last: number keys stay put
@@ -93,6 +93,38 @@ def features_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
     return have_F[[known[t] for t in key]]
 
 
+LEVEL_WINDOW = 0.04  # s after the onset
+LEVEL_FAMILIES = {"snare"}  # ghost notes differ from normal strokes in loudness, which hit_features leaves out
+LEVEL_SCALE = 2.0  # weight of the (standardised) level among the standardised features
+
+
+def levels_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
+    """Peak short-time level (dB) of the drum stem in the first LEVEL_WINDOW after each onset; cached per time."""
+    times = np.asarray(times, float)
+    cache = song_dir / "levels_cache.npz"
+    have_t, have_v = np.zeros(0), np.zeros(0)
+    if cache.exists():
+        z = np.load(cache)
+        have_t, have_v = z["times"], z["levels"]
+    key = np.round(times, 3)
+    known = {t: i for i, t in enumerate(np.round(have_t, 3))}
+    missing = sorted({t for t in key if t not in known})
+    if missing:
+        y, _ = librosa.load(drum_stem(song_dir), sr=SR, mono=True)
+        hop = int(0.005 * SR)
+        new = []
+        for t in missing:
+            seg = y[max(0, int(t * SR)) : int((t + LEVEL_WINDOW) * SR)]
+            n = len(seg) // hop
+            frames = seg[: n * hop].reshape(n, hop) if n else seg[None, :]
+            new.append(10 * np.log10(np.max(np.mean(frames ** 2, axis=1)) + 1e-10) if len(seg) else -100.0)
+        have_t = np.concatenate([have_t, missing])
+        have_v = np.concatenate([have_v, new])
+        np.savez_compressed(cache, times=have_t, levels=have_v)
+        known = {t: i for i, t in enumerate(np.round(have_t, 3))}
+    return np.array([have_v[known[t]] for t in key])
+
+
 def hit_feature_matrix(song_dir: Path, tr: Transcription) -> np.ndarray:
     return features_at(song_dir, [h.time for h in tr.hits])
 
@@ -101,7 +133,7 @@ def hit_feature_matrix(song_dir: Path, tr: Transcription) -> np.ndarray:
 
 
 def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: set[int] = frozenset(),
-             prior: list[str] | None = None) -> list[dict]:
+             prior: list[str] | None = None, levels: np.ndarray | None = None) -> list[dict]:
     """Per-hit {label, conf, source} after song-specific re-classification.
 
     labels: current label of every hit; taught: {hit index: label} the model learns from;
@@ -110,6 +142,7 @@ def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: s
     feature. It must not be the taught label itself: then that feature alone separates the samples perfectly, the
     model learns "keep every label as it is" and no other hit ever changes (GO MY WAY!!, 2026-10-19: 18 samples,
     0 changes).
+    levels: per-hit loudness (levels_at); added as a feature for LEVEL_FAMILIES (snare vs ghost note).
     source: "taught" (a teaching label), "model" (changed by the song model), "base" (unchanged).
     """
     labels = list(labels)
@@ -137,6 +170,9 @@ def classify(labels: list[str], F: np.ndarray, taught: dict[int, str], locked: s
         X = PCA(n_components=min(20, len(idx) - 1), random_state=0).fit_transform(X)
         X = StandardScaler().fit_transform(X)
         X = np.hstack([X, np.stack([[prior[i] == v for v in vocab] for i in idx]).astype(float) * PRIOR_SCALE])
+        if levels is not None and fam in LEVEL_FAMILIES:
+            lv = levels[idx]
+            X = np.hstack([X, ((lv - lv.mean()) / (lv.std() + 1e-9) * LEVEL_SCALE)[:, None]])
         counts = {lab: list(taught_here.values()).count(lab) for lab in set(taught_here.values())}
         sampled = {lab for lab, c in counts.items() if c >= MIN_SAMPLES}
         if not sampled:

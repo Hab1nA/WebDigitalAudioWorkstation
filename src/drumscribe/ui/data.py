@@ -14,22 +14,28 @@ SONGS_JSON = Path("benchmark/songs.json")
 DEFAULT_TAG = "BS-Roformer-SW"
 
 # Piano-roll rows, top to bottom.
-ROWS = ["crash", "ride", "hh_open", "hh_closed", "tom_high", "tom_mid", "tom_low", "snare", "cross_stick", "kick"]
+# Editor rows: one per label, in groups the viewer can collapse into one row (or expand) per kit piece family.
+GROUPS = [
+    ("cymbal", "镲片", ["crash", "crash2", "china", "splash", "ride", "ride_bell"]),
+    ("hihat", "踩镲", ["hh_open", "hh_closed", "hh_pedal"]),
+    ("tom", "嗵鼓", ["tom_high", "tom_mid", "tom_low"]),
+    ("snare", "军鼓", ["snare", "snare_ghost", "cross_stick"]),
+    ("kick", "底鼓", ["kick"]),
+]
+ROWS = [r for _, _, rows in GROUPS for r in rows]
 # Coarse ADTOF classes (no fine label) go to a representative row.
 COARSE_ROW = {"cymbal": "crash", "hihat": "hh_closed", "tom": "tom_mid"}
-COARSE = {"crash": "cymbal", "ride": "cymbal", "hh_open": "hihat", "hh_closed": "hihat",
-          "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom", "snare": "snare", "cross_stick": "snare", "kick": "kick"}
-# sample labels -> roll row (labels the roll does not have a row for share a neighbour)
-LABEL_ROW = {"hh_pedal": "hh_closed", "ride_bell": "ride", "china": "crash", "splash": "crash", "crash2": "crash"}
-LABEL_NAME = {"kick": "底鼓", "snare": "军鼓", "cross_stick": "Cross stick", "tom_high": "高嗵", "tom_mid": "中嗵",
-              "tom_low": "落地嗵", "hh_closed": "闭镲", "hh_open": "开镲", "hh_pedal": "踩镲(脚)", "ride": "Ride",
-              "ride_bell": "Ride bell", "crash": "Crash", "crash2": "Crash 2", "china": "China", "splash": "Splash"}
+COARSE = {r: smp.COARSE_OF_LABEL[r] for r in ROWS}
+LABEL_NAME = {"kick": "底鼓", "snare": "军鼓", "cross_stick": "Cross stick", "snare_ghost": "鬼音", "tom_high": "高嗵",
+              "tom_mid": "中嗵", "tom_low": "落地嗵", "hh_closed": "闭镲", "hh_open": "开镲", "hh_pedal": "踩镲(脚)",
+              "ride": "Ride", "ride_bell": "Ride bell", "crash": "Crash", "crash2": "Crash 2", "china": "China",
+              "splash": "Splash"}
 # Reference GM pitch -> (row, fine name shown in the tooltip)
 GM_ROW = {
     35: ("kick", "kick"), 36: ("kick", "kick"), 37: ("cross_stick", "cross stick"), 38: ("snare", "snare"), 40: ("snare", "snare"),
-    39: ("snare", "clap"), 42: ("hh_closed", "hh closed"), 44: ("hh_closed", "hh pedal"), 46: ("hh_open", "hh open"),
-    49: ("crash", "crash"), 57: ("crash", "crash 2"), 52: ("crash", "china"), 55: ("crash", "splash"),
-    51: ("ride", "ride"), 59: ("ride", "ride 2"), 53: ("ride", "ride bell"),
+    39: ("snare", "clap"), 42: ("hh_closed", "hh closed"), 44: ("hh_pedal", "hh pedal"), 46: ("hh_open", "hh open"),
+    49: ("crash", "crash"), 57: ("crash2", "crash 2"), 52: ("china", "china"), 55: ("splash", "splash"),
+    51: ("ride", "ride"), 59: ("ride", "ride 2"), 53: ("ride_bell", "ride bell"),
     48: ("tom_high", "tom high"), 50: ("tom_high", "tom high"), 45: ("tom_mid", "tom mid"), 47: ("tom_mid", "tom mid"),
     41: ("tom_low", "tom floor"), 43: ("tom_low", "tom floor"),
 }
@@ -119,7 +125,7 @@ def song_payload(song_dir: Path) -> dict:
     hits = []
     for i, (h, inf) in enumerate(zip(tr.hits, info)):
         label = inf["label"]
-        hits.append({"i": i, "t": h.time, "row": LABEL_ROW.get(label, label), "key": h.key, "inst": h.inst,
+        hits.append({"i": i, "t": h.time, "row": label, "key": h.key, "inst": h.inst,
                      "label": label, "family": smp.family_of_label(label), "vel": h.velocity, "conf": h.confidence,
                      "source": inf["source"]})
     notes = []
@@ -150,6 +156,7 @@ def song_payload(song_dir: Path) -> dict:
         "id": song_dir.name,
         "title": display_title(song_dir),
         "rows": ROWS,
+        "groups": [{"id": g, "name": name, "rows": rows} for g, name, rows in GROUPS],
         "duration": max([h.time for h in tr.hits] + [bar_list[-1]["end"] if bar_list else 0]) + 2,
         "sources": list(audio_sources(song_dir, tr)),
         "hits": hits,
@@ -167,7 +174,7 @@ def song_payload(song_dir: Path) -> dict:
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
         "label_names": LABEL_NAME,
-        "label_rows": {lab: LABEL_ROW.get(lab, lab) for v in smp.VOCAB.values() for lab in v},
+        "label_rows": {lab: lab for v in smp.VOCAB.values() for lab in v},
     }
 
 

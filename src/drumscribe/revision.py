@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 
 from .events import Hit, Transcription
-from .samples import COARSE_OF_LABEL, current_label, family_of_label, classify, features_at
+from .samples import COARSE_OF_LABEL, LEVEL_FAMILIES, current_label, family_of_label, classify, features_at, levels_at
 
 log_ = logging.getLogger(__name__)
 
@@ -305,7 +305,9 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
     taught = {i: w.label for i, w in enumerate(items) if w.taught}
     locked = {i for i, w in enumerate(items) if w.locked}
     F = features_at(song_dir, [w.time for w in items]) if taught else None
-    cls = classify([w.label for w in items], F, taught, locked, prior=[w.prior or w.label for w in items]) if taught else \
+    # loudness only matters where a taught label differs from its family's others by it (ghost notes)
+    L = levels_at(song_dir, [w.time for w in items]) if any(family_of_label(l) in LEVEL_FAMILIES for l in taught.values()) else None
+    cls = classify([w.label for w in items], F, taught, locked, prior=[w.prior or w.label for w in items], levels=L) if taught else \
         [{"label": w.label, "conf": None, "source": "base"} for w in items]
 
     # the song model only suggests (review.py lists the suggestions); labels change when the user accepts one
@@ -317,7 +319,7 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
         source = ("taught" if w.taught else "set") if w.locked and w.source != "added" else \
                  "added" if w.source == "added" else w.source
         info.append({"label": w.label, "conf": c["conf"], "source": source})
-        hits.append(Hit(time=w.time, inst=COARSE_OF_LABEL[w.label], velocity=w.velocity,
+        hits.append(Hit(time=w.time, inst=COARSE_OF_LABEL[w.label], velocity=min(w.velocity, 40) if w.label == "snare_ghost" else w.velocity,
                         confidence=w.confidence, fine=w.label))
     beats, downbeats = apply_grid(base.beats, base.downbeats, grid["scale"], grid["bar_shift"])
     revised = Transcription(base.audio, hits, beats, downbeats)

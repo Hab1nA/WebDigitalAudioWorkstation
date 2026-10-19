@@ -21,7 +21,7 @@ from .samples import family_of_label
 PER_BEAT = 12
 HIGH, LOW = 0.85, 0.7
 MAX_ITEMS = 40
-SIMPLE = {"kick": "kick", "snare": "snare", "cross_stick": "xstick", "hh_closed": "hh_c", "hh_pedal": "hh_c",
+SIMPLE = {"kick": "kick", "snare": "snare", "cross_stick": "xstick", "snare_ghost": "ghost", "hh_closed": "hh_c", "hh_pedal": "hh_c",
           "hh_open": "hh_o", "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom", "crash": "crash", "crash2": "crash",
           "china": "crash", "splash": "crash", "ride": "ride", "ride_bell": "ride"}
 EDIT_OPS = ("add", "delete", "label")

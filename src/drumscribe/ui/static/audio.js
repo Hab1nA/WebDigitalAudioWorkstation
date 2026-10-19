@@ -431,7 +431,10 @@ export function voice(row, when, n, ch) {
     const g = ctx.createGain(); env(g, peak * vel, dur);
     o.connect(g).connect(out); o.start(when); o.stop(when + dur + 0.05);
   };
+  // labels without a voice of their own sound like their nearest kit piece
+  row = { crash2: "crash", china: "crash", splash: "crash", ride_bell: "ride", hh_pedal: "hh_closed" }[row] || row;
   switch (row) {
+    case "snare_ghost": noise("bandpass", 2000, 0.08, 0.25); break;
     case "kick": tone(130, 45, 0.18, 0.9); break;
     case "cross_stick": noise("bandpass", 3500, 0.04, 0.5); tone(900, 700, 0.03, 0.3); break;
     case "snare": noise("bandpass", 2000, 0.14, 0.6); tone(220, 160, 0.08, 0.35); break;

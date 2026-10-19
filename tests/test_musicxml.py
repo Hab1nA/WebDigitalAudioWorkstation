@@ -63,3 +63,8 @@ class MusicXMLTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_ghost_note_has_parenthesised_head(self):
+        bars = [Bar([Beat(0, .5, 2, {0: {"snare": 100}, 1: {"snare_ghost": 40}}), Beat(.5, 1), Beat(1, 1.5), Beat(1.5, 2)])]
+        heads = [n.find("notehead") for n in export(bars).iter("note") if n.findtext("unpitched/display-step") == "C"]
+        self.assertEqual([(h.text, h.get("parentheses")) for h in heads], [("normal", None), ("normal", "yes")])

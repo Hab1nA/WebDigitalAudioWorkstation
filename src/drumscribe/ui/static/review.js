@@ -253,7 +253,7 @@ export function drawReviewMarks(c, rowY, rh) {
   const sel = S.rv.sel;
   for (const it of rvItems()) {
     if (it.t < a || it.t > b) continue;
-    const row = rvRow(it), y = rowY[row];
+    const row = rvRow(it), y = rowY[row]; // rowY is keyed by label row (collapsed groups share a y)
     if (y === undefined) continue;
     const x = xOf(it.t), r = rh / 2 - 2;
     c.strokeStyle = rvKind(it).color;

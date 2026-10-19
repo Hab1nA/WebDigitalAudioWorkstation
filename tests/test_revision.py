@@ -325,3 +325,18 @@ class TempoHintTests(unittest.TestCase):
         self.assertIsNone(tempo_hint.suggest(hits, self.bars(p, 16)))
         h = tempo_hint.suggest(hits, self.bars(2 * p, 8))  # the grid found every other beat: 70 BPM
         self.assertEqual((h["factor"], round(h["bpm"])), (2, 140))
+
+
+class GhostTests(unittest.TestCase):
+    def test_loudness_lets_samples_separate_ghost_notes(self):
+        # identical timbre features; the ghost notes are only quieter
+        rng = np.random.default_rng(0)
+        n = 30
+        F = rng.normal(0, 1, (n, 40))
+        levels = np.r_[rng.normal(-10, 1, n // 2), rng.normal(-25, 1, n // 2)]
+        labels = ["snare"] * n
+        taught = {0: "snare", 1: "snare", 2: "snare", 15: "snare_ghost", 16: "snare_ghost", 17: "snare_ghost"}
+        info = samples.classify(labels, F, taught, levels=levels)
+        got = [i["label"] for i in info]
+        self.assertTrue(all(g == "snare_ghost" for g in got[15:]), got)
+        self.assertTrue(all(g == "snare" for g in got[:15]), got)

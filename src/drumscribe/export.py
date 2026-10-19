@@ -39,6 +39,7 @@ def write_midi(bars: list[Bar], path: Path) -> None:
                 # An onset snapped just before the audio boundary is kept at t=0.
                 t = max(0, t)
                 for inst, vel in cell.items():
+                    vel = min(vel, GHOST_VEL) if inst == "snare_ghost" else vel
                     notes += [(t, GM_NOTE[inst], vel, True), (t + TPB // 8, GM_NOTE[inst], 0, False)]
             tick += TPB
 
@@ -61,12 +62,13 @@ LY_NAME = {
     "hh_closed": "hh", "hh_open": "hho", "ride": "cymr", "crash": "cymc",
     "tom_high": "tomh", "tom_mid": "tomml", "tom_low": "tomfh",
     "cross_stick": "ss", "hh_pedal": "hhp", "ride_bell": "rb", "china": "cymch", "splash": "cyms", "crash2": "cymcb",
+    "snare_ghost": "sn",
 }
 LOWER = ["kick", "hh_pedal"]  # feet
 UPPER = [k for k in LY_NAME if k not in LOWER]
 # subdiv -> (slot duration denominator, tuplet wrapper)
 SUBDIV_UNIT = {1: (4, None), 2: (8, None), 4: (16, None), 8: (32, None), 3: (8, "3/2"), 6: (16, "6/4")}
-GHOST_VEL = 55
+GHOST_VEL = 40  # MIDI velocity of a ghost note (label snare_ghost; set by the user, the pipeline never guesses one)
 
 
 def _durations(unit: int, length: int) -> list[str]:
@@ -93,7 +95,7 @@ def _chord(cell: dict[str, int], insts: list[str]) -> str:
     for inst in insts:
         if inst in cell:
             n = LY_NAME[inst]
-            names.append(f"\\parenthesize {n}" if inst == "snare" and cell[inst] < GHOST_VEL else n)
+            names.append(f"\\parenthesize {n}" if inst == "snare_ghost" else n)
     return names[0] if len(names) == 1 else "<" + " ".join(names) + ">"
 
 
@@ -172,7 +174,8 @@ XML_NOTE = {
     "ride": (51, "F5", "x", 1), "ride_bell": (53, "F5", "diamond", 1),
     "crash": (49, "A5", "x", 1), "crash2": (57, "B5", "x", 1), "china": (52, "B5", "other", 1), "splash": (55, "C6", "x", 1),
 }
-XML_COARSE = {"tom": "tom_mid", "hihat": "hh_closed", "cymbal": "crash"}  # coarse keys without a fine label
+XML_COARSE = {"tom": "tom_mid", "hihat": "hh_closed", "cymbal": "crash",  # coarse keys without a fine label
+              "snare_ghost": "snare"}  # a ghost note is a snare with a parenthesised head
 XML_INST_NAME = {36: "Bass Drum 1", 44: "Pedal Hi-Hat", 38: "Acoustic Snare", 37: "Side Stick", 48: "Hi-Mid Tom",
                  47: "Low-Mid Tom", 43: "High Floor Tom", 42: "Closed Hi-Hat", 46: "Open Hi-Hat", 51: "Ride Cymbal 1",
                  53: "Ride Bell", 49: "Crash Cymbal 1", 57: "Crash Cymbal 2", 52: "China Cymbal", 55: "Splash Cymbal"}
@@ -242,7 +245,7 @@ def _xml_note(sub: int, n: int, keys: list[str] | None, voice: int, vel: dict[st
     out = []
     for i, key in enumerate(sorted(keys, key=lambda k: XML_NOTE[_xml_key(k)][1])):
         pitch, pos, head, _ = XML_NOTE[_xml_key(key)]
-        ghost = key == "snare" and vel[key] < GHOST_VEL
+        ghost = key == "snare_ghost"
         head_xml = '<notehead smufl="noteheadHeavyXHat">other</notehead>' if head == "other" else \
             f'<notehead parentheses="yes">{head}</notehead>' if ghost else f"<notehead>{head}</notehead>"
         out.append(

@@ -5,7 +5,7 @@ import { buildSampleLane, canFindSimilar, clearSelection, editOp, gridSnap, labe
 import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { toggleEditor } from "./editor.js";
 import { updateScore } from "./score.js";
-import { $, DPR, ROW_COLOR, ROW_LABEL, S, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
+import { $, DPR, ROW_COLOR, ROW_LABEL, S, groupOf, groupOpen, rowColor, saveGroups, visRow, visRows, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
 import { buildTemplateLane } from "./templates.js";
 
 // ------------------------------------------------------------------ lanes
@@ -168,15 +168,31 @@ export function buildLanes() {
   S.laneParent = $("#editorlanes");
   makeRuler();
   const rowH = 18;
-  const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * song.rows.length + 4, drawRoll, { rowH });
+  S.vrows = visRows();
+  const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * S.vrows.length + 4, drawRoll, { rowH });
   const rowLabels = document.createElement("div");
   rowLabels.className = "rowlabels";
-  rowLabels.innerHTML = song.rows.map((r) => `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${ROW_COLOR[r]};cursor:pointer">${ROW_LABEL[r]}</span>`).join("");
+  rowLabels.innerHTML = S.vrows.map((r, i) => {
+    const g = groupOf(r), multi = g && g.rows.length > 1;
+    const first = multi && (i === 0 || groupOf(S.vrows[i - 1]) !== g);
+    const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"}${g.name}（各种${g.name}分行显示）">${open ? "▾" : "▸"}</b>`;
+    const text = r.startsWith("g:") ? `${tog(false)}${g.name} <small>${g.rows.length}</small>`
+      : first ? `${tog(true)}${ROW_LABEL[r]}` : `${multi ? '<b class="gtog blank"></b>' : ""}${ROW_LABEL[r]}`;
+    return `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${rowColor(r)};cursor:pointer">${text}</span>`;
+  }).join("");
   rowLabels.onclick = (e) => {
+    const tog = e.target.closest("[data-toggle]")?.dataset.toggle;
+    if (tog) {
+      const g = S.song.groups.find((x) => x.id === tog);
+      S.groupOpen[tog] = !groupOpen(g);
+      saveGroups();
+      buildLanes();
+      return;
+    }
     const row = e.target.closest("[data-row]")?.dataset.row;
     if (!row) return;
     const a = S.t0, b = tOf(roll.canvas.clientWidth);
-    setSelection(S.song.hits.filter((h) => h.row === row && h.t >= a && h.t <= b), e.shiftKey);
+    setSelection(S.song.hits.filter((h) => visRow(h.row) === row && h.t >= a && h.t <= b), e.shiftKey);
   };
   roll.label.innerHTML = "";
   roll.label.append(rowLabels);
@@ -213,7 +229,7 @@ export function buildLanes() {
       if (Math.abs(b.x1 - b.x0) > 4 || Math.abs(b.y1 - b.y0) > 4) { selectInBox(roll, b); return; }
       redraw();
       if (S.sel.size) { clearSelection(); return; } // first click on empty space just drops the selection
-      const row = S.song.rows[Math.floor((b.y0 - 2) / roll.rowH)];
+      const row = S.vrows[Math.floor((b.y0 - 2) / roll.rowH)];
       const g = gridSnap(tOf(b.x0), ev.altKey);
       if (row) openAddMenu(row, g.t, ev.clientX, ev.clientY, g.grid);
     };
@@ -437,8 +453,8 @@ export function drawTempo(c, w, h) {
 // compact MIDI track: one thin row per kit piece, like a clip in a DAW's arrange view
 export function drawMidiCompact(c, w, h, ref) {
   drawGrid(c, w, h, { beats: false });
-  const rows = S.song.rows, rh = (h - 6) / rows.length;
-  const y = Object.fromEntries(rows.map((r, i) => [r, 3 + i * rh]));
+  const groups = S.song.groups, rh = (h - 6) / groups.length; // one row per family here
+  const y = Object.fromEntries(groups.flatMap((g, i) => g.rows.map((r) => [r, 3 + i * rh])));
   const a = S.t0 - 0.1, b = tOf(w) + 0.1;
   const bw = Math.max(2, Math.min(5, S.pps * 0.012));
   c.fillStyle = ref ? "rgba(220,225,235,0.06)" : "rgba(106,168,255,0.06)";
@@ -480,14 +496,16 @@ export function tile(src, i) {
 }
 
 export function drawRoll(c, w, h, lane) {
-  const { rows, hits, reference } = S.song;
+  const { hits, reference } = S.song, rows = S.vrows;
   const rh = lane.rowH;
   rows.forEach((r, i) => {
     c.fillStyle = i % 2 ? "rgba(255,255,255,0.02)" : "rgba(255,255,255,0.045)";
     c.fillRect(0, 2 + i * rh, w, rh);
   });
   drawGrid(c, w, h);
-  const rowY = Object.fromEntries(rows.map((r, i) => [r, 2 + i * rh + rh / 2]));
+  // keyed by every label row, so hits of a collapsed group land on the group's row
+  const rowY = Object.fromEntries(S.song.rows.map((r) => [r, 2 + rows.indexOf(visRow(r)) * rh + rh / 2]));
+  for (const [r, yy] of Object.entries(rowY)) if (yy < 2) delete rowY[r]; // a hidden (empty) row
   const a = S.t0 - 0.1, b = tOf(w) + 0.1;
   const showRef = S.showRef && reference;
 
@@ -547,21 +565,21 @@ export function drawRoll(c, w, h, lane) {
 }
 
 function selectInBox(lane, b) {
-  const rows = S.song.rows, rh = lane.rowH;
+  const rows = S.vrows, rh = lane.rowH;
   const r0 = Math.floor((Math.min(b.y0, b.y1) - 2) / rh), r1 = Math.floor((Math.max(b.y0, b.y1) - 2) / rh);
   const ta = tOf(Math.min(b.x0, b.x1)), tb = tOf(Math.max(b.x0, b.x1));
   const inRows = new Set(rows.filter((_, i) => i >= r0 && i <= r1));
-  setSelection(S.song.hits.filter((h) => inRows.has(h.row) && h.t >= ta && h.t <= tb), b.add);
+  setSelection(S.song.hits.filter((h) => inRows.has(visRow(h.row)) && h.t >= ta && h.t <= tb), b.add);
 }
 
 export function hoverRoll(lane, e) {
   if ($("#labelmenu")) return; // keep the menu readable
-  const { rows, hits, reference } = S.song;
-  const row = rows[Math.floor((e.offsetY - 2) / lane.rowH)];
+  const { hits, reference } = S.song;
+  const row = S.vrows[Math.floor((e.offsetY - 2) / lane.rowH)];
   const tt = $("#tooltip");
   if (!row) { tt.hidden = true; return; }
   const t = tOf(e.offsetX), tol = 6 / S.pps;
-  const near = (list) => list.filter((n) => n.row === row && Math.abs(n.t - t) < tol).sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t))[0];
+  const near = (list) => list.filter((n) => visRow(n.row) === row && Math.abs(n.t - t) < tol).sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t))[0];
   const h = near(hits), r = S.showRef && reference ? near(reference) : null;
   if (S.hoverHit !== h) { S.hoverHit = h || null; redraw(); }
   const lines = [];
@@ -573,7 +591,7 @@ export function hoverRoll(lane, e) {
     lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除${canFindSimilar(h) ? " · F 找相似" : ""} · G 找漏检`);
   }
   if (r) lines.push(`参考  ${fmtTime(r.t)}  ${r.name}${r.status === "miss" ? "  [漏报]" : ""}`);
-  const rv = rvOpen() ? rvItems().find((it) => rvRow(it) === row && Math.abs(it.t - t) < tol) : null;
+  const rv = rvOpen() ? rvItems().find((it) => visRow(rvRow(it)) === row && Math.abs(it.t - t) < tol) : null;
   if (rv) lines.push(`待确认  ${(RV_KIND[rv.kind]?.label || rv.kind)}：${rvSuggestion(rv)} · ${rv.note}`);
   if (!lines.length) { tt.hidden = true; return; }
   lines.push(`小节 ${barAt(t)}`);
@@ -592,8 +610,9 @@ export function barAt(t) {
 
 // Linear drum staff. step 0 = bottom line (E4); positions follow common drum notation.
 export const STAFF = {
-  kick: { step: 1 }, tom_low: { step: 3 }, snare: { step: 5 }, cross_stick: { step: 5, x: true }, tom_mid: { step: 6 }, tom_high: { step: 7 },
-  ride: { step: 8, x: true }, hh_closed: { step: 9, x: true }, hh_open: { step: 9, x: true, open: true },
+  kick: { step: 1 }, hh_pedal: { step: -1, x: true }, tom_low: { step: 3 }, snare: { step: 5 }, snare_ghost: { step: 5 },
+  cross_stick: { step: 5, x: true }, tom_mid: { step: 6 }, tom_high: { step: 7 },
+  ride: { step: 8, x: true }, ride_bell: { step: 8, x: true }, hh_closed: { step: 9, x: true }, hh_open: { step: 9, x: true, open: true },
   crash: { step: 10, x: true }, crash2: { step: 11, x: true }, china: { step: 11, x: true }, splash: { step: 12, x: true },
 };
 
@@ -636,7 +655,7 @@ export function drawScore(c, w, h) {
       c.beginPath();
       c.ellipse(x, y, rx, ry, -0.35, 0, Math.PI * 2);
       c.fill();
-      if (n.row === "snare" && n.vel < 55) { // ghost note
+      if (n.row === "snare_ghost") { // ghost note
         c.font = `${Math.round(ry * 3)}px serif`;
         c.fillText("(", x - rx - 5, y + ry + 1);
         c.fillText(")", x + rx + 1, y + ry + 1);

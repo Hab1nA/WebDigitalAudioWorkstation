@@ -3,7 +3,7 @@ import { DEFAULT_VOL, MASTER, applyMixer, onMixerInput, play, renderTransport, s
 import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, showSameBars, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
 import { initReview, onReviewKey, rvInitState, toggleReview } from "./review.js";
 import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
-import { $, S, STATUS_COLOR, api, getJSON, redraw, setStatus, tOf, viewSec } from "./state.js";
+import { $, S, STATUS_COLOR, api, getJSON, groupsInit, redraw, saveGroups, setStatus, tOf, viewSec } from "./state.js";
 import { loadTemplates } from "./templates.js";
 import { buildLanes, render, resize } from "./timeline.js";
 import { initEditor, toggleEditor } from "./editor.js";
@@ -100,6 +100,9 @@ export function init() {
   $("#undo").onclick = () => undoEdit();
   $("#redo").onclick = () => redoEdit();
   $("#show-ref").onchange = (e) => { S.showRef = e.target.checked; e.target.blur(); redraw(); };
+  groupsInit();
+  $("#empty-rows").checked = S.showEmptyRows;
+  $("#empty-rows").onchange = (e) => { S.showEmptyRows = e.target.checked; e.target.blur(); saveGroups(); if (S.song) buildLanes(); };
   $("#teach").onchange = (e) => e.target.blur();
   try { $("#snap").checked = localStorage.getItem("drumscribe.snap") !== "0"; } catch {}
   $("#snap").onchange = (e) => { e.target.blur(); try { localStorage.setItem("drumscribe.snap", e.target.checked ? "1" : "0"); } catch {} };

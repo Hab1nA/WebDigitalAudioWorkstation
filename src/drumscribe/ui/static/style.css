@@ -328,3 +328,8 @@ body.view-library #library { display: block; }
 #keyshelp dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 #keyshelp dt { color: var(--accent); font-family: ui-monospace, monospace; }
 #keyshelp dd { margin: 0; color: var(--text); }
+
+/* editor row groups: ▾ / ▸ before the first row of a family */
+.rowlabels .gtog { display: inline-block; width: 12px; color: #8a90a0; font-weight: normal; cursor: pointer; }
+.rowlabels .gtog:hover { color: #e6e9f0; }
+.rowlabels .gtog.blank { cursor: inherit; }

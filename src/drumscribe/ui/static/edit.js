@@ -239,7 +239,9 @@ export function gridSnap(t, alt = false) {
 export function openAddMenu(row, t, x, y, grid = false) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
-  const label = Object.entries(S.song.label_rows).find(([l, r]) => r === row && l === row)?.[0] || row;
+  // a collapsed group's row ("g:snare") adds its first label; the menu lists the whole family either way
+  const label = row.startsWith("g:") ? S.song.groups.find((g) => `g:${g.id}` === row).rows[0]
+    : Object.entries(S.song.label_rows).find(([l, r]) => r === row && l === row)?.[0] || row;
   const fam = Object.entries(S.song.vocab).find(([, ls]) => ls.includes(label))?.[0];
   const labels = fam ? S.song.vocab[fam] : [label];
   const m = document.createElement("div");
