@@ -1,0 +1,56 @@
+[
+  {
+    "label": "crash1",
+    "t": 159.1,
+    "next_gap": 0.21999999999999886,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "crash1",
+    "t": 176.9,
+    "next_gap": 0.09999999999999432,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "crash1",
+    "t": 195.12,
+    "next_gap": 0.19999999999998863,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "crash2",
+    "t": 124.38,
+    "next_gap": 0.35999999999999943,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "crash2",
+    "t": 167.25,
+    "next_gap": 0.21000000000000796,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "crash2",
+    "t": 179.24,
+    "next_gap": 0.19999999999998863,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "ride",
+    "t": 55.6,
+    "next_gap": 0.22999999999999687,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "ride",
+    "t": 66.11,
+    "next_gap": 0.21999999999999886,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  },
+  {
+    "label": "ride",
+    "t": 115.39,
+    "next_gap": 0.21999999999999886,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/ENDROLL feat. SennaRin, Hiroyuki SAWANO/drums.BS-Roformer-SW.wav"
+  }
+]

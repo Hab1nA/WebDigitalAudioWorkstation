@@ -1,0 +1,56 @@
+[
+  {
+    "label": "tom_himid",
+    "t": 89.42176870748298,
+    "next_gap": 0.038231292517011184,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_himid",
+    "t": 119.06,
+    "next_gap": 0.1700000000000017,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_himid",
+    "t": 166.3,
+    "next_gap": 0.07999999999998408,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_lowmid",
+    "t": 113.61,
+    "next_gap": 0.1700000000000017,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_lowmid",
+    "t": 147.74,
+    "next_gap": 0.09000000000000341,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_lowmid",
+    "t": 184.84,
+    "next_gap": 0.07999999999998408,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "floor_hi",
+    "t": 21.16,
+    "next_gap": 0.14999999999999858,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "floor_hi",
+    "t": 91.04,
+    "next_gap": 0.1599999999999966,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "floor_hi",
+    "t": 130.29,
+    "next_gap": 0.15000000000000568,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/04. いつだって僕らは/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  }
+]

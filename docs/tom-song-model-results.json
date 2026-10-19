@@ -1,0 +1,352 @@
+{
+  "results": [
+    {
+      "song": "itsudatte",
+      "classes": [
+        "tom_high",
+        "tom_low",
+        "tom_mid"
+      ],
+      "counts": {
+        "tom_high": 30,
+        "tom_low": 118,
+        "tom_mid": 21
+      },
+      "tom_hits": 183,
+      "folds": 4,
+      "metrics": {
+        "none": {
+          "balanced_accuracy": 0.7722894807640571,
+          "accuracy": 0.8579881656804734,
+          "recall": {
+            "tom_high": 0.5666666666666667,
+            "tom_low": 0.940677966101695,
+            "tom_mid": 0.8095238095238095
+          },
+          "n": 507
+        },
+        "F": {
+          "balanced_accuracy": 0.6837144650703971,
+          "accuracy": 0.7593688362919132,
+          "recall": {
+            "tom_high": 0.5222222222222223,
+            "tom_low": 0.8305084745762712,
+            "tom_mid": 0.6984126984126984
+          },
+          "n": 507
+        },
+        "spec": {
+          "balanced_accuracy": 0.6760649269123845,
+          "accuracy": 0.747534516765286,
+          "recall": {
+            "tom_high": 0.5666666666666667,
+            "tom_low": 0.8107344632768362,
+            "tom_mid": 0.6507936507936508
+          },
+          "n": 507
+        },
+        "F+spec": {
+          "balanced_accuracy": 0.6851851851851851,
+          "accuracy": 0.7633136094674556,
+          "recall": {
+            "tom_high": 0.5555555555555556,
+            "tom_low": 0.8333333333333334,
+            "tom_mid": 0.6666666666666666
+          },
+          "n": 507
+        },
+        "F+pitch": {
+          "balanced_accuracy": 0.6942426688189401,
+          "accuracy": 0.7731755424063116,
+          "recall": {
+            "tom_high": 0.5555555555555556,
+            "tom_low": 0.844632768361582,
+            "tom_mid": 0.6825396825396826
+          },
+          "n": 507
+        },
+        "spec+pitch": {
+          "balanced_accuracy": 0.6659044031925387,
+          "accuracy": 0.7593688362919132,
+          "recall": {
+            "tom_high": 0.5555555555555556,
+            "tom_low": 0.8389830508474576,
+            "tom_mid": 0.6031746031746031
+          },
+          "n": 507
+        },
+        "F+spec+pitch": {
+          "balanced_accuracy": 0.6898932831136221,
+          "accuracy": 0.7731755424063116,
+          "recall": {
+            "tom_high": 0.5555555555555556,
+            "tom_low": 0.847457627118644,
+            "tom_mid": 0.6666666666666666
+          },
+          "n": 507
+        }
+      }
+    },
+    {
+      "song": "ittai",
+      "classes": [
+        "tom_high",
+        "tom_low",
+        "tom_mid"
+      ],
+      "counts": {
+        "tom_mid": 8,
+        "tom_low": 26,
+        "tom_high": 10
+      },
+      "tom_hits": 77,
+      "folds": 4,
+      "metrics": {
+        "none": {
+          "balanced_accuracy": 0.42435897435897435,
+          "accuracy": 0.4090909090909091,
+          "recall": {
+            "tom_high": 0.1,
+            "tom_low": 0.4230769230769231,
+            "tom_mid": 0.75
+          },
+          "n": 132
+        },
+        "F": {
+          "balanced_accuracy": 0.35170940170940174,
+          "accuracy": 0.4318181818181818,
+          "recall": {
+            "tom_high": 0.43333333333333335,
+            "tom_low": 0.5384615384615384,
+            "tom_mid": 0.08333333333333333
+          },
+          "n": 132
+        },
+        "spec": {
+          "balanced_accuracy": 0.4087606837606837,
+          "accuracy": 0.4696969696969697,
+          "recall": {
+            "tom_high": 0.4666666666666667,
+            "tom_low": 0.5512820512820513,
+            "tom_mid": 0.20833333333333334
+          },
+          "n": 132
+        },
+        "F+spec": {
+          "balanced_accuracy": 0.28012820512820513,
+          "accuracy": 0.4090909090909091,
+          "recall": {
+            "tom_high": 0.1,
+            "tom_low": 0.6153846153846154,
+            "tom_mid": 0.125
+          },
+          "n": 132
+        },
+        "F+pitch": {
+          "balanced_accuracy": 0.34252136752136747,
+          "accuracy": 0.38636363636363635,
+          "recall": {
+            "tom_high": 0.4666666666666667,
+            "tom_low": 0.4358974358974359,
+            "tom_mid": 0.125
+          },
+          "n": 132
+        },
+        "spec+pitch": {
+          "balanced_accuracy": 0.3079059829059829,
+          "accuracy": 0.36363636363636365,
+          "recall": {
+            "tom_high": 0.26666666666666666,
+            "tom_low": 0.44871794871794873,
+            "tom_mid": 0.20833333333333334
+          },
+          "n": 132
+        },
+        "F+spec+pitch": {
+          "balanced_accuracy": 0.27158119658119656,
+          "accuracy": 0.3939393939393939,
+          "recall": {
+            "tom_high": 0.1,
+            "tom_low": 0.5897435897435898,
+            "tom_mid": 0.125
+          },
+          "n": 132
+        }
+      }
+    },
+    {
+      "song": "starmine",
+      "classes": [
+        "tom_high",
+        "tom_low",
+        "tom_mid"
+      ],
+      "counts": {
+        "tom_high": 17,
+        "tom_mid": 37,
+        "tom_low": 15
+      },
+      "tom_hits": 140,
+      "folds": 4,
+      "metrics": {
+        "none": {
+          "balanced_accuracy": 0.34234234234234234,
+          "accuracy": 0.2318840579710145,
+          "recall": {
+            "tom_high": 0.0,
+            "tom_low": 1.0,
+            "tom_mid": 0.02702702702702703
+          },
+          "n": 207
+        },
+        "F": {
+          "balanced_accuracy": 0.7951716422304657,
+          "accuracy": 0.782608695652174,
+          "recall": {
+            "tom_high": 0.7843137254901961,
+            "tom_low": 0.8444444444444444,
+            "tom_mid": 0.7567567567567568
+          },
+          "n": 207
+        },
+        "spec": {
+          "balanced_accuracy": 0.7352528999587823,
+          "accuracy": 0.6763285024154589,
+          "recall": {
+            "tom_high": 0.7450980392156863,
+            "tom_low": 0.9111111111111111,
+            "tom_mid": 0.5495495495495496
+          },
+          "n": 207
+        },
+        "F+spec": {
+          "balanced_accuracy": 0.7965259377024082,
+          "accuracy": 0.7777777777777778,
+          "recall": {
+            "tom_high": 0.6862745098039216,
+            "tom_low": 0.9555555555555556,
+            "tom_mid": 0.7477477477477478
+          },
+          "n": 207
+        },
+        "F+pitch": {
+          "balanced_accuracy": 0.7820997468056291,
+          "accuracy": 0.7729468599033816,
+          "recall": {
+            "tom_high": 0.7450980392156863,
+            "tom_low": 0.8444444444444444,
+            "tom_mid": 0.7567567567567568
+          },
+          "n": 207
+        },
+        "spec+pitch": {
+          "balanced_accuracy": 0.7447918506742036,
+          "accuracy": 0.6859903381642513,
+          "recall": {
+            "tom_high": 0.7647058823529411,
+            "tom_low": 0.9111111111111111,
+            "tom_mid": 0.5585585585585585
+          },
+          "n": 207
+        },
+        "F+spec+pitch": {
+          "balanced_accuracy": 0.8065948301242418,
+          "accuracy": 0.782608695652174,
+          "recall": {
+            "tom_high": 0.7254901960784313,
+            "tom_low": 0.9555555555555556,
+            "tom_mid": 0.7387387387387387
+          },
+          "n": 207
+        }
+      }
+    },
+    {
+      "song": "whereveryouare",
+      "classes": [
+        "tom_high",
+        "tom_low",
+        "tom_mid"
+      ],
+      "counts": {
+        "tom_high": 30,
+        "tom_low": 29,
+        "tom_mid": 16
+      },
+      "tom_hits": 89,
+      "folds": 4,
+      "metrics": {
+        "none": {
+          "balanced_accuracy": 0.6940613026819923,
+          "accuracy": 0.68,
+          "recall": {
+            "tom_high": 0.36666666666666664,
+            "tom_low": 0.9655172413793104,
+            "tom_mid": 0.75
+          },
+          "n": 225
+        },
+        "F": {
+          "balanced_accuracy": 0.5866379310344828,
+          "accuracy": 0.6266666666666667,
+          "recall": {
+            "tom_high": 0.5666666666666667,
+            "tom_low": 0.8390804597701149,
+            "tom_mid": 0.3541666666666667
+          },
+          "n": 225
+        },
+        "spec": {
+          "balanced_accuracy": 0.6127394636015325,
+          "accuracy": 0.6533333333333333,
+          "recall": {
+            "tom_high": 0.5666666666666667,
+            "tom_low": 0.896551724137931,
+            "tom_mid": 0.375
+          },
+          "n": 225
+        },
+        "F+spec": {
+          "balanced_accuracy": 0.6011653895274585,
+          "accuracy": 0.6355555555555555,
+          "recall": {
+            "tom_high": 0.5111111111111111,
+            "tom_low": 0.896551724137931,
+            "tom_mid": 0.3958333333333333
+          },
+          "n": 225
+        },
+        "F+pitch": {
+          "balanced_accuracy": 0.5867656449553001,
+          "accuracy": 0.6266666666666667,
+          "recall": {
+            "tom_high": 0.5555555555555556,
+            "tom_low": 0.8505747126436781,
+            "tom_mid": 0.3541666666666667
+          },
+          "n": 225
+        },
+        "spec+pitch": {
+          "balanced_accuracy": 0.5939655172413794,
+          "accuracy": 0.6311111111111111,
+          "recall": {
+            "tom_high": 0.5333333333333333,
+            "tom_low": 0.8735632183908046,
+            "tom_mid": 0.375
+          },
+          "n": 225
+        },
+        "F+spec+pitch": {
+          "balanced_accuracy": 0.5872765006385696,
+          "accuracy": 0.6266666666666667,
+          "recall": {
+            "tom_high": 0.5111111111111111,
+            "tom_low": 0.896551724137931,
+            "tom_mid": 0.3541666666666667
+          },
+          "n": 225
+        }
+      }
+    }
+  ]
+}

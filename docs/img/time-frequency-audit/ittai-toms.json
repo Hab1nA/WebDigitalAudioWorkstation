@@ -1,0 +1,56 @@
+[
+  {
+    "label": "tom_himid",
+    "t": 87.31,
+    "next_gap": 0.09000000000000341,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_himid",
+    "t": 150.05,
+    "next_gap": 0.08999999999997499,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_himid",
+    "t": 193.17,
+    "next_gap": 0.0800000000000125,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_lowmid",
+    "t": 68.45,
+    "next_gap": 0.09000000000000341,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_lowmid",
+    "t": 114.99,
+    "next_gap": 0.18000000000000682,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "tom_lowmid",
+    "t": 145.26,
+    "next_gap": 0.0800000000000125,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "floor_hi",
+    "t": 87.83,
+    "next_gap": 0.0799999999999983,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "floor_hi",
+    "t": 185.8,
+    "next_gap": 0.1699999999999875,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  },
+  {
+    "label": "floor_hi",
+    "t": 191.11,
+    "next_gap": 0.1699999999999875,
+    "source": "/Users/andy/dev/python/drum-transcriber/work/03. 一体いつから/drumsep/drums.BS-Roformer-SW_(toms)_MDX23C-DrumSep-aufr33-jarredou.wav"
+  }
+]
