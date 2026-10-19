@@ -412,24 +412,47 @@ def add_edit(song_id: str, req: Op):
         op[key] = _snap_onset(d, op[key])
     if req.op == "grid":
         op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
+    if req.op in ("delete", "label"):
+        _record_label(d, op)
     if req.op == "review":
-        keep = ("kind", "t", "family", "label", "accept")
+        keep = ("kind", "t", "family", "label", "accept", "action", "from", "teach")
         op = {"op": "review", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
         for it in op["items"]:
             if it.get("kind") not in review.KINDS or not isinstance(it.get("t"), (int, float)):
                 raise HTTPException(400, f"bad review item {it}")
-            if it["kind"] == "missed" and it.get("accept"):
+            if it["kind"] == "same_bar" and it.get("action") not in ("add", "delete", "relabel"):
+                raise HTTPException(400, f"same_bar item without its action: {it}")
+            if (it["kind"] == "missed" or it.get("action") == "add") and it.get("accept"):
                 it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
     if req.op == "batch":
         keep = ("op", "t", "family", "label", "teach")
         op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
         if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") for it in op["items"]):
             raise HTTPException(400, "batch items need t and family")
+        _record_label(d, *op["items"])
     try:
         revision.push(d, op)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return data.song_payload(d)
+
+
+def _record_label(song_dir: Path, *ops: dict) -> None:
+    """Deletes / relabels also record the label the hit had (deletes: "label", relabels: "from"), so the same fix
+    can be offered in similar bars (samebars.py); replay does not need it."""
+    from .. import revision
+
+    tr, info, _ = revision.apply(song_dir, Transcription.load(data.transcription_path(song_dir)))
+    hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
+    for op in ops:
+        near = [h for h in hits if h["family"] == op.get("family") and abs(h["t"] - op["t"]) <= 0.04]
+        if not near:
+            continue
+        h = min(near, key=lambda h: abs(h["t"] - op["t"]))
+        if op["op"] == "delete":
+            op["label"] = h["label"]
+        elif op["op"] == "label":
+            op["from"] = h["label"]
 
 
 class SimilarReq(BaseModel):

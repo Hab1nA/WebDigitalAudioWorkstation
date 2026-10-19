@@ -47,7 +47,18 @@ export function applyPayload(request, msg) {
 export function editOp(op, msg) {
   closeLabelMenu();
   setStatus("处理中…");
-  return applyPayload(() => postJSON("/edits", op), msg);
+  return applyPayload(() => postJSON("/edits", op), msg).then(() => {
+    // same fix in similar bars (samebars.py): say so, B opens them in the to-confirm list
+    if (!["add", "delete", "label", "batch"].includes(op.op)) return;
+    const n = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar").length;
+    if (n) setStatus(`${$("#status").textContent} · 同样的改法还可用于 ${n} 个相似小节（按 B 查看）`);
+  });
+}
+
+export function showSameBars() {
+  const items = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar");
+  if (!items.length) { setStatus("上一步修改没有相似小节"); return; }
+  showSimilarGroup(items.some((it) => it.level === "high") ? "same_bar_high" : "same_bar_low");
 }
 
 export function setLabel(hit, label, invertTeach = false) {

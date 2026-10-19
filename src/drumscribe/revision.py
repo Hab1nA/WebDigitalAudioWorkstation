@@ -7,10 +7,12 @@ forward, and a new op drops everything after head. The original transcription is
 
 Ops (all carry "ts", the wall-clock time they were made, for counting effort):
     {"op": "add",    "t": s, "label": L}                              add a hit the detector missed
-    {"op": "delete", "t": s, "family": F}                             remove the hit of family F nearest to t
+    {"op": "delete", "t": s, "family": F, "label": L}                 remove the hit of family F nearest to t (L: its
+                                                                      label, recorded for samebars.py)
     {"op": "move",   "t": s, "family": F, "to": s2}                   move it to s2
-    {"op": "label",  "t": s, "family": F, "label": L, "teach": bool}  relabel; teach=True also makes it a
-                                                                      sample the song model learns from
+    {"op": "label",  "t": s, "family": F, "label": L, "teach": bool,  relabel; teach=True also makes it a
+     "from": L0}                                                      sample the song model learns from (L0: the
+                                                                      label it had, recorded for samebars.py)
     {"op": "batch",  "items": [label / delete ops]}                   several hits changed at once (box-select in the
                                                                       editor): one step to undo
     {"op": "grid",   "scale": 1 | 2 | 0.5, "bar_shift": k}            tempo x2 / half and bar-line shift
@@ -20,7 +22,9 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
                                 "to": s2}, ...]}                        doubt / offbeat_hat: accept deletes the hit;
                                                                       missed / floor_tom / gap: accept adds L (at "to",
                                                                       the snapped time); model / similar: accept teaches L,
-                                                                      reject teaches the hit's own label; other
+                                                                      reject teaches the hit's own label; same_bar:
+                                                                      accept does its "action" (add / delete / relabel,
+                                                                      "teach" as the fix it copies); other
                                                                       rejections change nothing but are not listed
                                                                       again
 Saving is atomic (temp file + rename) and serialized per song; the version before each save is kept in
@@ -51,6 +55,7 @@ IDLE = 120  # s; a longer pause between two edits counts as a break, not checkin
 BEATS_PER_BAR = 4
 ADD_KINDS = {"missed", "floor_tom", "gap"}  # review kinds whose acceptance adds a hit (review.py)
 RELABEL_KINDS = {"model", "similar"}  # review kinds that relabel a hit (accept / reject both teach)
+SAME_BAR = "same_bar"  # review kind carrying its own action: add / delete / relabel (samebars.py)
 BATCH_OPS = ("label", "delete")
 
 
@@ -245,6 +250,20 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
         if kind == "review":
             for it in op["items"]:
                 reviewed.append(it)
+                if it["kind"] == SAME_BAR:
+                    if not it.get("accept"):
+                        continue
+                    if it.get("action") == "add":
+                        items.append(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
+                        continue
+                    i = _find(items, it["t"], it.get("family"))
+                    if i is None:
+                        stale += 1
+                    elif it.get("action") == "delete":
+                        items.pop(i)
+                    else:
+                        _relabel(items[i], it["label"], bool(it.get("teach")))
+                    continue
                 if it["kind"] in ADD_KINDS:
                     if it.get("accept"):
                         # "to": the flag's time snapped to the onset (the flag's own "t" identifies the decision)

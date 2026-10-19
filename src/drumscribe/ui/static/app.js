@@ -1,6 +1,6 @@
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { DEFAULT_VOL, MASTER, applyMixer, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
-import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
+import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, showSameBars, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
 import { initReview, onReviewKey, rvInitState, toggleReview } from "./review.js";
 import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
 import { $, S, STATUS_COLOR, api, getJSON, redraw, setStatus, tOf, viewSec } from "./state.js";
@@ -163,6 +163,7 @@ export function init() {
     else if (e.key === "l" || e.key === "L") toggleLoop();
     else if (e.key === "x" || e.key === "X") toggleConsole();
     else if (e.key === "r" || e.key === "R") toggleReview();
+    else if (e.key === "b" || e.key === "B") showSameBars();
     else if (e.key === "s" || e.key === "S") toggleScore();
     else if (e.key === "e" || e.key === "E") toggleEditor();
     else if (e.key === "[" || e.key === "]") {

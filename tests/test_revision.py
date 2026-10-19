@@ -254,3 +254,59 @@ class GapTests(unittest.TestCase):
         added = [(h.time, h.fine) for h, i in zip(tr.hits, info) if i["source"] == "added"]
         self.assertEqual(added, [(self.missed[0], "hh_closed")])
         self.assertEqual(len(state["reviewed"]), 2)
+
+
+class SameBarTests(unittest.TestCase):
+    """Same fix in similar bars (samebars.py): 4 bars of a kick / snare / 8th-hat groove, bar 3 is a fill."""
+
+    def setUp(self):
+        self.bars = [{"start": 2.0 * b, "end": 2.0 * b + 2, "beats": [2.0 * b + 0.5 * j for j in range(4)],
+                      "subdivs": [4] * 4} for b in range(4)]
+        self.hits = []
+        for b in range(4):
+            s = 2.0 * b
+            if b == 3:  # fill: toms on every 8th
+                self.hits += [{"t": s + 0.25 * k, "label": "tom_high", "family": "tom"} for k in range(8)]
+                continue
+            self.hits += [{"t": s + 0.25 * k, "label": "hh_closed", "family": "hihat"} for k in range(8)]
+            self.hits += [{"t": s, "label": "kick", "family": "kick"}, {"t": s + 1.0, "label": "kick", "family": "kick"},
+                          {"t": s + 0.5, "label": "snare", "family": "snare"}, {"t": s + 1.5, "label": "snare", "family": "snare"}]
+
+    def test_relabel_is_offered_in_the_similar_bars_only(self):
+        from drumscribe import samebars
+
+        # the user made the "and" of beat 4 in bar 1 an open hat
+        hits = [dict(h, label="hh_open") if abs(h["t"] - 1.75) < 1e-6 and h["family"] == "hihat" else h for h in self.hits]
+        log = {"ops": [{"op": "label", "t": 1.75, "family": "hihat", "label": "hh_open", "from": "hh_closed", "teach": False}], "head": 1}
+        items = samebars.items(hits, self.bars, log)
+        self.assertEqual(sorted(it["t"] for it in items), [3.75, 5.75])
+        self.assertTrue(all(it["action"] == "relabel" and it["from"] == "hh_closed" and it["label"] == "hh_open"
+                            and it["level"] == "high" for it in items))
+
+    def test_add_and_delete(self):
+        from drumscribe import samebars
+
+        hits = self.hits + [{"t": 1.25, "label": "kick", "family": "kick"}]
+        log = {"ops": [{"op": "add", "t": 1.25, "label": "kick"}], "head": 1}
+        self.assertEqual(sorted(it["t"] for it in samebars.items(hits, self.bars, log)), [3.25, 5.25])
+        hits = [h for h in self.hits if not (abs(h["t"] - 1.5) < 1e-6 and h["family"] == "snare")]
+        log = {"ops": [{"op": "delete", "t": 1.5, "family": "snare", "label": "snare"}], "head": 1}
+        items = samebars.items(hits, self.bars, log)
+        self.assertEqual(sorted((it["t"], it["action"]) for it in items), [(3.5, "delete"), (5.5, "delete")])
+        # a later review op does not hide the fix it is about
+        log["ops"].append({"op": "review", "items": [{"kind": "same_bar", "t": 3.5, "family": "snare", "accept": True}]})
+        log["head"] = 2
+        self.assertEqual(len(samebars.items(hits, self.bars, log)), 2)
+
+    def test_accepted_offers_replay(self):
+        d = Path(tempfile.mkdtemp())
+        hits = [Hit(0.5, "hihat", 90, 0.8, fine="hh_closed"), Hit(1.0, "snare", 90, 0.8), Hit(1.5, "kick", 90, 0.8)]
+        base = Transcription("x.wav", hits, [], [])
+        (d / "edits.json").write_text(json.dumps({"ops": [{"op": "review", "items": [
+            {"kind": "same_bar", "t": 0.5, "family": "hihat", "label": "hh_open", "from": "hh_closed", "action": "relabel", "accept": True},
+            {"kind": "same_bar", "t": 1.0, "family": "snare", "label": "snare", "action": "delete", "accept": True},
+            {"kind": "same_bar", "t": 1.5, "family": "kick", "label": "kick", "action": "delete", "accept": False},
+            {"kind": "same_bar", "t": 2.0, "family": "kick", "label": "kick", "action": "add", "accept": True}]}], "head": 1}))
+        tr, info, _ = revision.apply(d, base)
+        self.assertEqual([(h.time, h.fine) for h in tr.hits], [(0.5, "hh_open"), (1.5, "kick"), (2.0, "kick")])
+        self.assertEqual([i["source"] for i in info], ["set", "base", "added"])

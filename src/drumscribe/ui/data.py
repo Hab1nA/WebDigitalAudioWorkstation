@@ -160,7 +160,7 @@ def song_payload(song_dir: Path) -> dict:
         "masks": masks,
         "edits": revision.summary(revision.load(song_dir)),
         "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed,
-                                    model, LABEL_NAME, bar_list),
+                                    model, LABEL_NAME, bar_list, revision.load(song_dir)),
         "model_suggestions": len(model),
         "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None},
         "vocab": smp.VOCAB,

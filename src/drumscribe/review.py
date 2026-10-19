@@ -22,6 +22,9 @@ Kinds (each suggests one edit; nothing is applied until the user accepts it):
     gap          grid positions most like a missed stroke the user added      -> add that stroke
                  (gaps.py, "找漏检"); accepted ones join the seeds, so the
                  list re-ranks as the user confirms
+    same_bar     the last add / delete / relabel, offered in the bars whose -> the same change there
+                 pattern looks like the edited bar's (samebars.py, "high"
+                 from 0.85 similarity)
 
 Calibration: doubt flags were real false positives 73-94% of the time and missed flags real misses ~80%
 (docs/stage3-exemplars.md). Off-beat kick hats on the 9 benchmark songs: 48% real false positives overall,
@@ -44,7 +47,7 @@ import soundfile as sf
 from . import templates as tpl
 from .events import Transcription
 
-KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring", "similar", "gap")
+KINDS = ("doubt", "missed", "offbeat_hat", "model", "floor_tom", "crash_ring", "similar", "gap", "same_bar")
 HF_HOP = 220 / 22050  # >6 kHz attack envelope of the drum stem
 WEAK_ATTACK = 4.0  # dB: below this an off-beat cymbal on a kick is most likely ADTOF's co-occurrence guess
 RING_DROP = 3.0  # dB weaker attack than the crash one 8th earlier = its ring
@@ -261,7 +264,8 @@ def _gap_items(song_dir: Path, hits: list[dict], bars: list[dict], decided: list
 
 
 def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: list[float], decided: list[dict],
-               model: list[dict] | None = None, names: dict[str, str] | None = None, bars: list[dict] | None = None) -> dict:
+               model: list[dict] | None = None, names: dict[str, str] | None = None, bars: list[dict] | None = None,
+               log: dict | None = None) -> dict:
     """Pending to-confirm items for the revised hits (viewer dicts: t / family / label / conf / source)."""
     checks, tpl_state = _template_checks(song_dir, base)
     by_fam: dict[str, np.ndarray] = {}
@@ -288,6 +292,9 @@ def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: lis
     items += _similar_items(song_dir, hits, names or {})
     items += _floor_toms(song_dir, hits)
     items += _gap_items(song_dir, hits, bars or [], decided, names or {})
+    if log is not None:
+        from . import samebars
+        items += samebars.items(hits, bars or [], log)
 
     def is_decided(it: dict) -> bool:
         return any(d["kind"] == it["kind"] and d.get("family") == it["family"] and abs(d["t"] - it["t"]) <= DECIDED

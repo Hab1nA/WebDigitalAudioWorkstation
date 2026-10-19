@@ -18,8 +18,9 @@ export const RV_KIND = {
   crash_ring: { label: "crash 余音？", color: "#f5c542" },
   similar: { label: "相似", color: "#ff7ad9" },
   gap: { label: "找漏检", color: "#9be15d" },
+  same_bar: { label: "相似小节", color: "#4fc3f7" },
 };
-export const RV_GROUPS = [["all", "全部"], ["similar", "找相似"], ["gap", "找漏检"], ["model_high", "模型建议·高把握"], ["model_low", "模型建议·低把握"], ["doubt", "存疑"],
+export const RV_GROUPS = [["all", "全部"], ["similar", "找相似"], ["gap", "找漏检"], ["same_bar_high", "相似小节·很像"], ["same_bar_low", "相似小节·较像"], ["model_high", "模型建议·高把握"], ["model_low", "模型建议·低把握"], ["doubt", "存疑"],
   ["missed", "可能漏报"], ["floor_tom", "漏了落地嗵？"], ["crash_ring", "crash 余音？"], ["offbeat_high", "反拍假镲·起音弱"], ["offbeat_low", "反拍假镲·起音强"]];
 export const RV_SRC = [["drums", "鼓轨"], ["sub", "对应子轨"], ["mix", "原曲"]];
 export const RV_PRE = 0.6, RV_POST = 0.5; // audition window around the flagged time (s)
@@ -27,7 +28,7 @@ export const RV_PRE = 0.6, RV_POST = 0.5; // audition window around the flagged 
 export const rvKey = (it) => `${it.kind}|${it.family}|${it.t}`;
 // a kind this page does not know yet (e.g. a newer server): shown plainly instead of breaking the list
 const rvKind = (it) => RV_KIND[it.kind] || { label: it.kind, color: "#8a90a0" };
-export const rvGroup = (it) => (it.kind === "offbeat_hat" ? `offbeat_${it.level}` : it.kind === "model" ? `model_${it.level}` : it.kind);
+export const rvGroup = (it) => (["offbeat_hat", "model", "same_bar"].includes(it.kind) ? `${it.kind === "offbeat_hat" ? "offbeat" : it.kind}_${it.level}` : it.kind);
 // the row a to-confirm mark sits on: the hit's current label (a model suggestion is about changing it)
 export const rvRow = (it) => S.song.label_rows[it.from || it.label] || it.from || it.label;
 export const rvItems = () => S.song?.review?.items || [];
@@ -154,7 +155,9 @@ export async function rvAudition(it) {
 
 export function rvDecide(items, accept, msg) {
   if (!items.length) return;
-  const op = { op: "review", items: items.map((it) => ({ kind: it.kind, t: it.t, family: it.family, label: it.label, accept })) };
+  // a same-bar offer carries its own change (add / delete / relabel), which replay needs
+  const op = { op: "review", items: items.map((it) => ({ kind: it.kind, t: it.t, family: it.family, label: it.label, accept,
+    ...(it.kind === "same_bar" ? { action: it.action, ...(it.from ? { from: it.from, teach: it.teach } : {}) } : {}) })) };
   for (const it of items) S.rv.checked.delete(rvKey(it));
   // the decided item leaves the list, so the selection index now points at the next one
   if (items.some((it) => rvKey(it) === S.rv.sel)) S.rv.sel = null;
