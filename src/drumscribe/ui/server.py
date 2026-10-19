@@ -218,17 +218,24 @@ def _cache(song_id: str) -> Path:
 def peaks(song_id: str, src: str):
     """Int8 pairs (min, max) per 1/PEAKS_PER_SEC s, mono."""
     path = _source(song_id, src)
-    cache = _cache(song_id) / f"peaks.{src}.bin"
+    # v2: frame k is exactly [k, k+1) / PEAKS_PER_SEC s. v1 used a whole-sample hop (sr // PEAKS_PER_SEC = 220 at
+    # 44.1 kHz instead of 220.5), so the waveform ran 0.23 % slow against the grid: 0.14 s late at 1:00.
+    cache = _cache(song_id) / f"peaks.v2.{src}.bin"
     if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
         y, sr = sf.read(path, dtype="float32", always_2d=True)
-        y = y.mean(1)
-        hop = sr // PEAKS_PER_SEC
-        n = len(y) // hop
-        frames = y[: n * hop].reshape(n, hop)
-        scale = 127 / max(1e-6, float(np.max(np.abs(frames))))
-        pk = np.stack([frames.min(1), frames.max(1)], 1) * scale
-        cache.write_bytes(np.clip(np.round(pk), -127, 127).astype(np.int8).tobytes())
+        cache.write_bytes(waveform_peaks(y.mean(1), sr).tobytes())
     return Response(cache.read_bytes(), media_type="application/octet-stream")
+
+
+def waveform_peaks(y: np.ndarray, sr: int) -> np.ndarray:
+    """(frames, 2) int8 min / max of mono y; frame k covers [k, k+1) / PEAKS_PER_SEC s for any sample rate."""
+    n = int(len(y) * PEAKS_PER_SEC // sr)
+    if not n:
+        return np.zeros((0, 2), np.int8)
+    starts = np.round(np.arange(n) * sr / PEAKS_PER_SEC).astype(int)
+    lo, hi = np.minimum.reduceat(y, starts), np.maximum.reduceat(y, starts)
+    scale = 127 / max(1e-6, float(max(-lo.min(), hi.max())))
+    return np.clip(np.round(np.stack([lo, hi], 1) * scale), -127, 127).astype(np.int8)
 
 
 @lru_cache(maxsize=8)
