@@ -6,7 +6,16 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const fmtDur = (s) => (s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 const STATUS = { queued: "排队中", running: "处理中", done: "完成", failed: "失败", cancelled: "已取消", interrupted: "中断" };
 
-const L = { songs: [], jobs: [], stages: [], stats: {}, statsLoading: new Set(), timer: null, onOpen: null, filter: "" };
+const SORTS = {
+  touched: ["最近修改", (a, b) => (b.touched || 0) - (a.touched || 0)],
+  created: ["导入时间", (a, b) => (b.created || 0) - (a.created || 0)],
+  title: ["名称", (a, b) => titleOf(a).localeCompare(titleOf(b), ["ja", "zh"], { numeric: true, sensitivity: "base" })],
+};
+const titleOf = (s) => s.title || s.id;
+const storedSort = () => { try { return localStorage.getItem("drumscribe.librarySort"); } catch { return null; } };
+
+const L = { songs: [], jobs: [], stages: [], stats: {}, statsLoading: new Set(), timer: null, onOpen: null, filter: "",
+            sort: SORTS[storedSort()] ? storedSort() : "touched" };
 
 export function libraryOpen() { return document.body.classList.contains("view-library"); }
 
@@ -17,6 +26,8 @@ export function initLibrary({ onOpen }) {
     <div class="libhead">
       <h1>曲目库</h1>
       <input id="libfilter" type="search" placeholder="搜索曲目" autocomplete="off">
+      <label class="libsort">排序 <select id="libsort">${Object.entries(SORTS).map(([k, [n]]) =>
+        `<option value="${k}" ${k === L.sort ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <span style="flex:1"></span>
       <label class="libimport">＋ 导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff" multiple hidden></label>
     </div>
@@ -26,6 +37,11 @@ export function initLibrary({ onOpen }) {
     <div id="libdrop" hidden><div>松开以导入</div></div>`;
   $("#libfile").onchange = (e) => { importFiles([...e.target.files]); e.target.value = ""; };
   $("#libfilter").oninput = (e) => { L.filter = e.target.value.trim().toLowerCase(); renderSongs(); };
+  $("#libsort").onchange = (e) => {
+    L.sort = e.target.value;
+    try { localStorage.setItem("drumscribe.librarySort", L.sort); } catch {}
+    renderSongs();
+  };
   el.addEventListener("click", onClick);
   el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".libcard")) onClick(e); });
   // drag & drop anywhere on the page while the library is shown
@@ -134,7 +150,8 @@ function cardHTML(s) {
   const facts = [fmtDur(s.duration), st?.bpm ? `${st.bpm} BPM` : null, st ? `${st.bars} 小节` : null].filter(Boolean).join(" · ");
   const progress = s.edits?.ops ? `人工修改 ${s.edits.ops} 次${s.edits.minutes ? ` · 实际校对约 ${s.edits.minutes} 分钟` : ""}` : "还没有人工修改";
   return `<div class="libcard ${busy ? "busy" : ""}" data-song="${esc(s.id)}" tabindex="0">
-    <div class="ctitle">${esc(s.id)}</div>
+    <div class="ctitle"><span>${esc(titleOf(s))}</span>${s.stages?.transcription && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">✎</button>` : ""}</div>
+    ${titleOf(s) !== s.id ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
     <div class="cbadges">${s.has_reference ? `<span class="badge ref" title="有你的 MuseScore 参考谱">参考谱</span>` : ""}${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>
     <div class="cfacts">${facts || "&nbsp;"}</div>
     <div class="cchips">${chips}</div>
@@ -143,8 +160,8 @@ function cardHTML(s) {
 }
 
 function renderSongs() {
-  const songs = L.songs.filter((s) => !L.filter || s.id.toLowerCase().includes(L.filter))
-    .sort((a, b) => (b.touched || 0) - (a.touched || 0));
+  const songs = L.songs.filter((s) => !L.filter || s.id.toLowerCase().includes(L.filter) || titleOf(s).toLowerCase().includes(L.filter))
+    .sort(SORTS[L.sort][1]);
   $("#libsongs").innerHTML = songs.length ? songs.map(cardHTML).join("")
     : `<p class="libhint">${L.songs.length ? "没有匹配的曲目" : "还没有曲目：导入一个音频文件开始"}</p>`;
 }
@@ -182,6 +199,8 @@ async function onClick(e) {
     await refresh();
     return;
   }
+  const rn = e.target.closest("[data-rename]");
+  if (rn) { await rename(rn.dataset.rename); return; }
   const open = e.target.closest("[data-open]")?.dataset.open;
   if (open) { L.onOpen(open); return; }
   const card = e.target.closest(".libcard");
@@ -189,4 +208,20 @@ async function onClick(e) {
   const s = L.songs.find((x) => x.id === card.dataset.song);
   if (!s?.stages?.transcription) return; // still importing
   L.onOpen(s.id);
+}
+
+async function rename(id) {
+  const s = L.songs.find((x) => x.id === id);
+  if (!s) return;
+  const title = prompt("新名字（留空恢复成文件夹名）", titleOf(s));
+  if (title == null) return;
+  try {
+    const r = await fetch(`/api/library/${encodeURIComponent(id)}/title`, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+    s.title = (await r.json()).title;
+    renderSongs();
+  } catch (err) {
+    alert(`重命名失败：${err.message}`);
+  }
 }

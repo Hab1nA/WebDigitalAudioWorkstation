@@ -212,7 +212,15 @@ body.view-library #library { display: block; }
   display: flex; flex-direction: column; gap: 6px; min-height: 128px; }
 .libcard:hover, .libcard:focus { border-color: var(--accent); outline: none; }
 .libcard.busy { cursor: default; opacity: 0.75; }
-.libcard .ctitle { font-weight: 600; font-size: 14px; line-height: 1.3; word-break: break-all; }
+.libcard .ctitle { font-weight: 600; font-size: 14px; line-height: 1.3; word-break: break-all;
+  display: flex; align-items: flex-start; gap: 6px; }
+.libcard .ctitle span { flex: 1; }
+.libcard .crename { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 13px; opacity: 0; }
+.libcard:hover .crename, .libcard:focus-within .crename { opacity: 1; }
+.libcard .crename:hover { color: var(--accent); }
+.libcard .cid { color: var(--muted); font-size: 11px; word-break: break-all; margin-top: -4px; }
+.libsort { color: var(--muted); font-size: 12px; }
+#libsort { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
 .libcard .cbadges { display: flex; gap: 6px; min-height: 0; }
 .libcard .badge { font-size: 11px; border-radius: 4px; padding: 0 6px; border: 1px solid; }
 .libcard .badge.ref { color: #4fd08a; border-color: #4fd08a66; }

@@ -75,13 +75,27 @@ def library():
         songs.append(e)
     for sid, job in active.items():  # not transcribed yet
         songs.append({"id": sid, "has_reference": False, "audio_ok": True, "duration": None, "stages": {},
-                      "edits": {"ops": 0, "minutes": 0}, "touched": job["created"], "job": job})
+                      "edits": {"ops": 0, "minutes": 0}, "touched": job["created"], "created": job["created"],
+                      "title": sid, "job": job})
     return {"songs": songs, "jobs": jobs.snapshot(), "stages": jobs.stages()}
 
 
 @app.get("/api/library/{song_id}/stats")
 def library_stats(song_id: str):
     return data.library_stats(_song_dir(song_id))
+
+
+class TitleReq(BaseModel):
+    title: str
+
+
+@app.post("/api/library/{song_id}/title")
+def library_rename(song_id: str, req: TitleReq):
+    """Rename = change the shown name only (title.txt); the work dir and song id stay (see data.display_title)."""
+    try:
+        return {"id": song_id, "title": data.set_title(_song_dir(song_id), req.title)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/library/import")
@@ -484,9 +498,9 @@ def export_revised(song_id: str):
     tr.save(d / "transcription.revised.json")
     bars = quantize(tr)
     write_midi(bars, d / "drums.revised.mid")
-    write_musicxml(bars, d / "score.revised.musicxml", title=f"{song_id} (revised)")
+    write_musicxml(bars, d / "score.revised.musicxml", title=f"{data.display_title(d)} (revised)")
     ly = d / "score.revised.ly"
-    write_lilypond(bars, ly, title=f"{song_id} (revised)")
+    write_lilypond(bars, ly, title=f"{data.display_title(d)} (revised)")
     try:
         pdf = str(render_pdf(ly))
     except Exception as e:  # lilypond missing or failed: MIDI is still useful

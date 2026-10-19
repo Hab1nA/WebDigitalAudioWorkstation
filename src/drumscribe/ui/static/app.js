@@ -35,6 +35,8 @@ export async function loadSong(id) {
   document.title = `${id} · drumscribe`;
   setStatus("加载中…");
   S.song = await getJSON(api(""));
+  $("#songtitle").textContent = S.song.title || id;
+  document.title = `${S.song.title || id} · drumscribe`;
   S.tpl = null;
   S.act = null;
   S.checkIdx = -1;

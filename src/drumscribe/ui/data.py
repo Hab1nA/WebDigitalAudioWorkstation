@@ -40,6 +40,39 @@ def _row(key: str) -> str:
     return COARSE_ROW.get(key, key)
 
 
+def title_path(song_dir: Path) -> Path:
+    return song_dir / "title.txt"
+
+
+def display_title(song_dir: Path) -> str:
+    """The name the user gave the song (library rename); the work dir name otherwise. The dir name stays the song's
+    id: benchmark entries, reference scores and experiment caches all find songs by it."""
+    p = title_path(song_dir)
+    return (p.read_text().strip() if p.exists() else "") or song_dir.name
+
+
+def set_title(song_dir: Path, title: str) -> str:
+    title = " ".join(title.split())
+    if len(title) > 200:
+        raise ValueError("名字太长了")
+    p = title_path(song_dir)
+    if not title or title == song_dir.name:
+        p.unlink(missing_ok=True)  # back to the dir name
+    else:
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(title + "\n")
+        tmp.replace(p)
+    return display_title(song_dir)
+
+
+def _created(song_dir: Path) -> float:
+    """When the song was imported: the work dir's creation time (macOS), else its oldest transcription."""
+    st = song_dir.stat()
+    if getattr(st, "st_birthtime", 0):
+        return st.st_birthtime
+    return min((_mtime(p) for p in song_dir.glob("transcription.*.json")), default=st.st_mtime)
+
+
 def song_dirs() -> list[Path]:
     return sorted(d for d in WORK.iterdir() if d.is_dir() and not d.name.startswith("_") and list(d.glob("transcription.*.json")))
 
@@ -115,7 +148,7 @@ def song_payload(song_dir: Path) -> dict:
 
     return {
         "id": song_dir.name,
-        "title": song_dir.name,
+        "title": display_title(song_dir),
         "rows": ROWS,
         "duration": max([h.time for h in tr.hits] + [bar_list[-1]["end"] if bar_list else 0]) + 2,
         "sources": list(audio_sources(song_dir, tr)),
@@ -203,7 +236,7 @@ def score_info(song_dir: Path, source: str | None = None) -> dict:
         starts = [b.start for bar in bars for b in bar.beats]
         period = bars[-1].beats[-1].end - bars[-1].beats[-1].start
         times = starts + [bars[-1].beats[-1].end + k * period for k in range(64)]
-        return {"available": True, "source": "transcription", "sources": sources, "title": song_dir.name,
+        return {"available": True, "source": "transcription", "sources": sources, "title": display_title(song_dir),
                 "quarter_times": [round(t, 4) for t in times]}
     if not has_ref:
         return {"available": False, "sources": sources}
@@ -245,6 +278,8 @@ def library_entry(song_dir: Path) -> dict:
     touched = max(_mtime(tr_path), _mtime(revision.edits_path(song_dir)))
     return {
         "id": song_dir.name,
+        "title": display_title(song_dir),
+        "created": _created(song_dir),
         "has_reference": has_reference_score(song_dir) or _benchmark_entry(song_dir) is not None,
         "audio_ok": audio.exists(),
         "duration": duration,
