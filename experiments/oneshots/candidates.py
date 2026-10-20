@@ -16,6 +16,7 @@ its sub-stem, its class never transcribed in the song, its sub-stem without any 
 
     .venv/bin/python experiments/oneshots/candidates.py [song ...]        # build + score (about 2 x run_loo per song)
     .venv/bin/python experiments/oneshots/candidates.py --eval [song ...]
+    .venv/bin/python experiments/oneshots/candidates.py --combo [song ...]   # P1b: combined rankers, leave-one-song-out
 """
 
 import json
@@ -219,10 +220,131 @@ def table(rows) -> None:
                   f" | {lim['off_grid']},{lim['near_hit']},{lim['class_never']},{lim['stem_no_hits']}")
 
 
+SINGLE = ("excess", "loo", "model")
+FEATS = {"lr3": ["p_excess", "p_loo", "p_model"],
+         "lr6": ["p_excess", "p_loo", "p_model", "act", "loo_slog", "ex_slog"]}
+
+
+def combo_rows(song: str) -> dict:
+    """{family: {"t", "y", "misses", features...}} for the grid candidates of the "possible miss" hint."""
+    pay = data.song_payload(joint.WORK / song)
+    masks = pay["masks"]
+    inmask = lambda t: any(a <= t < b for a, b in masks)
+    misses = [r for r in pay["reference"] or [] if r["status"] == "miss" and not inmask(r["t"])]
+    act = model_act(song)
+    loo = json.loads((OUT / song / "joint_loo_picked_grid.json").read_text())["rows"]
+    out = {}
+    for fam, stems in STEMS_OF_FAMILY.items():
+        mt = np.array(sorted(r["t"] for r in misses if data.COARSE[r["row"]] == fam))
+        rows = [r for r in loo if not r["existing"] and r["stem"] in stems and not inmask(r["t"])]
+        stem_of = [r["stem"] for r in rows]
+        raw = {"excess": np.array([np.nan_to_num(r["excess"]) for r in rows], float),
+               "loo": np.array([max(r[f"add:{l}"] for l in r["labels"]) for r in rows], float),
+               "model": np.array([act_at(act, r["stem"], r["t"]) for r in rows], float)}
+        f = {"t": np.array([r["t"] for r in rows]), "misses": mt,
+             "y": np.array([bool(len(mt)) and np.min(np.abs(mt - r["t"])) < data.MATCH for r in rows], bool)}
+        for k, v in raw.items():
+            f[f"p_{k}"] = _pct(v, stem_of) if rows else v
+        f["act"] = raw["model"]
+        f["loo_slog"] = np.sign(raw["loo"]) * np.log1p(np.abs(raw["loo"]))
+        f["ex_slog"] = np.sign(raw["excess"]) * np.log1p(np.abs(raw["excess"]))
+        out[fam] = f
+    return out
+
+
+def _metrics(f: dict, sc: np.ndarray) -> dict:
+    from sklearn.metrics import average_precision_score
+
+    y = f["y"]
+    order = np.argsort(-sc, kind="stable")
+    return {"ap": float(average_precision_score(y, sc)) if 0 < y.sum() < len(y) else None,
+            "p10": int(y[order[:10]].sum()), "p20": int(y[order[:TOP]].sum()),
+            "recovered20": matched(f["t"], order, f["misses"], TOP)}
+
+
+def combo(songs: list[str]) -> dict:
+    """Combined rankers vs each single score, grid candidates. Percentile averages need no training; the logistic
+    models are fitted leave-one-song-out (per family, and one pooled over families with a family one-hot)."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+
+    R = {s: combo_rows(s) for s in songs}
+    fams = list(STEMS_OF_FAMILY)
+    scores = {s: {fam: {} for fam in fams} for s in songs}
+    for s in songs:
+        for fam in fams:
+            f, sc = R[s][fam], scores[s][fam]
+            for k in SINGLE:
+                sc[k] = f[f"p_{k}"]
+            sc["avg3"] = (f["p_excess"] + f["p_loo"] + f["p_model"]) / 3
+            sc["avg_loo_model"] = (f["p_loo"] + f["p_model"]) / 2
+            sc["avg_ex_model"] = (f["p_excess"] + f["p_model"]) / 2
+            sc["max_loo_model"] = np.maximum(f["p_loo"], f["p_model"])
+
+    def X(f, feats, fam=None):
+        x = np.column_stack([f[k] for k in feats]) if len(f["y"]) else np.zeros((0, len(feats)))
+        if fam is not None:
+            x = np.column_stack([x] + [np.full(len(x), float(fam == g)) for g in fams])
+        return x
+
+    coefs = {}
+    for name, feats in FEATS.items():
+        for held in songs:
+            train = [s for s in songs if s != held]
+            for fam in fams:  # per family
+                x = np.vstack([X(R[s][fam], feats) for s in train])
+                y = np.concatenate([R[s][fam]["y"] for s in train])
+                sca = StandardScaler().fit(x)
+                m = LogisticRegression(C=1.0, max_iter=2000).fit(sca.transform(x), y)
+                coefs.setdefault(f"{name}/{fam}", []).append(m.coef_[0].round(2).tolist())
+                f = R[held][fam]
+                scores[held][fam][name] = (m.decision_function(sca.transform(X(f, feats))) if len(f["y"]) else f["act"])
+            # pooled over families (family one-hot), one model per held-out song
+            x = np.vstack([X(R[s][fam], feats, fam) for s in train for fam in fams])
+            y = np.concatenate([R[s][fam]["y"] for s in train for fam in fams])
+            sca = StandardScaler().fit(x)
+            m = LogisticRegression(C=1.0, max_iter=2000).fit(sca.transform(x), y)
+            for fam in fams:
+                f = R[held][fam]
+                scores[held][fam][f"{name}_pooled"] = (m.decision_function(sca.transform(X(f, feats, fam)))
+                                                       if len(f["y"]) else f["act"])
+    res = {"songs": songs, "per_song": {}, "coefs": {k: np.mean(v, 0).round(2).tolist() for k, v in coefs.items()}}
+    for s in songs:
+        res["per_song"][s] = {fam: {"misses": len(R[s][fam]["misses"]), "n": len(R[s][fam]["y"]),
+                                    **{k: _metrics(R[s][fam], v) for k, v in scores[s][fam].items()}}
+                              for fam in fams}
+    (OUT / "combo.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
+    return res
+
+
+def combo_table(res: dict) -> None:
+    songs = res["songs"]
+    names = [k for k in res["per_song"][songs[0]]["kick"] if k not in ("misses", "n")]
+    print("pooled over songs: family | ranker | mean AP | P@10 | P@20 | rec@20")
+    for fam in STEMS_OF_FAMILY:
+        for k in names:
+            ms = [res["per_song"][s][fam][k] for s in songs if res["per_song"][s][fam]["misses"]]
+            aps = [m["ap"] for m in ms if m["ap"] is not None]
+            print(f"{fam} | {k} | {np.mean(aps):.3f} | {sum(m['p10'] for m in ms)} | {sum(m['p20'] for m in ms)} | "
+                  f"{sum(m['recovered20'] for m in ms)}")
+    print("\nper song: song | family | misses | ranker AP / P@10 / P@20 / rec@20 ...")
+    for s in songs:
+        for fam in STEMS_OF_FAMILY:
+            r = res["per_song"][s][fam]
+            if not r["misses"]:
+                continue
+            cells = " | ".join(f"{k} {r[k]['ap'] if r[k]['ap'] is None else round(r[k]['ap'], 3)}/{r[k]['p10']}/"
+                               f"{r[k]['p20']}/{r[k]['recovered20']}" for k in names)
+            print(f"{s[:12]} | {fam} | {r['misses']} | {cells}")
+    print("\nmean LR coefficients (standardised):", json.dumps(res["coefs"]))
+
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     songs = args or joint.REF_SONGS
-    if "--eval" in sys.argv:
+    if "--combo" in sys.argv:  # combined rankers on the grid candidates (needs the scored sets above)
+        combo_table(combo(songs))
+    elif "--eval" in sys.argv:
         rows = [evaluate(s) for s in songs]
         table(rows)
     else:
