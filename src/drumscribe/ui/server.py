@@ -194,7 +194,7 @@ def library_job(action: str, ref: JobRef):
 @app.get("/api/songs/{song_id}")
 def song(song_id: str):
     d = _song_dir(song_id)
-    if not data.has_transcription(d):
+    if not data.has_beats(d):
         raise HTTPException(409, "这首歌还没处理到可以打开的阶段")
     payload = data.song_payload(d)
     job = jobs.song_jobs().get(song_id)
@@ -537,7 +537,7 @@ def _record_label(song_dir: Path, *ops: dict) -> None:
     can be offered in similar bars (samebars.py); replay does not need it."""
     from .. import revision
 
-    tr, info, _ = revision.apply(song_dir, Transcription.load(data.transcription_path(song_dir)))
+    tr, info, _ = revision.apply(song_dir, data.base_transcription(song_dir))
     hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
     for op in ops:
         near = [h for h in hits if h["family"] == op.get("family") and abs(h["t"] - op["t"]) <= 0.04]
@@ -648,6 +648,8 @@ def export_revised(song_id: str):
     from ..quantize import quantize
 
     d = _song_dir(song_id)
+    if not data.has_transcription(d):
+        raise HTTPException(409, "这首歌还没有鼓谱")
     tr, _, _ = revision.apply(d, _tr(song_id))
     tr.save(d / "transcription.revised.json")
     bars = quantize(tr)

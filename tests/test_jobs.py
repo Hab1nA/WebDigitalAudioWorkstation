@@ -41,16 +41,16 @@ class JobsTest(unittest.TestCase):
         return job
 
     def test_done_with_stages_and_warnings(self):
-        job = self.run_job("print('[1/3] separating'); print('[fine] x'); print('[warn] 没有细分模型'); print('[export] q')")
+        job = self.run_job("print('[beats] b'); print('[separate] s'); print('[fine] x'); print('[warn] 没有细分模型'); print('[export] q')")
         self.assertEqual((job["status"], job["title"]), ("done", "My Song"))
         self.assertEqual(job["warnings"], ["没有细分模型"])
 
     def test_failure_message_is_the_error_line(self):
-        job = self.run_job("import sys; print('[1/3] s'); print('Traceback ...'); print('[error] 分轨失败：OSError: x'); sys.exit(1)")
+        job = self.run_job("import sys; print('[separate] s'); print('Traceback ...'); print('[error] 分轨失败：OSError: x'); sys.exit(1)")
         self.assertEqual((job["status"], job["stage"], job["error"]), ("failed", "separate", "分轨失败：OSError: x"))
 
     def test_killed_by_signal_is_interrupted_and_resumes_after_restart(self):
-        job = self.run_job("import os, signal; print('[1/3] s', flush=True); os.kill(os.getpid(), signal.SIGTERM)")
+        job = self.run_job("import os, signal; print('[separate] s', flush=True); os.kill(os.getpid(), signal.SIGTERM)")
         self.assertEqual(job["status"], "interrupted")
         jobs._load()  # next server start
         self.assertEqual(jobs._jobs[0]["status"], "queued")
@@ -59,7 +59,7 @@ class JobsTest(unittest.TestCase):
     def test_cancel(self):
         job = jobs.add("song-1")
         job.update(status="running", started=time.time())
-        with fake_cli("import time; print('[1/3] s', flush=True); time.sleep(30)"):
+        with fake_cli("import time; print('[separate] s', flush=True); time.sleep(30)"):
             t = threading.Thread(target=jobs._run, args=(job,))
             t.start()
             while jobs._proc is None:

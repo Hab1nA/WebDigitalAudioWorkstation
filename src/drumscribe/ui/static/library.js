@@ -44,7 +44,7 @@ export function initLibrary({ onOpen }) {
       <label class="libimport">＋ 导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aac,.ogg,.opus,.aiff,.aif" multiple hidden></label>
     </div>
     <p class="libhint">把音频文件拖到这里也可以导入（mp3 / m4a / flac / wav / ogg / aiff，单曲最长 12 分钟）。导入后在后台依次处理：
-      分轨约占歌曲时长的 1.2 倍，完成后就可以打开练习；鼓谱细节还要再处理差不多同样长。</p>
+      节拍几十秒就好，之后就可以打开练习；分轨约为歌曲时长的 1.2 倍，鼓谱细节再差不多同样长，处理好的部分会自动加进来。</p>
     <div id="libnotice"></div>
     <div id="libjobs"></div>
     <div id="libsongs" class="libgrid"></div>
@@ -102,7 +102,7 @@ async function refresh() {
 
 function loadStats() {
   // statistics need the whole song model (≈0.1–0.5 s each): fetch a few at a time, newest songs first
-  const todo = L.songs.filter((s) => s.stages?.transcription && !L.stats[s.id] && !L.statsLoading.has(s.id));
+  const todo = L.songs.filter((s) => s.stages?.beats && !L.stats[s.id] && !L.statsLoading.has(s.id));
   const next = () => {
     const s = todo.shift();
     if (!s) return;
@@ -120,7 +120,7 @@ export function invalidateStats(id) { delete L.stats[id]; }
 
 // expected seconds of each stage for this job: measured seconds per second of audio × the song's length
 const expected = (j, s) => s.rate * (j.duration || 240);
-const PRACTICE_READY = "fine"; // jobs.PRACTICE_READY: stems, beats and a first transcription exist
+const PRACTICE_READY = "separate"; // jobs.PRACTICE_READY: the beats exist (bars, metronome); stems come next
 
 function jobProgress(j) {
   // stage-based estimate: finished stages count fully, the current one by elapsed / expected (capped)
@@ -182,7 +182,7 @@ function renderJobs() {
       <div class="jtop"><b>${esc(j.title || j.song)}</b><span class="jstatus">${STATUS[j.status] || j.status}${stage && j.status === "running" ? ` · ${stage.name}` : ""}${elapsed != null ? ` · ${elapsed} 分钟` : ""}${when}</span><span style="flex:1"></span>${actions}</div>
       <div class="jsteps">${steps}</div>
       ${j.status === "running" || j.status === "queued" ? `<progress max="1" value="${p.toFixed(3)}"></progress>` : ""}
-      ${ready && j.status === "running" ? `<div class="jhint">分轨和节拍已完成，可以打开练习；鼓谱细节还在处理，完成后自动更新</div>` : ""}
+      ${ready && j.status === "running" ? `<div class="jhint">节拍已完成，可以打开练习（小节线、节拍器、循环）；分轨和鼓谱处理好后自动加上</div>` : ""}
       ${j.error ? `<div class="jerr">${esc(j.error)}</div>` : ""}
       ${(j.warnings || []).map((w) => `<div class="jwarn">${esc(w)}</div>`).join("")}
       ${j.log?.length ? `<details><summary>输出</summary><pre>${esc(j.log.slice(-12).join("\n"))}</pre></details>` : ""}
@@ -193,7 +193,7 @@ function renderJobs() {
 function cardHTML(s) {
   const st = L.stats[s.id];
   const busy = s.job && (s.job.status === "queued" || s.job.status === "running");
-  const openable = s.stages?.transcription && !s.broken;
+  const openable = s.stages?.beats && !s.broken;
   const failed = !openable && !busy; // import failed / interrupted / cancelled before the song could be opened
   const prog = s.broken ? `<span class="pending">读取出错：${esc(s.broken)}</span>`
     : busy ? `${STATUS[s.job.status]}${s.job.status === "running" && L.stages.find((x) => x.id === s.job.stage) ? ` · ${L.stages.find((x) => x.id === s.job.stage).name}` : ""}…`
@@ -303,7 +303,7 @@ async function onClick(e) {
   const card = e.target.closest(".libcard");
   if (!card) return;
   const s = L.songs.find((x) => x.id === card.dataset.song);
-  if (!s?.stages?.transcription || s.broken) return; // still importing, or failed before it could be opened
+  if (!s?.stages?.beats || s.broken) return; // still importing, or failed before it could be opened
   L.onOpen(s.id);
 }
 

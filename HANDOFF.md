@@ -55,6 +55,7 @@ DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用
 | `review.py` | 待确认清单（存疑 / 可能漏报 / 反拍假镲），决定记为编辑日志的 `review` 操作 |
 | `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
+| `tempo.py` | 速度图：`beats.json`（跟踪拍点）+ ×2 / ÷2 / 小节线编辑 → 整首歌的拍点和小节线；有鼓时用鼓拟合（与 `quantize` 的网格一致），没鼓时用拍点拟合 |
 | `paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
 | `ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
 | `ui/jobs.py` | 导入队列：后台逐首跑 `drumscribe.cli --dir work/<id>`，进度来自 CLI 的阶段输出、失败原因来自 `[error]` 行，状态存 `work/_jobs.json`；服务停止时中断的任务下次启动自动继续 |
@@ -79,7 +80,8 @@ refactor 计划（每步应用都能跑、编辑日志保持兼容）：
 1. ~~歌曲清单 + 网页导入可靠~~（2026-10-22，`ingest.py`、`paths.py`、`ui/jobs.py`；实测与修复见 `docs/import-risks.md`）：
    上传即检查即转码成 `source.flac`、`song.json`、稳定 id、分阶段打开练习、删除 / 重新处理、中断自动继续、数据根目录。
    还没做：目录按 core / parts/drums 重排、导入时可选不扒鼓谱
-2. **速度图独立**（下一步）：拍点、网格、×2 / ÷2、小节线从鼓转录和鼓的编辑日志里拆成全曲共用（没有鼓的歌也有小节线、节拍器、循环吸附）
+2. ~~**速度图独立**~~（2026-10-22，`tempo.py`，`docs/tempo-map.md`）：导入第一步写 `beats.json`，几秒后就能打开练习；
+   小节覆盖整首歌，没有鼓的歌用拍点拟合恒速；有鼓的 14 首结果逐项不变。`edits.json` 现在是整首歌的编辑日志（速度 + 鼓共用撤销）
 3. 代码目录重排：评测 / 参考谱到 `dev/`；实验性的鼓功能（模板、本曲采样、找漏检、相似小节）收进鼓声部的"实验"开关
 4. 前端拆成核心 / 鼓：轨道类型 = 音频轨、MIDI 轨（带声部）、速度轨
 5. 打磨体验和发布（待定：是否改名；乐队用法倾向"你的 Mac 当服务器、朋友用浏览器"）

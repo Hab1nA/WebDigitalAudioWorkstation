@@ -73,7 +73,9 @@ def _best_subdiv(fracs: list[float], beat_len: float) -> int:
     return min(allowed, key=cost)
 
 
-def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "auto") -> list[Bar]:
+def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "auto", phase: int | None = None) -> list[Bar]:
+    """Bars of drum notes. `phase` (the first bar line's beat index) comes from the song's tempo map when given, so
+    the drum bars line up with the map's bars (tempo.py); otherwise it is voted on this grid."""
     if not tr.hits:
         return []
     if grid_mode not in ("auto", "tracked", "constant"):
@@ -122,6 +124,7 @@ def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "aut
             cell[inst] = max(cell.get(inst, 0), vel)
 
     # Keep fixed meter, but count beats on the repaired absolute grid.
-    phase = bar_phase(grid[:-1], tr.downbeats, beats_per_bar)
+    if phase is None:
+        phase = bar_phase(grid[:-1], tr.downbeats, beats_per_bar)
     starts = ([0] if phase else []) + list(range(phase, n, beats_per_bar)) + [n]
     return [Bar(beats[a:b]) for a, b in zip(starts, starts[1:]) if b > a]

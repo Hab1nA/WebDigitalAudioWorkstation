@@ -160,7 +160,7 @@ export function buildLanes() {
   if (song.sources.includes("mix")) audioTrack("mix", 56);
   for (const src of INSTR.filter((s) => song.sources.includes(s))) audioTrack(src, 44);
   if (song.sources.includes("drums")) audioTrack("drums", 56);
-  midiTrack("hits");
+  if (song.has_drums) midiTrack("hits");
   if (song.reference) midiTrack("ref");
   const stems = STEMS.filter((s) => song.sources.includes(s));
   if (stems.length) {

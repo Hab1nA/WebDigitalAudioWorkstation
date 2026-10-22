@@ -18,9 +18,10 @@ from ..paths import ROOT, WORK
 JOBS = WORK / "_jobs.json"
 AUDIO_EXT = (".flac", ".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif")
 # CLI output line prefix -> stage; seconds per second of audio on an M3 (measured: 4:18 song 612 s, 8:17 song 1275 s)
-STAGES = [("separate", "[1/3]", "分轨", 1.15), ("beats", "[2/3]", "节拍", 0.03), ("transcribe", "[3/3]", "识别击打", 0.03),
-          ("fine", "[fine]", "鼓内分离 + 细分", 1.15), ("export", "[export]", "量化 / 导出", 0.03)]
-PRACTICE_READY = "fine"  # from this stage on the song can be opened: stems, beats and the first transcription exist
+STAGES = [("beats", "[beats]", "节拍", 0.03), ("separate", "[separate]", "分轨", 1.15),
+          ("transcribe", "[transcribe]", "识别击打", 0.03), ("fine", "[fine]", "鼓内分离 + 细分", 1.15),
+          ("export", "[export]", "量化 / 导出", 0.03)]
+PRACTICE_READY = "separate"  # from this stage on the song can be opened: its beats (bars, metronome) exist
 LOG_LINES = 40
 ACTIVE = ("queued", "running")
 

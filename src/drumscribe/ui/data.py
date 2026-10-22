@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import ingest, paths, review, revision, samples as smp, tempo_hint
+from .. import ingest, paths, review, revision, samples as smp, tempo, tempo_hint
 from ..events import Transcription
 from ..quantize import quantize
 
@@ -148,13 +148,36 @@ def song_list() -> list[dict]:
     return [{"id": d.name, "has_reference": _benchmark_entry(d) is not None} for d in song_dirs()]
 
 
+def has_beats(song_dir: Path) -> bool:
+    """Enough to open the song for practice: tracker beats (the tempo map), with or without a drum transcription."""
+    return (song_dir / tempo.BEATS_JSON).exists() or has_transcription(song_dir)
+
+
+def base_transcription(song_dir: Path) -> Transcription:
+    """The drum transcription; for a song without one yet (still importing, or no drums at all) an empty one
+    carrying the tracker beats, so the edit log and the tempo map work the same way."""
+    if has_transcription(song_dir):
+        return Transcription.load(transcription_path(song_dir))
+    beats, downbeats = tempo.load_beats(song_dir) or ([], [])
+    return Transcription(str(mix_path(song_dir)), [], beats, downbeats)
+
+
+def song_tempo(song_dir: Path, tr: Transcription) -> tempo.TempoMap:
+    """The tempo map for a revised transcription (its beats carry the x2 / half and bar-shift edits)."""
+    return tempo.build(tr.beats, tr.downbeats, tr.hits, _audio_seconds(song_dir, tr))
+
+
 def song_payload(song_dir: Path) -> dict:
-    """Everything the viewer draws: the original transcription with the song's edit log replayed on top."""
-    base = Transcription.load(transcription_path(song_dir))
+    """Everything the viewer draws: the original transcription with the song's edit log replayed on top.
+    Bars come from the song's tempo map and cover the whole song; the drum notes fill the bars they reach."""
+    base = base_transcription(song_dir)
+    # drums: "ok", "pending" (no transcription yet: still importing) or "none" (transcribed, nothing found)
+    drum_status = "ok" if base.hits else "none" if has_transcription(song_dir) else "pending"
     tr, info, grid = revision.apply(song_dir, base)
     reviewed = grid.pop("reviewed")
     model = grid.pop("model")
-    bars = quantize(tr)
+    tm = song_tempo(song_dir, tr)
+    bars = quantize(tr, phase=tm.phase) if tr.hits else []
 
     hits = []
     for i, (h, inf) in enumerate(zip(tr.hits, info)):
@@ -169,8 +192,10 @@ def song_payload(song_dir: Path) -> dict:
                 for key, vel in cell.items():
                     notes.append({"t": b.start + s / b.subdiv * (b.end - b.start), "key": key, "row": _row(key),
                                   "vel": vel, "subdiv": b.subdiv, "bar": bi})
-    bar_list = [{"start": bar.beats[0].start, "end": bar.beats[-1].end, "beats": [b.start for b in bar.beats],
-                 "subdivs": [b.subdiv for b in bar.beats]} for bar in bars]
+    drum_bars = [{"start": bar.beats[0].start, "end": bar.beats[-1].end, "beats": [b.start for b in bar.beats],
+                  "subdivs": [b.subdiv for b in bar.beats]} for bar in bars]
+    # the tempo map's bars, with the drum quantizer's subdivisions where the drums reach (the drum bars are a prefix)
+    bar_list = drum_bars + tm.bar_list()[len(drum_bars):]
 
     reference = None
     masks: list[list[float]] = []
@@ -201,10 +226,13 @@ def song_payload(song_dir: Path) -> dict:
         "masks": masks,
         "edits": revision.summary(revision.load(song_dir)),
         "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed,
-                                    model, LABEL_NAME, bar_list, revision.load(song_dir)),
+                                    model, LABEL_NAME, drum_bars, revision.load(song_dir)) if hits else
+                  {"items": [], "templates": None, "decided": {"accepted": 0, "rejected": 0}},
         "model_suggestions": len(model),
-        "grid": {**grid, "bpm": round(60 / float(np.median([b.end - b.start for bar in bars for b in bar.beats])), 1) if bars else None,
-                 "hint": None if _grid_touched(song_dir) else tempo_hint.suggest(hits, bar_list)},
+        "has_drums": drum_status == "ok",
+        "drum_status": drum_status,
+        "grid": {**grid, "bpm": tm.bpm, "mode": tm.mode,
+                 "hint": None if _grid_touched(song_dir) or not hits else tempo_hint.suggest(hits, drum_bars)},
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
         "label_names": LABEL_NAME,
@@ -243,7 +271,7 @@ def has_reference_score(song_dir: Path) -> bool:
 
 
 def _revised_bars(song_dir: Path):
-    tr, _, _ = revision.apply(song_dir, Transcription.load(transcription_path(song_dir)))
+    tr, _, _ = revision.apply(song_dir, base_transcription(song_dir))
     return quantize(tr)
 
 
@@ -337,7 +365,7 @@ def library_entry(song_dir: Path) -> dict:
         "imported": bool(song),  # added in the library: its folder name is an internal id, not worth showing
         "audio_ok": audio.exists(),
         "duration": round(duration, 1) if duration else None,
-        "stages": {"stem": any(song_dir.glob("drums*.wav")), "transcription": has_tr,
+        "stages": {"beats": has_beats(song_dir), "stem": any(song_dir.glob("drums*.wav")), "transcription": has_tr,
                    "drumsep": any((song_dir / "drumsep").glob("*.wav")),
                    "templates": (song_dir / "templates_cache" / "result.json").exists()},
         "edits": {"ops": edits["head"], "minutes": edits["minutes"]},

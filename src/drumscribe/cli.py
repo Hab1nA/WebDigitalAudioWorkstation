@@ -55,16 +55,24 @@ def run() -> None:
     if tj.exists():
         tr = Transcription.load(tj)
     else:
-        from .beats import track_beats
         from .separate import separate_drums
+        from .tempo import BEATS_JSON, load_beats, save_beats
         from .transcribe import activations, pick_hits
 
-        _set_stage("分轨", "[1/3] separating drums")
+        # beats first: they only need the mix and take seconds, and with them the song can already be practised
+        # (bars, loop, metronome) while the stems are being separated
+        if (out / BEATS_JSON).exists():
+            beats, downbeats = load_beats(out)
+        else:
+            from .beats import track_beats
+
+            _set_stage("节拍识别", "[beats] tracking beats")
+            beats, downbeats = track_beats(args.audio)
+            save_beats(out / BEATS_JSON, beats, downbeats)
+        _set_stage("分轨", "[separate] separating drums")
         stem_file = f"drums.{Path(args.separator).stem}.wav"
         stem = args.stem or separate_drums(args.audio, out / stem_file, args.separator)
-        _set_stage("节拍识别", "[2/3] tracking beats")
-        beats, downbeats = track_beats(args.audio)
-        _set_stage("鼓击打识别", "[3/3] transcribing hits")
+        _set_stage("鼓击打识别", "[transcribe] transcribing hits")
         hits = pick_hits(activations(stem if args.adt_input == "stem" else args.audio))
         tr = Transcription(str(args.audio), hits, beats, downbeats)
         tr.save(tj)

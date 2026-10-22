@@ -6,7 +6,7 @@ import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
 import { $, S, STATUS_COLOR, api, getJSON, groupsInit, redraw, saveGroups, setStatus, tOf, viewSec } from "./state.js";
 import { loadTemplates } from "./templates.js";
 import { buildLanes, render, resize } from "./timeline.js";
-import { initEditor, toggleEditor } from "./editor.js";
+import { editorAvailable, initEditor, toggleEditor } from "./editor.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -20,8 +20,9 @@ export async function loadPeaks(src) {
   redraw();
 }
 
-export async function loadSong(id) {
+export async function loadSong(id, { keepView = false } = {}) {
   S.afterStop = null;
+  const view = { pos: S.pos, t0: S.t0, pps: S.pps, loop: S.loop };
   stop();
   S.songId = id;
   S.peaks = {};
@@ -45,10 +46,14 @@ export async function loadSong(id) {
   S.score = null;
   for (const k of Object.keys(S.mix)) if (k.startsWith("tpl:")) delete S.mix[k];
   S.loop = { on: false, a: null, b: null };
-  await loadTemplates();
-  loadKit().catch((e) => console.warn("kit", e));
+  if (S.song.has_drums) {
+    await loadTemplates();
+    loadKit().catch((e) => console.warn("kit", e));
+  }
+  editorAvailable(S.song.has_drums);
   S.pos = 0;
   S.t0 = 0;
+  if (keepView) Object.assign(S, view); // refreshed after an import step: stay where the user was
   $("#show-ref").disabled = !S.song.reference;
   buildLanes();
   updateStatusLine();
@@ -58,32 +63,43 @@ export async function loadSong(id) {
   watchImport(id);
 }
 
-// The song was opened while its import is still running (stems and beats are done, the drum details are not):
-// say so, and reload it when the job ends — right away when stopped, otherwise on the next stop.
+// The song was opened while its import is still running (the beats are done; stems, drum notes or drum details may
+// not be): say so, and reload it whenever a step finishes — right away when stopped, otherwise on the next stop —
+// keeping the playhead, zoom and loop.
 let importTimer = null;
 function watchImport(id) {
   clearTimeout(importTimer);
   if (!S.song.job) return;
   const stageName = (st, j) => st.find((s) => s.id === j.stage)?.name || "排队中";
+  let seen = S.song.job.stage;
+  const refresh = (msg) => {
+    const reload = () => { if (S.songId === id) loadSong(id, { keepView: true }).then(() => msg && setStatus(msg)); };
+    if (!S.playing) reload();
+    else { S.afterStop = reload; setStatus("后台又处理好了一部分：停止播放后自动刷新"); }
+  };
   const tick = async () => {
     if (S.songId !== id) return;
     let r;
     try { r = await getJSON("/api/library/jobs"); } catch { importTimer = setTimeout(tick, 10000); return; }
     const j = r.jobs.filter((x) => x.song === id).pop();
     if (j && (j.status === "queued" || j.status === "running")) {
-      if (!S.playing) setStatus(`鼓谱细节还在处理（${stageName(r.stages, j)}），完成后自动刷新；现在可以先练习`);
+      if (j.stage !== seen) { seen = j.stage; refresh(null); return; } // the next load starts a new watch
+      if (!S.playing && !S.afterStop) setStatus(`后台还在处理（${stageName(r.stages, j)}），处理好的部分会自动加进来；现在可以先练习`);
       importTimer = setTimeout(tick, 5000);
       return;
     }
     if (j && j.status !== "done") { setStatus(`后台处理没有完成：${j.error || j.status}（回曲目库可以重试）`); return; }
-    const reload = () => { if (S.songId === id) loadSong(id).then(() => setStatus("鼓谱细节处理完了，已刷新")); };
-    if (!S.playing) reload();
-    else { setStatus("鼓谱细节处理完了：停止播放后自动刷新"); S.afterStop = reload; }
+    refresh("全部处理完了，已刷新");
   };
   tick();
 }
 
 export function updateStatusLine() {
+  if (!S.song.has_drums) {
+    const why = S.song.drum_status === "none" ? "没有识别到鼓" : "还没有鼓谱";
+    setStatus(`${S.song.bars.length} 小节 · ${S.song.grid.bpm ?? "–"} BPM · ${why}（速度不对可以在速度轨上 ×2 / ÷2）`);
+    return;
+  }
   const maskInfo = (S.song.masks || []).length ? ` · 不参与评测的区间 ${S.song.masks.length} 段（灰色斜纹）` : "";
   const refInfo = S.song.reference
     ? `参考谱：${S.song.reference_title}，多报 ${S.song.hits.filter((h) => h.status === "fp").length}，漏报 ${S.song.reference.filter((r) => r.status === "miss").length}，类别错 ${S.song.hits.filter((h) => h.status === "wrong").length}`

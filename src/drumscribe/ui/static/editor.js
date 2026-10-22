@@ -1,7 +1,7 @@
 // Drum MIDI editor: the bottom panel with the editing lanes (roll, templates, edits, quantized notes). It shares
 // the arrange view's timeline; opening / closing and its height are remembered.
 
-import { $, setStatus } from "./state.js";
+import { $, S, setStatus } from "./state.js";
 import { postJSON } from "./templates.js";
 import { resize } from "./timeline.js";
 
@@ -10,6 +10,10 @@ export function editorOpen() { return !$("#editor").hidden; }
 export function toggleEditor(force) {
   const el = $("#editor");
   const open = force === undefined ? el.hidden : force;
+  if (open && S.song && !S.song.has_drums) {
+    setStatus(S.song.drum_status === "none" ? "这首歌没有识别到鼓" : "这首歌还没有鼓谱：导入还在处理");
+    return;
+  }
   if (open === !el.hidden) return;
   el.hidden = !open;
   $("#editor-toggle").classList.toggle("on", open);
@@ -21,6 +25,17 @@ function setHeight(px) {
   const h = Math.max(160, Math.min(window.innerHeight - 220, px));
   $("#editor").style.height = `${h}px`;
   return h;
+}
+
+// A song without a drum transcription has no editor: hide it (without changing the remembered open / closed state)
+// and grey out its toolbar button; a song with one gets the remembered state back.
+export function editorAvailable(on) {
+  $("#editor-toggle").disabled = !on;
+  let want = true;
+  try { want = localStorage.getItem("drumscribe.editor") !== "0"; } catch {}
+  $("#editor").hidden = !(on && want);
+  $("#editor-toggle").classList.toggle("on", on && want);
+  resize();
 }
 
 export function initEditor() {
