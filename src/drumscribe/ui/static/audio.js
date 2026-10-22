@@ -1,5 +1,5 @@
 import { scoreBarAt } from "./score.js";
-import { $, S, api, fmtTime, getJSON, redraw, setStatus, viewSec } from "./state.js";
+import { $, PARTS, S, TRACK_NAME, api, fmtTime, getJSON, redraw, setStatus, viewSec } from "./state.js";
 import { barAt, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
@@ -12,8 +12,7 @@ export function channel(id, name, kind, defaults = {}) {
 
 export function ensureChannels() {
   const song = S.song;
-  const names = { mix: "原曲", drums: "鼓轨" };
-  for (const src of song.sources) channel(src, names[src] || src, "buffer", src === "mix" ? { mute: false } : {});
+  for (const src of song.sources) channel(src, TRACK_NAME[src] || src, "buffer", src === "mix" ? { mute: false } : {});
   const how = kitReady() ? "本曲采样" : "合成";
   channel("synthHits", `识别结果(${how})`, "synth");
   if (song.reference) channel("synthRef", `参考谱(${how})`, "synth");
@@ -33,6 +32,22 @@ export function toggleSource(id, name) {
   const c = channel(id, name || id, "buffer", { mute: true });
   c.mute = !c.mute;
   applyMixer();
+}
+
+// "minus one": the stems without `src` stand in for the mix (they add up to it), so one part can be practised along
+const partsOf = () => PARTS.filter((p) => S.song.sources.includes(p));
+export function isMinus(src) {
+  const m = S.mix;
+  return !!m.mix && m.mix.mute && !!m[src] && m[src].mute && !Object.values(m).some((c) => c.solo)
+    && partsOf().every((p) => p === src || (m[p] && !m[p].mute));
+}
+export function minusOne(src) {
+  const on = !isMinus(src);
+  for (const c of Object.values(S.mix)) c.solo = false;
+  channel("mix", TRACK_NAME.mix, "buffer").mute = on;
+  for (const p of partsOf()) channel(p, TRACK_NAME[p] || p, "buffer").mute = on ? p === src : true;
+  applyMixer();
+  setStatus(on ? `伴奏：去掉${TRACK_NAME[src] || src}，用其余分轨播放` : "回到原曲");
 }
 
 export function gainNode(id) {
@@ -96,6 +111,7 @@ export function renderMixer() {
     const c = S.mix[el.dataset.ch];
     if (c) el.innerHTML = compact(c);
   }
+  for (const b of document.querySelectorAll("[data-minus]")) b.classList.toggle("on", isMinus(b.dataset.minus));
 }
 
 export function setVol(c, v) {

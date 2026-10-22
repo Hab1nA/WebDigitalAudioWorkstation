@@ -98,8 +98,23 @@ def transcription_path(song_dir: Path) -> Path:
     return p if p.exists() else sorted(song_dir.glob("transcription.*.json"))[0]
 
 
+INSTRUMENT_STEMS = ["vocals", "guitar", "bass", "piano", "other"]  # the separator's non-drum stems, arrange order
+
+
+def _stem_part(p: Path) -> str:
+    """'<song>_(bass)_BS-Roformer-SW.wav' -> 'bass' (the song name itself may contain '_(')."""
+    return p.name.rsplit("_(", 1)[1].split(")")[0] if "_(" in p.name else p.stem
+
+
 def audio_sources(song_dir: Path, tr: Transcription) -> dict[str, Path]:
     src = {"mix": Path(tr.audio)}
+    stem_dir = song_dir / f"stems.{DEFAULT_TAG}"
+    if not stem_dir.is_dir():
+        stem_dir = next(iter(sorted(song_dir.glob("stems.*"))), stem_dir)
+    found = {_stem_part(p): p for p in stem_dir.glob("*.wav")} if stem_dir.is_dir() else {}
+    for part in INSTRUMENT_STEMS:
+        if part in found:
+            src[part] = found[part]
     for name in (f"drums.{DEFAULT_TAG}.wav", "drums.wav"):
         if (song_dir / name).exists():
             src["drums"] = song_dir / name

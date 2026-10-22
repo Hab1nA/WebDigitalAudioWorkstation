@@ -1,11 +1,11 @@
 import { loadPeaks } from "./app.js";
-import { buildKit, currentTime, kitButtons, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, toggleAB, toggleHatBank, updateClock, updateMeters } from "./audio.js";
+import { buildKit, currentTime, kitButtons, minusOne, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, toggleAB, toggleHatBank, updateClock, updateMeters } from "./audio.js";
 import { buildSampleLane, canFindSimilar, clearSelection, editOp, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setGrid,
   setSelection, toggleSelected } from "./edit.js";
 import { RV_KIND, drawReviewMarks, renderReview, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { toggleEditor } from "./editor.js";
 import { updateScore } from "./score.js";
-import { $, DPR, ROW_COLOR, ROW_LABEL, S, groupOf, groupOpen, rowColor, saveGroups, visRow, visRows, SRC_COLOR, STATUS_COLOR, api, fmtTime, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
+import { $, DPR, ROW_COLOR, ROW_LABEL, S, groupOf, groupOpen, rowColor, saveGroups, visRow, visRows, INSTR, PARTS, SRC_COLOR, STATUS_COLOR, TRACK_NAME, api, fmtTime, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
 import { buildTemplateLane } from "./templates.js";
 
 // ------------------------------------------------------------------ lanes
@@ -27,7 +27,6 @@ export function makeLane(cls, labelHTML, height, draw, extra = {}) {
   return lane;
 }
 
-const TRACK_NAME = { mix: "原曲", drums: "鼓轨", kick: "底鼓", snare: "军鼓", toms: "嗵鼓", hh: "踩镲", ride: "Ride", crash: "Crash" };
 const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
 
 // per-track spectrum sub-lane on / off, remembered across songs
@@ -117,6 +116,7 @@ function buildTempoLane() {
 
 function audioTrack(src, height) {
   const lane = makeLane("wave", `<div class="trk"><span class="name" style="color:${SRC_COLOR[src] || "#d8dbe3"}">${TRACK_NAME[src] || src}</span>
+      ${PARTS.includes(src) ? `<button class="tbtn" data-minus="${src}" title="伴奏：去掉这一轨，用其余分轨播放（跟着练）；再按一次回到原曲">伴奏</button>` : ""}
       <button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button></div>`,
     height, (c, w, h) => drawWave(c, w, h, src));
   const head = document.createElement("div");
@@ -124,6 +124,7 @@ function audioTrack(src, height) {
   head.dataset.ch = src;
   lane.label.append(head);
   lane.label.querySelector("[data-spec]").onclick = () => toggleSpec(src);
+  lane.label.querySelector("[data-minus]")?.addEventListener("click", () => minusOne(src));
   loadPeaks(src);
   if (specShown(src)) {
     makeLane("spec", `<span class="sub">频谱 · ${TRACK_NAME[src] || src}</span>`, src === "mix" || src === "drums" ? 150 : 110,
@@ -156,7 +157,9 @@ export function buildLanes() {
   S.laneParent = $("#lanes");
   makeRuler();
   buildTempoLane();
-  for (const src of song.sources.filter((s) => s === "mix" || s === "drums")) audioTrack(src, 56);
+  if (song.sources.includes("mix")) audioTrack("mix", 56);
+  for (const src of INSTR.filter((s) => song.sources.includes(s))) audioTrack(src, 44);
+  if (song.sources.includes("drums")) audioTrack("drums", 56);
   midiTrack("hits");
   if (song.reference) midiTrack("ref");
   const stems = STEMS.filter((s) => song.sources.includes(s));
