@@ -57,8 +57,9 @@ DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
 | `tempo.py` | 速度图：`beats.json`（跟踪拍点）+ ×2 / ÷2 / 小节线编辑 → 整首歌的拍点和小节线；有鼓时用鼓拟合（与 `quantize` 的网格一致），没鼓时用拍点拟合 |
 | `paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
+| `steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.steps run`）、`steps.json` 状态与过期判断 |
 | `ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
-| `ui/jobs.py` | 导入队列：后台逐首跑 `drumscribe.cli --dir work/<id>`，进度来自 CLI 的阶段输出、失败原因来自 `[error]` 行，状态存 `work/_jobs.json`；服务停止时中断的任务下次启动自动继续 |
+| `ui/jobs.py` | 任务队列：每个处理步骤一个子进程任务；重通道（分轨、鼓内分离）一次一个，轻通道两个；完成后排下一步；状态存 `work/_tasks.json`，服务停止时中断的任务下次启动自动继续 |
 | `ui/static/*.js` | 前端 ES 模块（无构建步骤）：`app.js` 入口（路由、加载、输入）、`state.js` 共享状态、`timeline.js` 各层绘制、`audio.js` 走带 / 调音台 / 变速 / 节拍器、`edit.js` 编辑、`templates.js`、`review.js`、`score.js`、`library.js` 曲目库 |
 
 ## 界面方向（2026-10-17 与用户讨论，已按此重构）
@@ -82,8 +83,12 @@ refactor 计划（每步应用都能跑、编辑日志保持兼容）：
    还没做：目录按 core / parts/drums 重排、导入时可选不扒鼓谱
 2. ~~**速度图独立**~~（2026-10-22，`tempo.py`，`docs/tempo-map.md`）：导入第一步写 `beats.json`，几秒后就能打开练习；
    小节覆盖整首歌，没有鼓的歌用拍点拟合恒速；有鼓的 14 首结果逐项不变。`edits.json` 现在是整首歌的编辑日志（速度 + 鼓共用撤销）
-3. 代码目录重排：评测 / 参考谱到 `dev/`；实验性的鼓功能（模板、本曲采样、找漏检、相似小节）收进鼓声部的"实验"开关
-4. 前端拆成核心 / 鼓：轨道类型 = 音频轨、MIDI 轨（带声部）、速度轨
+   拍号（2026-10-22）：从重拍自动判断 3 / 4 / 5 / 7 拍，速度轨上可手动改（14 首都判为 4；还没有真实 3/4 歌验证）
+3. ~~**处理步骤 + 两条通道的任务队列**~~（2026-10-22，`steps.py`、`ui/jobs.py`、`docs/processing.md`）：
+   节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步可选算法（高级），`steps.json` 记来源，上游变了下游自动重跑；
+   重通道一次一个、轻通道两个并行，前面的步骤跨歌曲优先；分轨默认自动（用户 2026-10-22 定：分轨默认自动、算法选择放高级）
+4. 代码目录重排 + 前端拆成核心 / 鼓：评测 / 参考谱到 `dev/`；实验性的鼓功能收进"实验"开关；轨道类型 = 音频轨、MIDI 轨（带声部）、速度轨；
+   其他声部的扒谱 = 在 `steps.py` 注册新步骤（依赖分轨）+ 一种 MIDI 轨
 5. 打磨体验和发布（待定：是否改名；乐队用法倾向"你的 Mac 当服务器、朋友用浏览器"）
 
 ## 之前的计划（2026-10-17 ~ 10-20，已收尾）

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import ingest, paths, review, revision, samples as smp, tempo, tempo_hint
+from .. import ingest, paths, review, revision, samples as smp, steps, tempo, tempo_hint
 from ..events import Transcription
 from ..quantize import quantize
 
@@ -89,7 +89,7 @@ def song_dirs() -> list[Path]:
 
 
 def has_transcription(song_dir: Path) -> bool:
-    return any(song_dir.glob("transcription.*.json"))
+    return any(not p.name.endswith(".revised.json") for p in song_dir.glob("transcription.*.json"))
 
 
 def mix_path(song_dir: Path, tr: Transcription | None = None) -> Path:
@@ -113,8 +113,9 @@ def _benchmark_entry(song_dir: Path) -> dict | None:
 
 
 def transcription_path(song_dir: Path) -> Path:
-    p = song_dir / f"transcription.{DEFAULT_TAG}.json"
-    return p if p.exists() else sorted(song_dir.glob("transcription.*.json"))[0]
+    """The drum transcription made from the song's current stems (steps.stem_tag), else any."""
+    p = song_dir / f"transcription.{steps.stem_tag(song_dir)}.json"
+    return p if p.exists() else sorted(q for q in song_dir.glob("transcription.*.json") if not q.name.endswith(".revised.json"))[0]
 
 
 INSTRUMENT_STEMS = ["vocals", "guitar", "bass", "piano", "other"]  # the separator's non-drum stems, arrange order
@@ -127,14 +128,15 @@ def _stem_part(p: Path) -> str:
 
 def audio_sources(song_dir: Path, tr: Transcription | None = None) -> dict[str, Path]:
     src = {"mix": mix_path(song_dir, tr)}
-    stem_dir = song_dir / f"stems.{DEFAULT_TAG}"
+    tag = steps.stem_tag(song_dir)
+    stem_dir = song_dir / f"stems.{tag}"
     if not stem_dir.is_dir():
-        stem_dir = next(iter(sorted(song_dir.glob("stems.*"))), stem_dir)
+        stem_dir = next(iter(sorted(d for d in song_dir.glob("stems.*") if not d.name.endswith(".part"))), stem_dir)
     found = {_stem_part(p): p for p in stem_dir.glob("*.wav")} if stem_dir.is_dir() else {}
     for part in INSTRUMENT_STEMS:
         if part in found:
             src[part] = found[part]
-    for name in (f"drums.{DEFAULT_TAG}.wav", "drums.wav"):
+    for name in (f"drums.{tag}.wav", f"drums.{DEFAULT_TAG}.wav", "drums.wav"):
         if (song_dir / name).exists():
             src["drums"] = song_dir / name
             break
@@ -156,9 +158,14 @@ def has_beats(song_dir: Path) -> bool:
 def base_transcription(song_dir: Path) -> Transcription:
     """The drum transcription; for a song without one yet (still importing, or no drums at all) an empty one
     carrying the tracker beats, so the edit log and the tempo map work the same way."""
+    # beats.json first: the beats step may have been re-run since the drums were transcribed
+    beats = tempo.load_beats(song_dir) if (song_dir / tempo.BEATS_JSON).exists() else None
     if has_transcription(song_dir):
-        return Transcription.load(transcription_path(song_dir))
-    beats, downbeats = tempo.load_beats(song_dir) or ([], [])
+        tr = Transcription.load(transcription_path(song_dir))
+        if beats:
+            tr.beats, tr.downbeats = beats
+        return tr
+    beats, downbeats = beats or tempo.load_beats(song_dir) or ([], [])
     return Transcription(str(mix_path(song_dir)), [], beats, downbeats)
 
 

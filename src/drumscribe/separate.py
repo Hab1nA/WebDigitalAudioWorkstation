@@ -33,7 +33,8 @@ def _separate_uvr(audio_path: Path, out_path: Path, model_file: str) -> Path:
 
 
 def separate_drums(audio_path: Path, out_path: Path, model_name: str = "htdemucs") -> Path:
-    """Write the drum stem of `audio_path` to `out_path` (wav). Skips if it exists.
+    """Write the drum stem of `audio_path` to `out_path` (wav), and the other stems into stems.<model>/ next to it.
+    Skips if `out_path` exists (it is written last, so it marks a finished separation).
 
     `model_name` is a Demucs model name, or a UVR model filename (e.g. "BS-Roformer-SW.ckpt").
     """
@@ -41,6 +42,12 @@ def separate_drums(audio_path: Path, out_path: Path, model_name: str = "htdemucs
         return out_path
     if model_name.endswith((".ckpt", ".onnx", ".pth")):
         return _separate_uvr(audio_path, out_path, model_name)
+    return _separate_demucs(audio_path, out_path, model_name)
+
+
+def _separate_demucs(audio_path: Path, out_path: Path, model_name: str) -> Path:
+    import shutil
+
     model = get_model(model_name)
     model.eval()
     audio, sr = sf.read(audio_path, dtype="float32", always_2d=True)
@@ -56,8 +63,19 @@ def separate_drums(audio_path: Path, out_path: Path, model_name: str = "htdemucs
     wav = (wav - ref.mean()) / ref.std()
     with torch.no_grad():
         sources = apply_model(model, wav[None], device=_device(), split=True, overlap=0.25, progress=True)[0]
-    sources = sources * ref.std() + ref.mean()
-    drums = sources[model.sources.index("drums")].cpu().numpy().T
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(out_path, drums, sr)
+    sources = (sources * ref.std() + ref.mean()).cpu().numpy()
+    # every stem, named like audio-separator's ("<song>_(bass)_<model>.wav"), in a folder renamed into place when
+    # complete; the drum stem goes to out_path last
+    stem_dir = out_path.parent / f"stems.{model_name}"
+    tmp = stem_dir.with_name(stem_dir.name + ".part")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    for name, y in zip(model.sources, sources):
+        if name != "drums":
+            sf.write(tmp / f"{Path(audio_path).stem}_({name})_{model_name}.wav", y.T, sr, subtype="PCM_16")
+    shutil.rmtree(stem_dir, ignore_errors=True)
+    tmp.rename(stem_dir)
+    part = out_path.with_name(out_path.name + ".part.wav")
+    sf.write(part, sources[model.sources.index("drums")].T, sr, subtype="PCM_16")
+    part.replace(out_path)
     return out_path

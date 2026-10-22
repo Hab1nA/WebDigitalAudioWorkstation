@@ -332,6 +332,24 @@ body.view-library #library { display: block; }
 #keyshelp { position: fixed; top: 46px; right: 16px; z-index: 40; width: 460px; max-width: calc(100vw - 32px); background: var(--panel-2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 12px; box-shadow: 0 10px 30px #000a; font-size: 12px; }
 #keyshelp[hidden] { display: none; }
+#procpanel { position: fixed; top: 46px; right: 16px; z-index: 40; width: 620px; max-width: calc(100vw - 32px); max-height: calc(100vh - 120px);
+  overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); font-size: 12px; }
+#procpanel[hidden] { display: none; }
+#procpanel h3 { margin: 0 0 8px; font-size: 13px; }
+#procpanel h3 small { color: var(--muted); font-weight: normal; margin-left: 8px; }
+#procpanel table { width: 100%; border-collapse: collapse; }
+#procpanel td { padding: 6px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+#procpanel .pdesc { color: var(--muted); font-size: 11px; margin-top: 2px; }
+#procpanel select { max-width: 170px; }
+#procpanel .pfoot { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+.chip.st-done { color: #4fd08a; border-color: #4fd08a66; }
+.chip.st-running, .chip.st-queued, .chip.st-waiting { color: #6aa8ff; border-color: #6aa8ff66; }
+.chip.st-failed, .chip.st-interrupted { color: #ff8a8a; border-color: #ff8a8a66; }
+.chip.st-stale, .chip.st-cancelled { color: #f0b43c; border-color: #f0b43c66; }
+.chip.st-missing, .chip.st-off, .chip.st-skip { opacity: 0.5; }
+.chip small { opacity: 0.7; }
+.libadv { font-size: 12px; color: var(--muted); }
 #keyshelp h3 { margin: 0 0 8px; font-size: 13px; }
 #keyshelp dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 #keyshelp dt { color: var(--accent); font-family: ui-monospace, monospace; }

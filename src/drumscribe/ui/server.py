@@ -26,7 +26,7 @@ from PIL import Image
 
 from pydantic import BaseModel
 
-from .. import ingest, oneshots, review, samples as smp, templates as tpl
+from .. import ingest, oneshots, review, samples as smp, steps, templates as tpl
 from ..events import Transcription
 from . import data, jobs
 
@@ -76,24 +76,66 @@ def _stop_jobs() -> None:
 @app.get("/api/library")
 def library():
     """Every song (imported, importing, or whose import failed) with its latest import job; and the job list."""
-    latest = jobs.song_jobs()
     songs = []
     for d in data.song_dirs():
         try:
             e = data.library_entry(d)
+            e["steps"] = steps.status(d)
+            e["settings"] = steps.settings(d)
+            e["managed"] = (d / steps.STEPS_JSON).exists()
         except Exception as err:  # one broken song must not hide the others
             e = {"id": d.name, "title": data.display_title(d), "broken": f"{type(err).__name__}: {err}"[:200],
-                 "stages": {}, "edits": {"ops": 0, "minutes": 0}, "touched": d.stat().st_mtime, "created": d.stat().st_mtime}
-        e["job"] = latest.get(d.name)
+                 "stages": {}, "steps": {}, "edits": {"ops": 0, "minutes": 0}, "touched": d.stat().st_mtime,
+                 "created": d.stat().st_mtime}
         songs.append(e)
-    return {"songs": songs, "jobs": jobs.snapshot(), "stages": jobs.stages(), "limits": {
+    return {"songs": songs, "tasks": jobs.snapshot(), "catalog": steps.catalog(), "limits": {
         "max_minutes": ingest.MAX_MINUTES, "ext": list(jobs.AUDIO_EXT)}}
 
 
-@app.get("/api/library/jobs")
-def library_jobs():
-    """Just the job list (cheap; the workspace polls it while its song is still being processed)."""
-    return {"jobs": jobs.snapshot(), "stages": jobs.stages()}
+@app.get("/api/library/tasks")
+def library_tasks():
+    """Just the task list (cheap; the workspace polls it while its song is still being processed)."""
+    return {"tasks": jobs.snapshot()}
+
+
+@app.get("/api/songs/{song_id}/steps")
+def song_steps(song_id: str):
+    d = _song_dir(song_id)
+    return {"steps": steps.status(d), "settings": steps.settings(d), "managed": (d / steps.STEPS_JSON).exists(),
+            "catalog": steps.catalog(), "tasks": jobs.snapshot()}  # all songs': waits depend on the whole queue
+
+
+class StepReq(BaseModel):
+    algo: str | None = None
+
+
+@app.post("/api/songs/{song_id}/steps/{step}")
+def song_step_rerun(song_id: str, step: str, req: StepReq):
+    """Run one processing step again, optionally with another algorithm (the 「处理」 panel, advanced)."""
+    d = _song_dir(song_id)
+    if step not in steps.STEPS:
+        raise HTTPException(404, f"unknown step {step}")
+    if not data.mix_path(d).exists():
+        raise HTTPException(400, "找不到这首歌的原曲音频")
+    if not (d / steps.STEPS_JSON).exists():  # a song from the CLI: the queue manages it from now on
+        steps.set_settings(d, drums=True)
+    try:
+        return jobs.rerun(song_id, step, req.algo)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+class SettingsReq(BaseModel):
+    drums: bool | None = None
+
+
+@app.post("/api/songs/{song_id}/settings")
+def song_settings(song_id: str, req: SettingsReq):
+    """Turn the drum transcription of a song on / off (on: its missing steps are queued)."""
+    d = _song_dir(song_id)
+    s = steps.set_settings(d, **{k: v for k, v in req.model_dump().items() if v is not None})
+    jobs.plan(song_id)
+    return {"settings": s, "steps": steps.status(d)}
 
 
 @app.get("/api/library/{song_id}/stats")
@@ -139,25 +181,28 @@ async def library_import(request: Request, name: str):
         raise HTTPException(400, str(e))
     finally:
         upload.unlink(missing_ok=True)
-    return {"song": song, "job": jobs.add(song["id"])}
+    return {"song": song, "tasks": jobs.plan(song["id"])}
 
 
 @app.post("/api/library/{song_id}/process")
 def library_process(song_id: str):
     """Run (again) the pipeline on a song, e.g. after its import failed and the job was removed from the list."""
     d = _song_dir(song_id)
-    if not (d / ingest.SOURCE).exists():
-        raise HTTPException(400, "这首歌不是在曲目库里导入的，没有可以重新处理的原始音频")
-    try:
-        return jobs.add(song_id)
-    except ValueError as e:
-        raise HTTPException(409, str(e))
+    if not data.mix_path(d).exists():
+        raise HTTPException(400, "找不到这首歌的原曲音频")
+    if not (d / steps.STEPS_JSON).exists():
+        steps.set_settings(d, drums=True)
+    # what the user retries: the steps waiting after a failure / cancel, then everything still missing
+    for t in jobs.snapshot():
+        if t["song"] == song_id and t["status"] in ("failed", "cancelled", "interrupted"):
+            jobs.retry(t["id"])
+    return {"tasks": jobs.plan(song_id)}
 
 
 @app.post("/api/library/{song_id}/delete")
 def library_delete(song_id: str):
     """Move the song's folder (audio, stems, edits) to work/_trash/; nothing is erased, so a mistake can be undone
-    by moving the folder back. Refused while the song is still being imported."""
+    by moving the folder back. Refused while the song is still being processed."""
     d = _song_dir(song_id)
     try:
         jobs.forget_song(song_id)
@@ -174,8 +219,8 @@ class JobRef(BaseModel):
     id: str
 
 
-@app.post("/api/library/jobs/{action}")
-def library_job(action: str, ref: JobRef):
+@app.post("/api/library/tasks/{action}")
+def library_task(action: str, ref: JobRef):
     try:
         if action == "cancel":
             return jobs.cancel(ref.id)
@@ -197,8 +242,7 @@ def song(song_id: str):
     if not data.has_beats(d):
         raise HTTPException(409, "这首歌还没处理到可以打开的阶段")
     payload = data.song_payload(d)
-    job = jobs.song_jobs().get(song_id)
-    payload["job"] = job if job and job["status"] in jobs.ACTIVE else None
+    payload["busy"] = jobs.busy(song_id)
     return payload
 
 

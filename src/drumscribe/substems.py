@@ -12,13 +12,13 @@ MODEL = "MDX23C-DrumSep-aufr33-jarredou.ckpt"
 STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"]
 
 
-def split_drums(drum_stem: Path, out_dir: Path) -> dict[str, Path]:
+def split_drums(drum_stem: Path, out_dir: Path, force: bool = False) -> dict[str, Path]:
     """Write the 6 sub-stems into `out_dir` (cached) and return their paths.
 
     The separator writes into a temporary folder that is renamed into place when all six are done, so a run that was
     interrupted (cancelled import, server restart) never leaves half-written files that look finished."""
     found = {s: [p for p in out_dir.glob("*.wav") if f"({s})" in p.name.lower()] for s in STEMS}
-    if not all(found.values()):
+    if force or not all(found.values()):
         from audio_separator.separator import Separator
 
         tmp = out_dir.with_name(out_dir.name + ".part")

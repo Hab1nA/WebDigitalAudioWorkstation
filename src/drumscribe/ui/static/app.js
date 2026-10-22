@@ -7,6 +7,7 @@ import { $, S, STATUS_COLOR, api, getJSON, groupsInit, redraw, saveGroups, setSt
 import { loadTemplates } from "./templates.js";
 import { buildLanes, render, resize } from "./timeline.js";
 import { editorAvailable, initEditor, toggleEditor } from "./editor.js";
+import { initProcess, refreshProcess } from "./process.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -61,17 +62,18 @@ export async function loadSong(id, { keepView = false } = {}) {
   renderTransport();
   if (scoreOpen()) loadScore();
   watchImport(id);
+  refreshProcess();
 }
 
-// The song was opened while its import is still running (the beats are done; stems, drum notes or drum details may
-// not be): say so, and reload it whenever a step finishes — right away when stopped, otherwise on the next stop —
-// keeping the playhead, zoom and loop.
+// While steps of this song are queued or running (an import, or a re-run from the 「处理」 panel): say so, and reload
+// the song whenever one of them finishes — right away when stopped, otherwise on the next stop — keeping the
+// playhead, zoom and loop.
 let importTimer = null;
-function watchImport(id) {
+const STEP_NAME = { beats: "节拍", stems: "分轨", drums: "鼓谱识别", drumsep: "鼓内分离", fine: "细分" };
+function watchImport(id, force = false) {
   clearTimeout(importTimer);
-  if (!S.song.job) return;
-  const stageName = (st, j) => st.find((s) => s.id === j.stage)?.name || "排队中";
-  let seen = S.song.job.stage;
+  if (!S.song.busy && !force) return;
+  let seen = null; // tasks of this song already finished when the watch started (ids: no clock comparisons)
   const refresh = (msg) => {
     const reload = () => { if (S.songId === id) loadSong(id, { keepView: true }).then(() => msg && setStatus(msg)); };
     if (!S.playing) reload();
@@ -80,19 +82,27 @@ function watchImport(id) {
   const tick = async () => {
     if (S.songId !== id) return;
     let r;
-    try { r = await getJSON("/api/library/jobs"); } catch { importTimer = setTimeout(tick, 10000); return; }
-    const j = r.jobs.filter((x) => x.song === id).pop();
-    if (j && (j.status === "queued" || j.status === "running")) {
-      if (j.stage !== seen) { seen = j.stage; refresh(null); return; } // the next load starts a new watch
-      if (!S.playing && !S.afterStop) setStatus(`后台还在处理（${stageName(r.stages, j)}），处理好的部分会自动加进来；现在可以先练习`);
-      importTimer = setTimeout(tick, 5000);
+    try { r = await getJSON("/api/library/tasks"); } catch { importTimer = setTimeout(tick, 10000); return; }
+    const mine = r.tasks.filter((t) => t.song === id);
+    const active = mine.filter((t) => t.status === "queued" || t.status === "running");
+    const ended = mine.filter((t) => !["queued", "running"].includes(t.status));
+    seen ??= new Set(ended.map((t) => t.id)); // the first look right after loading is the baseline
+    if (ended.some((t) => t.status === "done" && !seen.has(t.id))) {
+      refresh(active.length ? null : "全部处理完了，已刷新"); // the next load watches again
       return;
     }
-    if (j && j.status !== "done") { setStatus(`后台处理没有完成：${j.error || j.status}（回曲目库可以重试）`); return; }
-    refresh("全部处理完了，已刷新");
+    if (active.length) {
+      const run = active.filter((t) => t.status === "running").map((t) => `${STEP_NAME[t.step] || t.step}${t.progress != null ? ` ${Math.round(t.progress * 100)}%` : ""}`);
+      if (!S.playing && !S.afterStop) setStatus(`后台还在处理（${run.join("、") || "排队中"}），处理好的部分会自动加进来；现在可以先练习`);
+      importTimer = setTimeout(tick, 4000);
+      return;
+    }
+    const bad = ended.find((t) => t.status !== "done" && !seen.has(t.id));
+    if (bad) setStatus(`「${STEP_NAME[bad.step] || bad.step}」没有完成：${bad.error || bad.status}（⚙ 处理 里可以重试）`);
   };
   tick();
 }
+window.addEventListener("ds:tasks", () => { if (S.songId) watchImport(S.songId, true); });
 
 export function updateStatusLine() {
   if (!S.song.has_drums) {
@@ -151,6 +161,7 @@ export function init() {
   try { $("#snap").checked = localStorage.getItem("drumscribe.snap") !== "0"; } catch {}
   $("#snap").onchange = (e) => { e.target.blur(); try { localStorage.setItem("drumscribe.snap", e.target.checked ? "1" : "0"); } catch {} };
   $("#to-library").onclick = () => { location.hash = "library"; };
+  initProcess();
   $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#keyshelp, #keys-help")) $("#keyshelp").hidden = true; });
   window.addEventListener("resize", resize);

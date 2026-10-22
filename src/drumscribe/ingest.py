@@ -105,6 +105,8 @@ def new_song(upload: Path, original_name: str) -> dict:
                 "source": {k: meta[k] for k in ("codec", "sample_rate", "channels", "format")}}
         (tmp_dir / SONG_JSON).write_text(json.dumps(song, ensure_ascii=False, indent=1))
         (tmp_dir / "title.txt").write_text(" ".join(stem.split())[:200] + "\n")
+        # managed by the task queue from now on (steps.py): nothing done yet, drum transcription on
+        (tmp_dir / "steps.json").write_text(json.dumps({"settings": {"drums": True}, "steps": {}}))
         wav.unlink()
         tmp_dir.rename(song_dir)  # the song appears complete or not at all
     except BaseException:
