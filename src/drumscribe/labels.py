@@ -8,9 +8,11 @@ import os
 import subprocess
 from pathlib import Path
 
+from .paths import WORK
+
 MSCORE = Path(os.environ.get("DRUMSCRIBE_MSCORE", "/Applications/MuseScore 4.app/Contents/MacOS/mscore"))
 SCORE_SUFFIXES = (".mscz", ".mscx")
-CACHE = Path("work/_references")
+CACHE = WORK / "_references"
 ROLL_GAP = 0.06  # same-pitch notes closer than this are one roll / tremolo (MuseScore expands them)
 
 

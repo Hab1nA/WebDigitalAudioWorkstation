@@ -21,6 +21,7 @@ export async function loadPeaks(src) {
 }
 
 export async function loadSong(id) {
+  S.afterStop = null;
   stop();
   S.songId = id;
   S.peaks = {};
@@ -54,6 +55,32 @@ export async function loadSong(id) {
   updateClock();
   renderTransport();
   if (scoreOpen()) loadScore();
+  watchImport(id);
+}
+
+// The song was opened while its import is still running (stems and beats are done, the drum details are not):
+// say so, and reload it when the job ends — right away when stopped, otherwise on the next stop.
+let importTimer = null;
+function watchImport(id) {
+  clearTimeout(importTimer);
+  if (!S.song.job) return;
+  const stageName = (st, j) => st.find((s) => s.id === j.stage)?.name || "排队中";
+  const tick = async () => {
+    if (S.songId !== id) return;
+    let r;
+    try { r = await getJSON("/api/library/jobs"); } catch { importTimer = setTimeout(tick, 10000); return; }
+    const j = r.jobs.filter((x) => x.song === id).pop();
+    if (j && (j.status === "queued" || j.status === "running")) {
+      if (!S.playing) setStatus(`鼓谱细节还在处理（${stageName(r.stages, j)}），完成后自动刷新；现在可以先练习`);
+      importTimer = setTimeout(tick, 5000);
+      return;
+    }
+    if (j && j.status !== "done") { setStatus(`后台处理没有完成：${j.error || j.status}（回曲目库可以重试）`); return; }
+    const reload = () => { if (S.songId === id) loadSong(id).then(() => setStatus("鼓谱细节处理完了，已刷新")); };
+    if (!S.playing) reload();
+    else { setStatus("鼓谱细节处理完了：停止播放后自动刷新"); S.afterStop = reload; }
+  };
+  tick();
 }
 
 export function updateStatusLine() {

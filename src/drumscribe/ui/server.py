@@ -1,14 +1,17 @@
 """Local web viewer for transcriptions.
 
-    python -m drumscribe.ui [--port 8765]
+    python -m drumscribe.ui [--port 8765] [--host 0.0.0.0]   # --host 0.0.0.0: reachable from other computers on the LAN
 
 Serves the static front-end plus a small JSON/binary API over the work/ directory.
 """
 
 import argparse
 import io
+import shutil
 import subprocess
 import threading
+import time
+import uuid
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,13 +19,14 @@ import librosa
 import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from pydantic import BaseModel
 
-from .. import oneshots, review, samples as smp, templates as tpl
+from .. import ingest, oneshots, review, samples as smp, templates as tpl
 from ..events import Transcription
 from . import data, jobs
 
@@ -44,8 +48,7 @@ def _song_dir(song_id: str) -> Path:
 
 
 def _source(song_id: str, src: str) -> Path:
-    d = _song_dir(song_id)
-    srcs = data.audio_sources(d, Transcription.load(data.transcription_path(d)))
+    srcs = data.audio_sources(_song_dir(song_id))
     if src not in srcs:
         raise HTTPException(404, f"unknown source {src}")
     return srcs[src]
@@ -61,23 +64,36 @@ def songs():
 
 @app.on_event("startup")
 def _start_jobs() -> None:
+    data.WORK.mkdir(parents=True, exist_ok=True)
     jobs.start()
+
+
+@app.on_event("shutdown")
+def _stop_jobs() -> None:
+    jobs.stop()
 
 
 @app.get("/api/library")
 def library():
-    """Songs with a transcription, plus songs still being imported; and the import jobs."""
-    active = jobs.active_songs()
+    """Every song (imported, importing, or whose import failed) with its latest import job; and the job list."""
+    latest = jobs.song_jobs()
     songs = []
     for d in data.song_dirs():
-        e = data.library_entry(d)
-        e["job"] = active.pop(d.name, None)
+        try:
+            e = data.library_entry(d)
+        except Exception as err:  # one broken song must not hide the others
+            e = {"id": d.name, "title": data.display_title(d), "broken": f"{type(err).__name__}: {err}"[:200],
+                 "stages": {}, "edits": {"ops": 0, "minutes": 0}, "touched": d.stat().st_mtime, "created": d.stat().st_mtime}
+        e["job"] = latest.get(d.name)
         songs.append(e)
-    for sid, job in active.items():  # not transcribed yet
-        songs.append({"id": sid, "has_reference": False, "audio_ok": True, "duration": None, "stages": {},
-                      "edits": {"ops": 0, "minutes": 0}, "touched": job["created"], "created": job["created"],
-                      "title": sid, "job": job})
-    return {"songs": songs, "jobs": jobs.snapshot(), "stages": jobs.stages()}
+    return {"songs": songs, "jobs": jobs.snapshot(), "stages": jobs.stages(), "limits": {
+        "max_minutes": ingest.MAX_MINUTES, "ext": list(jobs.AUDIO_EXT)}}
+
+
+@app.get("/api/library/jobs")
+def library_jobs():
+    """Just the job list (cheap; the workspace polls it while its song is still being processed)."""
+    return {"jobs": jobs.snapshot(), "stages": jobs.stages()}
 
 
 @app.get("/api/library/{song_id}/stats")
@@ -100,24 +116,58 @@ def library_rename(song_id: str, req: TitleReq):
 
 @app.post("/api/library/import")
 async def library_import(request: Request, name: str):
-    """Raw audio file in the body (no multipart); saved to library/ and queued for the full pipeline."""
+    """Raw audio file in the body (no multipart). Checked and decoded right away (ingest.new_song: a file we cannot
+    use is refused with a message saying why), stored as work/<id>/source.flac and queued for the pipeline."""
     fname = Path(name).name
     if not fname or Path(fname).suffix.lower() not in jobs.AUDIO_EXT:
-        raise HTTPException(400, f"audio file expected ({', '.join(jobs.AUDIO_EXT)})")
-    sid = jobs.song_id_for(fname)
-    if sid.startswith("_") or (data.WORK / sid).exists() or sid in jobs.active_songs():
-        raise HTTPException(409, f"「{sid}」已经在曲目库里了")
-    jobs.LIBRARY.mkdir(exist_ok=True)
-    dest = jobs.LIBRARY / fname
-    tmp = dest.with_name(dest.name + ".part")
-    with tmp.open("wb") as f:
-        async for chunk in request.stream():
-            f.write(chunk)
-    if tmp.stat().st_size == 0:
-        tmp.unlink()
-        raise HTTPException(400, "empty file")
-    tmp.replace(dest)
-    return jobs.add(dest)
+        raise HTTPException(400, f"不是支持的音频格式（{' / '.join(e.lstrip('.') for e in jobs.AUDIO_EXT)}）")
+    try:
+        ingest.check_disk()
+    except ingest.IngestError as e:
+        raise HTTPException(507, str(e))
+    incoming = data.WORK / "_incoming"
+    incoming.mkdir(parents=True, exist_ok=True)
+    upload = incoming / f"{uuid.uuid4().hex}{Path(fname).suffix.lower()}.part"
+    try:
+        with upload.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        if upload.stat().st_size == 0:
+            raise HTTPException(400, "文件是空的")
+        song = await run_in_threadpool(ingest.new_song, upload, fname)
+    except ingest.IngestError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        upload.unlink(missing_ok=True)
+    return {"song": song, "job": jobs.add(song["id"])}
+
+
+@app.post("/api/library/{song_id}/process")
+def library_process(song_id: str):
+    """Run (again) the pipeline on a song, e.g. after its import failed and the job was removed from the list."""
+    d = _song_dir(song_id)
+    if not (d / ingest.SOURCE).exists():
+        raise HTTPException(400, "这首歌不是在曲目库里导入的，没有可以重新处理的原始音频")
+    try:
+        return jobs.add(song_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/library/{song_id}/delete")
+def library_delete(song_id: str):
+    """Move the song's folder (audio, stems, edits) to work/_trash/; nothing is erased, so a mistake can be undone
+    by moving the folder back. Refused while the song is still being imported."""
+    d = _song_dir(song_id)
+    try:
+        jobs.forget_song(song_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    trash = data.WORK / "_trash"
+    trash.mkdir(exist_ok=True)
+    dest = trash / f"{d.name}@{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.move(str(d), str(dest))
+    return {"ok": True, "trash": str(dest.relative_to(data.WORK))}
 
 
 class JobRef(BaseModel):
@@ -143,7 +193,13 @@ def library_job(action: str, ref: JobRef):
 
 @app.get("/api/songs/{song_id}")
 def song(song_id: str):
-    return data.song_payload(_song_dir(song_id))
+    d = _song_dir(song_id)
+    if not data.has_transcription(d):
+        raise HTTPException(409, "这首歌还没处理到可以打开的阶段")
+    payload = data.song_payload(d)
+    job = jobs.song_jobs().get(song_id)
+    payload["job"] = job if job and job["status"] in jobs.ACTIVE else None
+    return payload
 
 
 RATES = [round(0.8 + 0.05 * i, 2) for i in range(9)]  # 0.80 … 1.20
@@ -650,8 +706,9 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to let other computers on the network open it")
     args = ap.parse_args()
-    uvicorn.run(app, host="127.0.0.1", port=args.port)
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

@@ -5,12 +5,12 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import review, revision, samples as smp, tempo_hint
+from .. import ingest, paths, review, revision, samples as smp, tempo_hint
 from ..events import Transcription
 from ..quantize import quantize
 
-WORK = Path("work")
-SONGS_JSON = Path("benchmark/songs.json")
+WORK = paths.WORK
+SONGS_JSON = paths.BENCHMARK / "songs.json"
 DEFAULT_TAG = "BS-Roformer-SW"
 
 # Piano-roll rows, top to bottom.
@@ -80,7 +80,26 @@ def _created(song_dir: Path) -> float:
 
 
 def song_dirs() -> list[Path]:
-    return sorted(d for d in WORK.iterdir() if d.is_dir() and not d.name.startswith("_") and list(d.glob("transcription.*.json")))
+    """Every song folder: imported in the library (song.json, even while or after its import failed) or made by the
+    CLI (a transcription). Folders starting with "_" are caches / the trash."""
+    if not WORK.is_dir():
+        return []
+    return sorted(d for d in WORK.iterdir() if d.is_dir() and not d.name.startswith("_")
+                  and ((d / ingest.SONG_JSON).exists() or any(d.glob("transcription.*.json"))))
+
+
+def has_transcription(song_dir: Path) -> bool:
+    return any(song_dir.glob("transcription.*.json"))
+
+
+def mix_path(song_dir: Path, tr: Transcription | None = None) -> Path:
+    """The song's original audio: source.flac for songs imported in the library; the file the CLI was run on
+    otherwise (relative paths are relative to the data root)."""
+    src = song_dir / ingest.SOURCE
+    if src.exists() or tr is None and not has_transcription(song_dir):
+        return src
+    audio = tr.audio if tr is not None else json.loads(transcription_path(song_dir).read_text())["audio"]
+    return paths.resolve(audio)
 
 
 def _benchmark_entry(song_dir: Path) -> dict | None:
@@ -89,7 +108,7 @@ def _benchmark_entry(song_dir: Path) -> dict | None:
     for s in json.loads(SONGS_JSON.read_text()):
         for key in ("audio", "audio_inst"):
             if key in s and Path(s[key]).stem == song_dir.name:
-                return s
+                return {**s, "reference": str(paths.resolve(s["reference"]))} if "reference" in s else s
     return None
 
 
@@ -106,8 +125,8 @@ def _stem_part(p: Path) -> str:
     return p.name.rsplit("_(", 1)[1].split(")")[0] if "_(" in p.name else p.stem
 
 
-def audio_sources(song_dir: Path, tr: Transcription) -> dict[str, Path]:
-    src = {"mix": Path(tr.audio)}
+def audio_sources(song_dir: Path, tr: Transcription | None = None) -> dict[str, Path]:
+    src = {"mix": mix_path(song_dir, tr)}
     stem_dir = song_dir / f"stems.{DEFAULT_TAG}"
     if not stem_dir.is_dir():
         stem_dir = next(iter(sorted(song_dir.glob("stems.*"))), stem_dir)
@@ -172,7 +191,7 @@ def song_payload(song_dir: Path) -> dict:
         "title": display_title(song_dir),
         "rows": ROWS,
         "groups": [{"id": g, "name": name, "rows": rows} for g, name, rows in GROUPS],
-        "duration": max([h.time for h in tr.hits] + [bar_list[-1]["end"] if bar_list else 0]) + 2,
+        "duration": max([h.time for h in tr.hits] + [bar_list[-1]["end"] if bar_list else 0, _audio_seconds(song_dir, tr)]) + 2,
         "sources": list(audio_sources(song_dir, tr)),
         "hits": hits,
         "notes": notes,
@@ -291,27 +310,34 @@ def _mtime(p: Path) -> float:
     return p.stat().st_mtime if p.exists() else 0.0
 
 
-def library_entry(song_dir: Path) -> dict:
-    """Quick facts for the library page (no models, no replay)."""
+def _audio_seconds(song_dir: Path, tr: Transcription | None = None) -> float:
     import soundfile as sf
 
-    tr_path = transcription_path(song_dir)
-    audio = Path(json.loads(tr_path.read_text())["audio"])
     try:
-        duration = round(sf.info(str(audio)).duration, 1)
+        return float(sf.info(str(mix_path(song_dir, tr))).duration)
     except Exception:
-        duration = None
+        return 0.0
+
+
+def library_entry(song_dir: Path) -> dict:
+    """Quick facts for the library page (no models, no replay)."""
+    song = ingest.load_song_json(song_dir) or {}
+    has_tr = has_transcription(song_dir)
+    tr_path = transcription_path(song_dir) if has_tr else song_dir / ingest.SONG_JSON
+    audio = mix_path(song_dir)
+    duration = song.get("duration") or _audio_seconds(song_dir)
     log = revision.load(song_dir)
     edits = revision.summary(log)
     touched = max(_mtime(tr_path), _mtime(revision.edits_path(song_dir)))
     return {
         "id": song_dir.name,
         "title": display_title(song_dir),
-        "created": _created(song_dir),
+        "created": song.get("created") or _created(song_dir),
         "has_reference": has_reference_score(song_dir) or _benchmark_entry(song_dir) is not None,
+        "imported": bool(song),  # added in the library: its folder name is an internal id, not worth showing
         "audio_ok": audio.exists(),
-        "duration": duration,
-        "stages": {"stem": any(song_dir.glob("drums*.wav")), "transcription": True,
+        "duration": round(duration, 1) if duration else None,
+        "stages": {"stem": any(song_dir.glob("drums*.wav")), "transcription": has_tr,
                    "drumsep": any((song_dir / "drumsep").glob("*.wav")),
                    "templates": (song_dir / "templates_cache" / "result.json").exists()},
         "edits": {"ops": edits["head"], "minutes": edits["minutes"]},

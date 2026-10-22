@@ -377,6 +377,13 @@ export function stop() {
   S.playing = false;
   renderTransport();
   redraw();
+  // something waiting for playback to end (a song refresh after its import finished); seek / restart play again at once
+  if (S.afterStop) setTimeout(() => {
+    if (S.playing || S.pending || !S.afterStop) return;
+    const f = S.afterStop;
+    S.afterStop = null;
+    f();
+  }, 300);
 }
 
 export function restart() { stop(); play(); }

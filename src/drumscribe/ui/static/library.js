@@ -1,5 +1,7 @@
 // Library page: every song in work/, its processing state and proofreading progress, and the import queue.
-// Importing = upload the audio file; the server runs the whole pipeline in the background, one song at a time.
+// Importing = upload the audio file; the server checks it right away (refusing files it cannot use, with the reason),
+// then runs the pipeline in the background, one song at a time. A song can be opened for practice once its stems and
+// beats exist (≈ half way); the drum details keep being processed behind it.
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -20,7 +22,7 @@ const fmtDate = (t) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-const L = { songs: [], jobs: [], stages: [], stats: {}, statsLoading: new Set(), timer: null, onOpen: null, filter: "",
+const L = { songs: [], jobs: [], stages: [], limits: {}, notices: [], stats: {}, statsLoading: new Set(), timer: null, onOpen: null, filter: "",
             sort: SORTS[stored("librarySort")] ? stored("librarySort") : "touched",
             view: stored("libraryView") === "list" ? "list" : "grid" };
 
@@ -39,9 +41,11 @@ export function initLibrary({ onOpen }) {
         <button data-view="grid" title="网格">▦ 网格</button><button data-view="list" title="列表">☰ 列表</button>
       </span>
       <span style="flex:1"></span>
-      <label class="libimport">＋ 导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff" multiple hidden></label>
+      <label class="libimport">＋ 导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aac,.ogg,.opus,.aiff,.aif" multiple hidden></label>
     </div>
-    <p class="libhint">把音频文件拖到这里也可以导入。导入后会在后台依次跑完整流水线（分轨 → 节拍 → 识别 → 鼓内分离 → 量化导出），每首约 10 分钟。</p>
+    <p class="libhint">把音频文件拖到这里也可以导入（mp3 / m4a / flac / wav / ogg / aiff，单曲最长 12 分钟）。导入后在后台依次处理：
+      分轨约占歌曲时长的 1.2 倍，完成后就可以打开练习；鼓谱细节还要再处理差不多同样长。</p>
+    <div id="libnotice"></div>
     <div id="libjobs"></div>
     <div id="libsongs" class="libgrid"></div>
     <div id="libdrop" hidden><div>松开以导入</div></div>`;
@@ -85,7 +89,7 @@ async function refresh() {
   clearTimeout(L.timer);
   try {
     const r = await (await fetch("/api/library")).json();
-    Object.assign(L, { songs: r.songs, jobs: r.jobs, stages: r.stages });
+    Object.assign(L, { songs: r.songs, jobs: r.jobs, stages: r.stages, limits: r.limits || {} });
   } catch (err) {
     $("#libjobs").innerHTML = `<div class="libjob failed">读取曲目库失败：${esc(err.message)}</div>`;
   }
@@ -114,15 +118,44 @@ function loadStats() {
 
 export function invalidateStats(id) { delete L.stats[id]; }
 
+// expected seconds of each stage for this job: measured seconds per second of audio × the song's length
+const expected = (j, s) => s.rate * (j.duration || 240);
+const PRACTICE_READY = "fine"; // jobs.PRACTICE_READY: stems, beats and a first transcription exist
+
 function jobProgress(j) {
   // stage-based estimate: finished stages count fully, the current one by elapsed / expected (capped)
-  const total = L.stages.reduce((a, s) => a + s.expected, 0);
+  const total = L.stages.reduce((a, s) => a + expected(j, s), 0);
   const i = L.stages.findIndex((s) => s.id === j.stage);
   if (j.status === "done") return 1;
   if (i < 0) return j.status === "running" ? 0.01 : 0;
-  const done = L.stages.slice(0, i).reduce((a, s) => a + s.expected, 0);
-  const cur = Math.min(0.95, (Date.now() / 1000 - (j.stage_started || Date.now() / 1000)) / L.stages[i].expected);
-  return (done + cur * L.stages[i].expected) / total;
+  const done = L.stages.slice(0, i).reduce((a, s) => a + expected(j, s), 0);
+  const cur = Math.min(0.95, (Date.now() / 1000 - (j.stage_started || Date.now() / 1000)) / expected(j, L.stages[i]));
+  return (done + cur * expected(j, L.stages[i])) / total;
+}
+
+// seconds left for a job: the rest of the running one, plus everything queued before it
+function secondsLeft(j) {
+  const total = L.stages.reduce((a, s) => a + expected(j, s), 0);
+  return (1 - jobProgress(j)) * total;
+}
+function queueWait(j) {
+  let wait = 0;
+  for (const o of L.jobs) {
+    if (o === j) break;
+    if (o.status === "running" || o.status === "queued") wait += secondsLeft(o);
+  }
+  return wait;
+}
+const fmtMin = (sec) => (sec < 90 ? "1 分钟内" : `约 ${Math.round(sec / 60)} 分钟`);
+const practiceReady = (j) => {
+  const i = L.stages.findIndex((s) => s.id === j.stage), r = L.stages.findIndex((s) => s.id === PRACTICE_READY);
+  return j.status === "done" || (j.status === "running" && i >= r && r >= 0);
+};
+
+function renderNotices() {
+  $("#libnotice").innerHTML = L.notices.map((n, i) => `<div class="libjob ${n.ok ? "done" : "failed"}"><div class="jtop">
+    <b>${esc(n.name)}</b><span class="jstatus">${esc(n.msg)}</span><span style="flex:1"></span>
+    <button data-notice="${i}" title="关闭">✕</button></div></div>`).join("");
 }
 
 function renderJobs() {
@@ -136,17 +169,22 @@ function renderJobs() {
       const cls = j.status === "done" || (i >= 0 && k < i) ? "ok" : k === i && j.status === "running" ? "cur" : "";
       return `<span class="${cls}">${s.name}</span>`;
     }).join("<i>›</i>");
+    const ready = practiceReady(j);
     const actions = [
       j.status === "queued" || j.status === "running" ? `<button data-job="cancel" data-id="${j.id}">取消</button>` : "",
       ["failed", "interrupted", "cancelled"].includes(j.status) ? `<button data-job="retry" data-id="${j.id}">重试</button>` : "",
-      ["done", "failed", "interrupted", "cancelled"].includes(j.status) ? `<button data-job="dismiss" data-id="${j.id}">移除</button>` : "",
-      j.status === "done" ? `<button class="primary" data-open="${esc(j.song)}">打开</button>` : "",
+      ["done", "failed", "interrupted", "cancelled"].includes(j.status) ? `<button data-job="dismiss" data-id="${j.id}" title="只从任务列表里拿掉，歌还在曲目库里">移除</button>` : "",
+      ready ? `<button class="primary" data-open="${esc(j.song)}">${j.status === "done" ? "打开" : "打开练习"}</button>` : "",
     ].join("");
+    const when = j.status === "queued" ? ` · ${fmtMin(queueWait(j))}后开始`
+      : j.status === "running" ? ` · 还要${fmtMin(secondsLeft(j))}` : "";
     return `<div class="libjob ${j.status}">
-      <div class="jtop"><b>${esc(j.song)}</b><span class="jstatus">${STATUS[j.status] || j.status}${stage && j.status === "running" ? ` · ${stage.name}` : ""}${elapsed != null ? ` · ${elapsed} 分钟` : ""}</span><span style="flex:1"></span>${actions}</div>
+      <div class="jtop"><b>${esc(j.title || j.song)}</b><span class="jstatus">${STATUS[j.status] || j.status}${stage && j.status === "running" ? ` · ${stage.name}` : ""}${elapsed != null ? ` · ${elapsed} 分钟` : ""}${when}</span><span style="flex:1"></span>${actions}</div>
       <div class="jsteps">${steps}</div>
       ${j.status === "running" || j.status === "queued" ? `<progress max="1" value="${p.toFixed(3)}"></progress>` : ""}
+      ${ready && j.status === "running" ? `<div class="jhint">分轨和节拍已完成，可以打开练习；鼓谱细节还在处理，完成后自动更新</div>` : ""}
       ${j.error ? `<div class="jerr">${esc(j.error)}</div>` : ""}
+      ${(j.warnings || []).map((w) => `<div class="jwarn">${esc(w)}</div>`).join("")}
       ${j.log?.length ? `<details><summary>输出</summary><pre>${esc(j.log.slice(-12).join("\n"))}</pre></details>` : ""}
     </div>`;
   }).join("") : "";
@@ -155,18 +193,25 @@ function renderJobs() {
 function cardHTML(s) {
   const st = L.stats[s.id];
   const busy = s.job && (s.job.status === "queued" || s.job.status === "running");
+  const openable = s.stages?.transcription && !s.broken;
+  const failed = !openable && !busy; // import failed / interrupted / cancelled before the song could be opened
+  const prog = s.broken ? `<span class="pending">读取出错：${esc(s.broken)}</span>`
+    : busy ? `${STATUS[s.job.status]}${s.job.status === "running" && L.stages.find((x) => x.id === s.job.stage) ? ` · ${L.stages.find((x) => x.id === s.job.stage).name}` : ""}…`
+    : failed ? `<span class="pending">导入没有完成${s.job?.error ? `：${esc(s.job.error)}` : ""}</span>` : null;
+  const tools = `${failed && !s.broken ? `<button class="crename" data-process="${esc(s.id)}" title="重新处理这首歌">↻</button>` : ""}
+    ${!busy ? `<button class="crename" data-delete="${esc(s.id)}" title="删除这首歌（移到回收站）">🗑</button>` : ""}`;
   const chips = [["stem", "分轨"], ["drumsep", "鼓内分离"], ["templates", "音色模板"]]
     .map(([k, n]) => `<span class="chip ${s.stages?.[k] ? "on" : ""}">${n}</span>`).join("");
   const facts = [fmtDur(s.duration), st?.bpm ? `${st.bpm} BPM` : null, st ? `${st.bars} 小节` : null].filter(Boolean).join(" · ");
   const progress = s.edits?.ops ? `人工修改 ${s.edits.ops} 次${s.edits.minutes ? ` · 实际校对约 ${s.edits.minutes} 分钟` : ""}` : "还没有人工修改";
-  return `<div class="libcard ${busy ? "busy" : ""}" data-song="${esc(s.id)}" tabindex="0">
-    <div class="ctitle"><span>${esc(titleOf(s))}</span>${s.stages?.transcription && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">✎</button>` : ""}</div>
-    ${titleOf(s) !== s.id ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
+  return `<div class="libcard ${busy ? "busy" : ""} ${failed ? "failed" : ""}" data-song="${esc(s.id)}" tabindex="0">
+    <div class="ctitle"><span>${esc(titleOf(s))}</span>${openable && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">✎</button>` : ""}${tools}</div>
+    ${titleOf(s) !== s.id && !s.imported ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
     <div class="cbadges">${s.has_reference ? `<span class="badge ref" title="有你的 MuseScore 参考谱">参考谱</span>` : ""}${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>
     <div class="cfacts">${facts || "&nbsp;"}</div>
     <div class="cchips">${chips}</div>
     <div class="cdate" title="${L.sort === "created" ? "导入时间" : "最近修改"}">${fmtDate(L.sort === "created" ? s.created : s.touched)}</div>
-    <div class="cprog">${busy ? `${STATUS[s.job.status]}…` : progress}${st ? ` · <span class="${st.review ? "pending" : ""}">待确认 ${st.review}</span>` : ""}</div>
+    <div class="cprog">${prog ?? progress}${st ? ` · <span class="${st.review ? "pending" : ""}">待确认 ${st.review}</span>` : ""}</div>
   </div>`;
 }
 
@@ -188,25 +233,59 @@ function renderCard(id) {
   if (s && el) el.outerHTML = cardHTML(s);
 }
 
+const AUDIO_RE = /\.(flac|wav|mp3|m4a|aac|ogg|opus|aiff?)$/i;
+function notice(name, msg, ok = false) {
+  L.notices.push({ name, msg, ok });
+  renderNotices();
+}
+
 async function importFiles(files) {
-  const audio = files.filter((f) => /\.(flac|wav|mp3|m4a|aac|ogg|aiff?)$/i.test(f.name));
-  if (!audio.length) { alert("请选择音频文件（flac / wav / mp3 / m4a / aiff）"); return; }
-  for (const f of audio) {
+  for (const f of files.filter((f) => !AUDIO_RE.test(f.name))) notice(f.name, "不是支持的音频格式，跳过");
+  for (const f of files.filter((f) => AUDIO_RE.test(f.name))) {
     const box = document.createElement("div");
     box.className = "libjob running";
-    box.innerHTML = `<div class="jtop"><b>${esc(f.name)}</b><span class="jstatus">上传中…</span></div>`;
-    $("#libjobs").prepend(box);
+    box.innerHTML = `<div class="jtop"><b>${esc(f.name)}</b><span class="jstatus">上传并检查中…</span></div>`;
+    $("#libnotice").append(box);
     try {
       const r = await fetch(`/api/library/import?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `服务器错误 ${r.status}`);
     } catch (err) {
-      alert(`导入 ${f.name} 失败：${err.message}`);
+      notice(f.name, `没有导入：${err.message === "Failed to fetch" ? "连不上服务器" : err.message}`);
+    } finally {
+      box.remove();
     }
+    await refresh(); // show each queued song right away
   }
-  await refresh();
+}
+
+async function post(url) {
+  const r = await fetch(url, { method: "POST" });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `服务器错误 ${r.status}`);
+  return r.json();
 }
 
 async function onClick(e) {
+  const nb = e.target.closest("[data-notice]");
+  if (nb) { L.notices.splice(Number(nb.dataset.notice), 1); renderNotices(); return; }
+  const del = e.target.closest("[data-delete]")?.dataset.delete;
+  if (del) {
+    e.stopPropagation();
+    const s = L.songs.find((x) => x.id === del);
+    const ops = s?.edits?.ops ? `\n这首歌有 ${s.edits.ops} 次人工修改，也会一起移走。` : "";
+    if (!confirm(`删除「${titleOf(s || { id: del })}」？${ops}\n（文件移到 work/_trash/，需要时可以找回）`)) return;
+    try { await post(`/api/library/${encodeURIComponent(del)}/delete`); }
+    catch (err) { notice(titleOf(s || { id: del }), `删除失败：${err.message}`); }
+    await refresh();
+    return;
+  }
+  const pr = e.target.closest("[data-process]")?.dataset.process;
+  if (pr) {
+    e.stopPropagation();
+    try { await post(`/api/library/${encodeURIComponent(pr)}/process`); }
+    catch (err) { notice(pr, `没能重新处理：${err.message}`); }
+    await refresh();
+    return;
+  }
   const jb = e.target.closest("[data-job]");
   if (jb) {
     if (jb.dataset.job === "cancel" && !confirm("取消这个导入任务？（已经完成的步骤会保留）")) return;
@@ -224,7 +303,7 @@ async function onClick(e) {
   const card = e.target.closest(".libcard");
   if (!card) return;
   const s = L.songs.find((x) => x.id === card.dataset.song);
-  if (!s?.stages?.transcription) return; // still importing
+  if (!s?.stages?.transcription || s.broken) return; // still importing, or failed before it could be opened
   L.onOpen(s.id);
 }
 
@@ -240,6 +319,6 @@ async function rename(id) {
     s.title = (await r.json()).title;
     renderSongs();
   } catch (err) {
-    alert(`重命名失败：${err.message}`);
+    notice(titleOf(s), `重命名失败：${err.message}`);
   }
 }

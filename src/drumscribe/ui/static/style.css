@@ -212,11 +212,12 @@ body.view-library #library { display: block; }
   display: flex; flex-direction: column; gap: 6px; min-height: 128px; }
 .libcard:hover, .libcard:focus { border-color: var(--accent); outline: none; }
 .libcard.busy { cursor: default; opacity: 0.75; }
+.libcard.failed { cursor: default; border-style: dashed; }
 .libcard .ctitle { font-weight: 600; font-size: 14px; line-height: 1.3; word-break: break-all;
   display: flex; align-items: flex-start; gap: 6px; }
 .libcard .ctitle span { flex: 1; }
 .libcard .crename { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 13px; opacity: 0; }
-.libcard:hover .crename, .libcard:focus-within .crename { opacity: 1; }
+.libcard:hover .crename, .libcard:focus-within .crename, .libcard.failed .crename { opacity: 1; }
 .libcard .crename:hover { color: var(--accent); }
 .libcard .cid { color: var(--muted); font-size: 11px; word-break: break-all; margin-top: -4px; }
 .libsort { color: var(--muted); font-size: 12px; }
@@ -276,6 +277,9 @@ body.view-library #library { display: block; }
 .libjob .jsteps i { font-style: normal; opacity: 0.5; }
 .libjob progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .libjob .jerr { color: #ff8a8a; font-size: 12px; margin-top: 4px; white-space: pre-wrap; }
+.libjob .jwarn { color: #f0b43c; font-size: 12px; margin-top: 4px; }
+.libjob .jhint { color: #4fd08a; font-size: 12px; margin-top: 4px; }
+#libnotice .libjob { margin-bottom: 6px; }
 .libjob pre { font-size: 11px; color: var(--muted); max-height: 160px; overflow: auto; margin: 4px 0 0; }
 #libdrop { position: fixed; inset: 0; background: rgba(106, 168, 255, 0.12); border: 3px dashed var(--accent); z-index: 30;
   display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--accent); pointer-events: none; }

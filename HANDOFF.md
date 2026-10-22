@@ -31,7 +31,8 @@
 ```bash
 cd /Users/andy/dev/python/drum-transcriber
 .venv/bin/drumscribe "song.flac"                     # 全流程 → work/<歌>/
-.venv/bin/python -m drumscribe.ui                    # 界面 http://127.0.0.1:8765
+.venv/bin/python -m drumscribe.ui                    # 界面 http://127.0.0.1:8765（--host 0.0.0.0：局域网可访问）
+DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用另一个数据根目录（测试导入用的沙盒）
 .venv/bin/python -m drumscribe.benchmark             # 9 首评测 → docs/benchmark-report.md
 .venv/bin/python -m drumscribe.timbre.fine loso      # 镲片 / 嗵鼓细分留一首验证
 .venv/bin/python experiments/labels/compare_versions.py <id> <旧谱> <新谱>   # 标注版本对比
@@ -54,7 +55,9 @@ cd /Users/andy/dev/python/drum-transcriber
 | `review.py` | 待确认清单（存疑 / 可能漏报 / 反拍假镲），决定记为编辑日志的 `review` 操作 |
 | `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
-| `ui/jobs.py` | 导入队列：后台逐首跑 `drumscribe.cli`，进度来自 CLI 的阶段输出，状态存 `work/_jobs.json` |
+| `paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
+| `ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
+| `ui/jobs.py` | 导入队列：后台逐首跑 `drumscribe.cli --dir work/<id>`，进度来自 CLI 的阶段输出、失败原因来自 `[error]` 行，状态存 `work/_jobs.json`；服务停止时中断的任务下次启动自动继续 |
 | `ui/static/*.js` | 前端 ES 模块（无构建步骤）：`app.js` 入口（路由、加载、输入）、`state.js` 共享状态、`timeline.js` 各层绘制、`audio.js` 走带 / 调音台 / 变速 / 节拍器、`edit.js` 编辑、`templates.js`、`review.js`、`score.js`、`library.js` 曲目库 |
 
 ## 界面方向（2026-10-17 与用户讨论，已按此重构）
@@ -64,7 +67,25 @@ cd /Users/andy/dev/python/drum-transcriber
 ×2 ÷2 / 小节线在速度轨上（双击某一拍设为第一拍）。界面说明见 `docs/viewer.md`。编辑器的具体交互（第 4 项）交给我们设计，
 后续可继续往 Drum Editor 方向做：力度条、框选多选、批量改类别、量化显示等。
 
-## 下一步（用户已同意的计划，按顺序）
+## 方向调整（2026-10-22）：乐队练习助手 + 谱面编辑，鼓谱是子功能
+
+用户的目标用户是自己乐队的朋友（吉他手也觉得界面本身有用）。新定位：**"自带分轨" + DAW 式练习 / 编辑界面是项目骨架**，
+鼓的自动 / 半自动扒谱是其中一个子功能，以后可能加其他乐器。探索性实验收敛：新实验要先说清楚会改变哪个产品决定。
+真实编辑日志显示主要工作量是改类别（开 / 闭镲、镲片），待确认清单几乎没用过 → 辅助审查功能先不扩展。
+
+refactor 计划（每步应用都能跑、编辑日志保持兼容）：
+
+0. ~~分轨（人声 / 吉他 / 贝斯 / 键盘 / 其他）作为音轨 + 每轨「伴奏」~~（2026-10-22）
+1. ~~歌曲清单 + 网页导入可靠~~（2026-10-22，`ingest.py`、`paths.py`、`ui/jobs.py`；实测与修复见 `docs/import-risks.md`）：
+   上传即检查即转码成 `source.flac`、`song.json`、稳定 id、分阶段打开练习、删除 / 重新处理、中断自动继续、数据根目录。
+   还没做：目录按 core / parts/drums 重排、导入时可选不扒鼓谱
+2. **速度图独立**（下一步）：拍点、网格、×2 / ÷2、小节线从鼓转录和鼓的编辑日志里拆成全曲共用（没有鼓的歌也有小节线、节拍器、循环吸附）
+3. 代码目录重排：评测 / 参考谱到 `dev/`；实验性的鼓功能（模板、本曲采样、找漏检、相似小节）收进鼓声部的"实验"开关
+4. 前端拆成核心 / 鼓：轨道类型 = 音频轨、MIDI 轨（带声部）、速度轨
+5. 打磨体验和发布（待定：是否改名；乐队用法倾向"你的 Mac 当服务器、朋友用浏览器"）
+
+## 之前的计划（2026-10-17 ~ 10-20，已收尾）
+
 
 阶段目标：**一首新歌能在工具里完整校完并导出**（验收用 GO MY WAY!!，`work/01 GO MY WAY!! ー藤田ことねCOVERー/`，无参考谱）。
 

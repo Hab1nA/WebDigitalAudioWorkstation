@@ -133,7 +133,7 @@ def _voice(bars: list[Bar], insts: list[str], rest: str) -> str:
 
 def write_lilypond(bars: list[Bar], path: Path, title: str) -> None:
     beat_lens = [b.end - b.start for bar in bars for b in bar.beats]
-    bpm = round(60 / float(np.median(beat_lens)))
+    bpm = round(60 / float(np.median(beat_lens))) if beat_lens else 120
     ly = f"""\\version "2.24.0"
 \\header {{ title = "{title}" subtitle = "drum transcription draft (auto)" tagline = ##f }}
 \\paper {{ #(set-paper-size "a4") }}

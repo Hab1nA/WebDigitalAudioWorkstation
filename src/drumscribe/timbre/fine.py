@@ -25,10 +25,11 @@ from sklearn.preprocessing import StandardScaler
 
 from ..analyze import load_reference, unmasked
 from ..events import Hit, Transcription
+from ..paths import DATA, WORK
 from ..substems import load_substems, split_drums
 
 SR = 22050
-MODEL_PATH = Path("data/cymbal_clf.joblib")
+MODEL_PATH = DATA / "cymbal_clf.joblib"
 CYMBAL_STEMS = ("hh", "ride", "crash")
 
 # reference GM pitch -> label the cymbal model is trained on
@@ -101,7 +102,7 @@ def label_hits(tr: Transcription, substem_paths: dict[str, Path], model=None) ->
 
 def _songs(path: Path = Path("benchmark/songs.json"), tag: str = "BS-Roformer-SW"):
     for song in json.loads(path.read_text()):
-        work = Path("work") / Path(song["audio"]).stem
+        work = WORK / Path(song["audio"]).stem
         tr = Transcription.load(work / f"transcription.{tag}.json")
         paths = split_drums(work / f"drums.{tag}.wav", work / "drumsep")
         yield song, tr, paths
