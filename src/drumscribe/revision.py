@@ -15,8 +15,9 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
                                                                       label it had, recorded for samebars.py)
     {"op": "batch",  "items": [label / delete ops]}                   several hits changed at once (box-select in the
                                                                       editor): one step to undo
-    {"op": "grid",   "scale": 1 | 2 | 0.5, "bar_shift": k}            tempo x2 / half and bar-line shift
-                                                                      (absolute state, last one wins)
+    {"op": "grid",   "scale": 1 | 2 | 0.5, "bar_shift": k,            tempo x2 / half, bar-line shift and beats per
+     "meter": n | absent}                                             bar (absent: detected) (absolute state, last
+                                                                      one wins; the song's tempo map, tempo.py)
     {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items (review.py),
                                 "label": L, "accept": bool,           one op per click / batch:
                                 "to": s2}, ...]}                        doubt / offbeat_hat: accept deletes the hit;
@@ -216,7 +217,8 @@ def _find(items: list[Work], t: float, family: str | None) -> int | None:
     return best
 
 
-def apply_grid(beats: list[float], downbeats: list[float], scale: float, bar_shift: int) -> tuple[list[float], list[float]]:
+def apply_grid(beats: list[float], downbeats: list[float], scale: float, bar_shift: int,
+               beats_per_bar: int = BEATS_PER_BAR) -> tuple[list[float], list[float]]:
     """Tempo x2 / half on the tracker beats, and move bar lines by whole beats."""
     if scale == 1 and bar_shift == 0:
         return beats, downbeats
@@ -229,9 +231,25 @@ def apply_grid(beats: list[float], downbeats: list[float], scale: float, bar_shi
         hits = [sum(np.min(np.abs(b[p::2] - d)) < 0.05 for d in db) for p in (0, 1)]
         b = b[int(np.argmax(hits))::2]
     idx = [int(np.argmin(np.abs(b - d))) for d in downbeats] or [0]
-    phase = int(np.bincount(np.asarray(idx) % BEATS_PER_BAR, minlength=BEATS_PER_BAR).argmax())
-    phase = (phase + bar_shift) % BEATS_PER_BAR
-    return b.tolist(), b[phase::BEATS_PER_BAR].tolist()
+    phase = int(np.bincount(np.asarray(idx) % beats_per_bar, minlength=beats_per_bar).argmax())
+    phase = (phase + bar_shift) % beats_per_bar
+    return b.tolist(), b[phase::beats_per_bar].tolist()
+
+
+def scaled_beats(beats: list[float], downbeats: list[float], scale: float) -> list[float]:
+    """The tracker beats after tempo x2 / half (apply_grid without the bar-line part)."""
+    return apply_grid(beats, downbeats, scale, 0)[0] if scale != 1 else list(beats)
+
+
+def meter_of(beats: list[float], downbeats: list[float], grid: dict) -> int:
+    """Beats per bar: set by hand ("meter" in the grid op), else detected on the (x2 / half-adjusted) beats."""
+    if grid.get("meter"):
+        return int(grid["meter"])
+    from .quantize import smooth_grid
+    from .tempo import detect_meter
+
+    b = scaled_beats(beats, downbeats, grid.get("scale", 1))
+    return detect_meter(smooth_grid(b), downbeats) if len(b) > 2 else BEATS_PER_BAR
 
 
 def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict], dict]:
@@ -239,13 +257,13 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
     the review decisions in effect."""
     log = load(song_dir)
     items = [Work(h.time, current_label(h), h.velocity, h.confidence) for h in base.hits]
-    grid = {"scale": 1, "bar_shift": 0}
+    grid = {"scale": 1, "bar_shift": 0, "meter": None}
     stale = 0
     reviewed: list[dict] = []
     for op in _flat(log["ops"][: log["head"]]):
         kind = op["op"]
         if kind == "grid":
-            grid = {"scale": op.get("scale", 1), "bar_shift": op.get("bar_shift", 0)}
+            grid = {"scale": op.get("scale", 1), "bar_shift": op.get("bar_shift", 0), "meter": op.get("meter")}
             continue
         if kind == "review":
             for it in op["items"]:
@@ -321,6 +339,7 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
         info.append({"label": w.label, "conf": c["conf"], "source": source})
         hits.append(Hit(time=w.time, inst=COARSE_OF_LABEL[w.label], velocity=min(w.velocity, 40) if w.label == "snare_ghost" else w.velocity,
                         confidence=w.confidence, fine=w.label))
-    beats, downbeats = apply_grid(base.beats, base.downbeats, grid["scale"], grid["bar_shift"])
+    bpb = meter_of(base.beats, base.downbeats, grid)
+    beats, downbeats = apply_grid(base.beats, base.downbeats, grid["scale"], grid["bar_shift"], bpb)
     revised = Transcription(base.audio, hits, beats, downbeats)
-    return revised, info, {**grid, "stale_ops": stale, "reviewed": reviewed, "model": suggestions}
+    return revised, info, {**grid, "beats_per_bar": bpb, "stale_ops": stale, "reviewed": reviewed, "model": suggestions}

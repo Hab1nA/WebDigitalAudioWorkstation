@@ -111,7 +111,9 @@ def run() -> None:
         return
     title_file = out / "title.txt"
     title = title_file.read_text().strip() if title_file.exists() else args.audio.stem
-    bars = quantize(tr, grid_mode=args.grid)
+    from .revision import meter_of
+
+    bars = quantize(tr, meter_of(tr.beats, tr.downbeats, {}), grid_mode=args.grid)
     write_midi(bars, out / f"drums.{tag}.mid")
     ly = out / f"score.{tag}.ly"
     write_lilypond(bars, ly, title=title)

@@ -492,6 +492,7 @@ class Op(BaseModel):
     teach: bool | None = None
     scale: float | None = None
     bar_shift: int | None = None
+    meter: int | None = None  # grid: beats per bar set by hand (absent: detected)
     snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
     items: list[dict] | None = None  # review decisions (see revision.py)
 
@@ -507,6 +508,10 @@ def add_edit(song_id: str, req: Op):
         op[key] = _snap_onset(d, op[key])
     if req.op == "grid":
         op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
+        if req.meter:
+            if not 2 <= req.meter <= 7:
+                raise HTTPException(400, "每小节 2–7 拍")
+            op["meter"] = req.meter
     if req.op in ("delete", "label"):
         _record_label(d, op)
     if req.op == "review":
@@ -650,9 +655,9 @@ def export_revised(song_id: str):
     d = _song_dir(song_id)
     if not data.has_transcription(d):
         raise HTTPException(409, "这首歌还没有鼓谱")
-    tr, _, _ = revision.apply(d, _tr(song_id))
+    tr, _, grid = revision.apply(d, _tr(song_id))
     tr.save(d / "transcription.revised.json")
-    bars = quantize(tr)
+    bars = quantize(tr, grid["beats_per_bar"])
     write_midi(bars, d / "drums.revised.mid")
     write_musicxml(bars, d / "score.revised.musicxml", title=f"{data.display_title(d)} (revised)")
     ly = d / "score.revised.ly"

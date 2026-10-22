@@ -85,16 +85,22 @@ function buildTempoLane() {
     <div class="tbtns">
       ${tempoButton("half", "÷2", "速度减半（把识别出的拍子两拍并一拍）", g.hint?.factor === 0.5)}${tempoButton("double", "×2", "速度加倍（每拍中间插一拍）", g.hint?.factor === 2)}
       <button data-g="left" title="小节线左移一拍">◀|</button><button data-g="right" title="小节线右移一拍">|▶</button>
-    </div>`, 34, drawTempo);
+      <select data-meter title="拍号（每小节几拍）：自动 = 从识别出的重拍判断">
+        <option value="">自动 ${g.beats_per_bar}/4</option>${[2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}" ${g.meter === n ? "selected" : ""}>${n}/4</option>`).join("")}
+      </select>
+    </div>`, 50, drawTempo);
   lane.label.onclick = (e) => {
     const a = e.target.closest("[data-g]")?.dataset.g;
     if (!a) return;
-    const scale = g.scale || 1, shift = g.bar_shift || 0;
+    const scale = g.scale || 1, shift = g.bar_shift || 0, n = g.beats_per_bar || 4;
     if (a === "half") setGrid(Math.max(0.5, scale / 2), shift);
     if (a === "double") setGrid(Math.min(2, scale * 2), shift);
-    if (a === "left") setGrid(scale, (shift + 3) % 4);
-    if (a === "right") setGrid(scale, (shift + 1) % 4);
+    if (a === "left") setGrid(scale, (shift + n - 1) % n);
+    if (a === "right") setGrid(scale, (shift + 1) % n);
   };
+  const meterSel = lane.label.querySelector("[data-meter]");
+  meterSel.onclick = (e) => e.stopPropagation();
+  meterSel.onchange = () => { setGrid(g.scale || 1, 0, Number(meterSel.value) || null); meterSel.blur(); };
   // double-click a beat: it becomes beat 1 of its bar
   lane.canvas.addEventListener("dblclick", (e) => {
     const t = tOf(e.offsetX), bars = S.song.bars;
@@ -102,11 +108,11 @@ function buildTempoLane() {
     if (!bar) return;
     const j = bar.beats.reduce((best, bt, k) => (Math.abs(bt - t) < Math.abs(bar.beats[best] - t) ? k : best), 0);
     if (j === 0) { setStatus("这一拍已经是小节第一拍"); return; }
-    setGrid(g.scale || 1, ((g.bar_shift || 0) + j) % 4);
+    setGrid(g.scale || 1, ((g.bar_shift || 0) + j) % (g.beats_per_bar || 4));
   });
   lane.canvas.addEventListener("mousemove", (e) => {
     const tt = $("#tooltip");
-    tt.textContent = `${S.song.grid.bpm} BPM${g.scale !== 1 ? ` · 识别速度 ×${g.scale}` : ""}${g.bar_shift ? ` · 小节线 +${g.bar_shift} 拍` : ""}\n双击某一拍：把它设为小节第一拍（小节 ${barAt(tOf(e.offsetX))}）`;
+    tt.textContent = `${S.song.grid.bpm} BPM · ${g.beats_per_bar}/4${g.meter ? "" : "（自动）"}${g.scale !== 1 ? ` · 识别速度 ×${g.scale}` : ""}${g.bar_shift ? ` · 小节线 +${g.bar_shift} 拍` : ""}\n双击某一拍：把它设为小节第一拍（小节 ${barAt(tOf(e.offsetX))}）`;
     tt.hidden = false;
     tt.style.left = `${e.clientX + 14}px`;
     tt.style.top = `${e.clientY + 14}px`;
@@ -430,7 +436,8 @@ export function drawTempo(c, w, h) {
   c.fillStyle = "#1b1d23";
   c.fillRect(0, 0, w, h);
   const bars = visibleBars(w);
-  const beatPx = S.pps * ((S.song.bars[0]?.end - S.song.bars[0]?.start) / 4 || 0.5);
+  const b0 = S.song.bars[1] || S.song.bars[0]; // bar 0 may be a pickup
+  const beatPx = S.pps * ((b0?.end - b0?.start) / (b0?.beats.length || 4) || 0.5);
   for (const bar of bars) {
     bar.beats.forEach((t, k) => {
       const x = xOf(t);

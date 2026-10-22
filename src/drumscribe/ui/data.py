@@ -162,9 +162,9 @@ def base_transcription(song_dir: Path) -> Transcription:
     return Transcription(str(mix_path(song_dir)), [], beats, downbeats)
 
 
-def song_tempo(song_dir: Path, tr: Transcription) -> tempo.TempoMap:
+def song_tempo(song_dir: Path, tr: Transcription, beats_per_bar: int | None = None) -> tempo.TempoMap:
     """The tempo map for a revised transcription (its beats carry the x2 / half and bar-shift edits)."""
-    return tempo.build(tr.beats, tr.downbeats, tr.hits, _audio_seconds(song_dir, tr))
+    return tempo.build(tr.beats, tr.downbeats, tr.hits, _audio_seconds(song_dir, tr), beats_per_bar=beats_per_bar)
 
 
 def song_payload(song_dir: Path) -> dict:
@@ -176,8 +176,8 @@ def song_payload(song_dir: Path) -> dict:
     tr, info, grid = revision.apply(song_dir, base)
     reviewed = grid.pop("reviewed")
     model = grid.pop("model")
-    tm = song_tempo(song_dir, tr)
-    bars = quantize(tr, phase=tm.phase) if tr.hits else []
+    tm = song_tempo(song_dir, tr, grid["beats_per_bar"])
+    bars = quantize(tr, tm.beats_per_bar, phase=tm.phase) if tr.hits else []
 
     hits = []
     for i, (h, inf) in enumerate(zip(tr.hits, info)):
@@ -271,8 +271,8 @@ def has_reference_score(song_dir: Path) -> bool:
 
 
 def _revised_bars(song_dir: Path):
-    tr, _, _ = revision.apply(song_dir, base_transcription(song_dir))
-    return quantize(tr)
+    tr, _, grid = revision.apply(song_dir, base_transcription(song_dir))
+    return quantize(tr, grid["beats_per_bar"]) if tr.hits else []
 
 
 def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:

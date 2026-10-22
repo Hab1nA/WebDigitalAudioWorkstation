@@ -23,7 +23,9 @@ from .events import Hit, Transcription
 from .grid import GridFit, bar_phase, fit_constant_grid
 
 BEATS_JSON = "beats.json"
-BEATS_PER_BAR = 4
+BEATS_PER_BAR = 4  # default meter
+METERS = (3, 4, 5, 7)  # auto-detected beats per bar; 2 is left out (a 4/4 song tracked in half bars would win it),
+# 6 too (as likely the 3-beat pattern twice); any 2-7 can be set by hand
 # Beat This! beats sit ~17 ms after the kick / snare grid (14 songs: 9-28 ms, median 17); without drums to fit the
 # phase on, the tracker's grid is moved earlier by this much
 TRACKER_LAG = 0.017
@@ -33,6 +35,7 @@ TRACKER_LAG = 0.017
 class TempoMap:
     beats: list[float] = field(default_factory=list)  # beat times, first at or before 0 (pickup), last after the end
     phase: int = 0  # index of the first bar line in beats (earlier beats form a pickup bar)
+    beats_per_bar: int = BEATS_PER_BAR
     mode: str = "none"  # constant (drums) | constant-beats (tracker beats) | tracked | none
     reason: str = ""
 
@@ -45,7 +48,7 @@ class TempoMap:
         n = len(self.beats) - 1
         if n < 1:
             return []
-        starts = ([0] if self.phase else []) + list(range(self.phase, n, BEATS_PER_BAR)) + [n]
+        starts = ([0] if self.phase else []) + list(range(self.phase, n, self.beats_per_bar)) + [n]
         return [(a, b) for a, b in zip(starts, starts[1:]) if b > a]
 
     def bar_list(self) -> list[dict]:
@@ -110,8 +113,37 @@ def fit_from_beats(beats: list[float]) -> GridFit | None:
     return GridFit(float(1 / f), float(offset) - TRACKER_LAG, accepted, coherence, coverage, reason)
 
 
-def build(beats: list[float], downbeats: list[float], hits: list[Hit], end: float, grid_mode: str = "auto") -> TempoMap:
-    """The tempo map from (already x2 / half-adjusted) tracker beats, covering [min(0, first hit), end]."""
+def meter_consistency(grid: list[float], downbeats: list[float], meters=METERS) -> dict[int, float]:
+    """For each m: the largest share of downbeats whose beat index on the grid has the same remainder mod m."""
+    g = np.asarray(grid)
+    idx = np.asarray([int(np.argmin(np.abs(g - d))) for d in downbeats if len(g) and g[0] <= d <= g[-1]], int)
+    if len(idx) < 8:
+        return {}
+    return {m: float(np.bincount(idx % m, minlength=m).max() / len(idx)) for m in meters}
+
+
+def detect_meter(grid: list[float], downbeats: list[float]) -> int:
+    """Beats per bar from the tracker's downbeats on the beat grid: the largest m in METERS that at least 70 % of the
+    downbeats follow ("a downbeat every m beats"); if none does, 3 or 4, whichever beats chance by more; else 4.
+
+    On the 14 songs (all 4/4): 4-beat consistency 0.81-1.00, 3 / 5 / 7 at chance (<= 0.36), all detected as 4.
+    Synthetic downbeats every 3 or 4 beats of their grids, 20 % / 50 % moved to random beats: all detected right
+    (experiments/tempo/meter.py). No real 3/4 song has been checked yet."""
+    c = meter_consistency(grid, downbeats)
+    if not c:
+        return BEATS_PER_BAR
+    for m in sorted(c, reverse=True):
+        if c[m] >= 0.7:
+            return m
+    above = {m: (c[m] - 1 / m) / (1 - 1 / m) for m in (3, 4)}
+    best = max(above, key=above.get)
+    return best if above[best] > 0.2 else BEATS_PER_BAR
+
+
+def build(beats: list[float], downbeats: list[float], hits: list[Hit], end: float, grid_mode: str = "auto",
+          beats_per_bar: int | None = None) -> TempoMap:
+    """The tempo map from (already x2 / half-adjusted) tracker beats, covering [min(0, first hit), end].
+    beats_per_bar: the meter set by hand; None detects it (detect_meter)."""
     from .quantize import _extend_grid, smooth_grid
 
     if len(beats) < 2 or not np.all(np.isfinite(beats)) or np.any(np.diff(beats) <= 0):
@@ -135,4 +167,5 @@ def build(beats: list[float], downbeats: list[float], hits: list[Hit], end: floa
             smoothed = [b - TRACKER_LAG for b in smoothed]
         grid = _extend_grid(smoothed, start, end)
         mode, reason = "tracked", fit.reason if fit else "tracker beats"
-    return TempoMap(grid, bar_phase(grid[:-1], downbeats, BEATS_PER_BAR), mode, reason)
+    bpb = beats_per_bar or detect_meter(grid, downbeats)
+    return TempoMap(beats=grid, phase=bar_phase(grid[:-1], downbeats, bpb), mode=mode, reason=reason, beats_per_bar=bpb)

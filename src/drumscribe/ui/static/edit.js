@@ -71,7 +71,12 @@ export function setLabel(hit, label, invertTeach = false) {
 export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family }, "已删除"); }
 export function undoEdit() { closeLabelMenu(); applyPayload(() => postJSON("/edits/undo"), "已撤销"); }
 export function redoEdit() { closeLabelMenu(); applyPayload(() => postJSON("/edits/redo"), "已重做"); }
-export function setGrid(scale, bar_shift) { editOp({ op: "grid", scale, bar_shift }, `网格：×${scale}，小节线偏移 ${bar_shift} 拍`); }
+// the grid op is the whole state (tempo x2 / half, bar-line shift, beats per bar; meter null = detected)
+export function setGrid(scale, bar_shift, meter = S.song.grid.meter) {
+  const op = { op: "grid", scale, bar_shift };
+  if (meter) op.meter = meter;
+  editOp(op, `网格：×${scale}，小节线偏移 ${bar_shift} 拍，${meter ? `${meter}/4` : `拍号自动（${S.song.grid.beats_per_bar}/4）`}`);
+}
 
 export function openLabelMenu(hit, x, y) {
   closeLabelMenu();
