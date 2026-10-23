@@ -14,7 +14,7 @@ source.flac ─┬─ 节拍 / 拍号 ──────────────
 
 | 步骤 | 通道 | 算法（默认第一个） | 约耗时（× 歌曲时长，M3） |
 |---|---|---|---|
-| 节拍 / 拍号 | 轻 | Beat This!；librosa（只有拍点，没有重拍） | 0.03 |
+| 节拍 / 拍号 | 轻 | Beat This!（final0）；Beat This!（final2）；librosa（只有拍点，没有重拍） | 0.03 |
 | 分轨 | 重 | BS-RoFormer-SW（6 轨）；HTDemucs 6 轨（快约 4 倍）；HTDemucs ft（4 轨） | 1.15 / 0.3 / 1.2 |
 | 鼓谱识别 | 轻 | ADTOF | 0.06 |
 | 鼓内分离 | 重 | MDX23C DrumSep | 1.15 |
@@ -22,8 +22,20 @@ source.flac ─┬─ 节拍 / 拍号 ──────────────
 
 - 代码：`steps.py`（步骤、算法、执行、状态），`ui/jobs.py`（队列），`ui/static/steps.js` / `process.js`（界面）
 - 单独跑一步：`python -m drumscribe.steps run <step> work/<歌> --algo <id>`
-- 不在本机的模型（HTDemucs ft；Beat This! 的其他检查点）首次使用时下载；下载失败给出"模型下载失败（需要联网）"。
-  2026-10-22 时 Beat This! 的下载服务器返回 503，所以节拍只提供本机已有的 Beat This!（final0）和 librosa
+- 不在本机的模型（HTDemucs ft）首次使用时下载；下载失败给出"模型下载失败（需要联网）"
+- Beat This! 的官方下载服务器（cloud.cp.jku.at）2026-10-22 起 503；作者在 https://github.com/CPJKU/beat_this/issues/20
+  给了镜像（f0k.de/pubs/2024_ismir/），用户已下载 final1 / final2 / small0 并核对校验和。新环境要手动下载到 `~/.cache/torch/hub/checkpoints/`
+
+**节拍模型对比**（`experiments/tempo/checkpoints.py`，14 首，以鼓拟合的网格为参照，拍点 F ±70 ms）：
+
+| 模型 | 平均 F | 最差一首 | 只用拍点拟合速度 | 拍号判为 4 | 耗时 |
+|---|---|---|---|---|---|
+| final0（默认） | 0.935 | 0.745（Star-mine） | 14/14 接受，误差 ≤ 0.009 % | 14/14 | 3.5 s |
+| final2（备选） | 0.930 | 0.801 | 14/14，≤ 0.018 % | 14/14 | 3.5 s |
+| final1 | 0.912 | 0.765 | 12/14 | 14/14 | 3.5 s |
+| small0 | 0.923 | 0.766 | 11/14，Star-mine 速度错 3.4 % | 14/14 | 2.5 s |
+
+final2 在 final0 最差的 Star-mine 上明显更好（0.874），作为"小节线不准时换一个试试"；final1、small0 不提供
 
 ## 状态与"过期"
 

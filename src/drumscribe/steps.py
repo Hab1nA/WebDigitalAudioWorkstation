@@ -61,6 +61,10 @@ def _algos(*a: Algo) -> dict[str, Algo]:
 STEPS: dict[str, Step] = {s.id: s for s in [
     Step("beats", "节拍 / 拍号", [], "light", _algos(
         Algo("beat_this", "Beat This!", 0.03, "拍点 + 重拍（判断拍号、小节线）", cached=("torch/hub/checkpoints/beat_this-final0.ckpt",)),
+        # experiments/tempo/checkpoints.py: same average as final0 (0.930 vs 0.935 beat F), clearly better on the
+        # song final0 does worst (Star-mine 0.874 vs 0.745) -> worth a try when the bar lines are off
+        Algo("beat_this_final2", "Beat This!（final2）", 0.03, "另一个训练版本：平均和默认差不多，个别默认不准的歌更好",
+             cached=("torch/hub/checkpoints/beat_this-final2.ckpt",)),
         Algo("librosa", "librosa", 0.02, "只有拍点、没有重拍：拍号默认 4/4，小节线要手动对齐"),
     ), "beat_this", desc="速度图：小节线、节拍器、循环吸附"),
     Step("stems", "分轨", [], "heavy", _algos(
@@ -240,10 +244,10 @@ def _run_beats(song_dir: Path, algo_id: str) -> None:
     from .tempo import BEATS_JSON, save_beats
 
     audio = _mix(song_dir)
-    if algo_id == "beat_this":
+    if algo_id.startswith("beat_this"):
         from .beats import track_beats
 
-        beats, downbeats = track_beats(audio)
+        beats, downbeats = track_beats(audio, "final2" if algo_id == "beat_this_final2" else "final0")
     else:
         import librosa
 
