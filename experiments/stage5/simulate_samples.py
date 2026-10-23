@@ -2,9 +2,9 @@
 import collections, json, sys
 import numpy as np
 from pathlib import Path
-from drumscribe import samples as S
-from drumscribe.analyze import load_reference, unmasked
-from drumscribe.events import Transcription
+from drumscribe.parts.drums import samples as S
+from drumscribe.dev.analyze import load_reference, unmasked
+from drumscribe.parts.drums.events import Transcription
 GM = {42: "hh_closed", 44: "hh_closed", 46: "hh_open", 49: "crash", 57: "crash", 52: "crash", 55: "crash",
       51: "ride", 59: "ride", 53: "ride", 48: "tom_high", 50: "tom_high", 45: "tom_mid", 47: "tom_mid", 41: "tom_low", 43: "tom_low"}
 COARSE = {"hh_closed": "metal", "hh_open": "metal", "crash": "metal", "ride": "metal", "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom"}

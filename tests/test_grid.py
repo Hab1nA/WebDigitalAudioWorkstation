@@ -5,10 +5,10 @@ from pathlib import Path
 import numpy as np
 import pretty_midi
 
-from drumscribe.events import Hit, Transcription
-from drumscribe.export import write_midi
-from drumscribe.grid import fit_constant_grid
-from drumscribe.quantize import Bar, Beat, quantize
+from drumscribe.parts.drums.events import Hit, Transcription
+from drumscribe.parts.drums.export import write_midi
+from drumscribe.core.grid import fit_constant_grid
+from drumscribe.parts.drums.quantize import Bar, Beat, quantize
 
 
 def song(period=60 / 205, duration=90):

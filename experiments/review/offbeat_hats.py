@@ -8,9 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-from drumscribe.analyze import load_reference
-from drumscribe.events import Transcription
-from drumscribe.quantize import quantize
+from drumscribe.dev.analyze import load_reference
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.parts.drums.quantize import quantize
 from drumscribe.ui import data
 
 TOL = 0.03

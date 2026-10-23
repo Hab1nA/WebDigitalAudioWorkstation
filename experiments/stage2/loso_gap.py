@@ -9,8 +9,8 @@ from sklearn.preprocessing import StandardScaler
 sys.path.insert(0, str(Path(__file__).parent))
 with contextlib.redirect_stdout(io.StringIO()):
     from substem_diag import load_stems, energy, ref_fine
-from drumscribe.analyze import load_reference, unmasked
-from drumscribe.events import Transcription
+from drumscribe.dev.analyze import load_reference, unmasked
+from drumscribe.parts.drums.events import Transcription
 VALID = {"hh_closed", "hh_open", "crash", "ride", "china", "splash", "ride_bell", "hh_pedal"}
 MERGE = {"china": "crash", "splash": "crash", "ride_bell": "ride", "hh_pedal": "hh_closed"}
 def rz(x):

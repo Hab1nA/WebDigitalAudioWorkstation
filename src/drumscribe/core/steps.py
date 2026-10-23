@@ -12,7 +12,7 @@ before steps.json (made by the CLI) are read from their files as done with the d
 
 Run one step (the queue does this in a subprocess):
 
-    python -m drumscribe.steps run <step> <song folder> [--algo ID]
+    python -m drumscribe.core.steps run <step> <song folder> [--algo ID]
 """
 
 import argparse
@@ -235,7 +235,7 @@ def record(song_dir: Path, step: str, algo_id: str) -> None:
 
 
 def _mix(song_dir: Path) -> Path:
-    from .ui.data import mix_path
+    from ..ui.data import mix_path
 
     return mix_path(song_dir)
 
@@ -274,9 +274,9 @@ def _run_stems(song_dir: Path, algo_id: str) -> None:
 
 
 def _run_drums(song_dir: Path, algo_id: str) -> None:
-    from .events import Transcription
+    from ..parts.drums.events import Transcription
     from .tempo import load_beats
-    from .transcribe import activations, pick_hits
+    from ..parts.drums.transcribe import activations, pick_hits
 
     tag = stem_tag(song_dir)
     hits = pick_hits(activations(song_dir / f"drums.{tag}.wav"))
@@ -288,15 +288,15 @@ def _run_drums(song_dir: Path, algo_id: str) -> None:
 
 
 def _run_drumsep(song_dir: Path, algo_id: str) -> None:
-    from .substems import split_drums
+    from ..parts.drums.substems import split_drums
 
     split_drums(song_dir / f"drums.{stem_tag(song_dir)}.wav", song_dir / "drumsep", force=True)
 
 
 def _run_fine(song_dir: Path, algo_id: str) -> None:
-    from .events import Transcription
-    from .substems import split_drums
-    from .timbre.fine import MODEL_PATH, label_hits
+    from ..parts.drums.events import Transcription
+    from ..parts.drums.substems import split_drums
+    from ..parts.drums.timbre.fine import MODEL_PATH, label_hits
 
     p = song_dir / f"transcription.{stem_tag(song_dir)}.json"
     tr = Transcription.load(p)
@@ -331,7 +331,7 @@ def catalog() -> list[dict]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="python -m drumscribe.steps")
+    ap = argparse.ArgumentParser(prog="python -m drumscribe.core.steps")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("step", choices=ORDER)

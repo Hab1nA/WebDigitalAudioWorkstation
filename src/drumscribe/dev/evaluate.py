@@ -1,6 +1,6 @@
 """Per-instrument onset F1 of a transcription against a reference MIDI (e.g. exported from Logic).
 
-    python -m drumscribe.evaluate work/<song>/transcription.stem.json reference.mid
+    python -m drumscribe.dev.evaluate work/<song>/transcription.stem.json reference.mid
 """
 
 import sys
@@ -9,8 +9,8 @@ from pathlib import Path
 import mir_eval
 import numpy as np
 
-from .events import INSTRUMENTS, Transcription, coarse_of
-from .quantize import quantize
+from ..parts.drums.events import INSTRUMENTS, Transcription, coarse_of
+from ..parts.drums.quantize import quantize
 
 # GM drum note -> 5-class scheme
 GM_TO_CLASS = {

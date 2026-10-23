@@ -33,8 +33,8 @@ cd /Users/andy/dev/python/drum-transcriber
 .venv/bin/drumscribe "song.flac"                     # 全流程 → work/<歌>/
 .venv/bin/python -m drumscribe.ui                    # 界面 http://127.0.0.1:8765（--host 0.0.0.0：局域网可访问）
 DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用另一个数据根目录（测试导入用的沙盒）
-.venv/bin/python -m drumscribe.benchmark             # 9 首评测 → docs/benchmark-report.md
-.venv/bin/python -m drumscribe.timbre.fine loso      # 镲片 / 嗵鼓细分留一首验证
+.venv/bin/python -m drumscribe.dev.benchmark             # 9 首评测 → docs/benchmark-report.md
+.venv/bin/python -m drumscribe.parts.drums.timbre.fine loso      # 镲片 / 嗵鼓细分留一首验证
 .venv/bin/python experiments/labels/compare_versions.py <id> <旧谱> <新谱>   # 标注版本对比
 ```
 
@@ -57,7 +57,7 @@ DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用
 | `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
 | `tempo.py` | 速度图：`beats.json`（跟踪拍点）+ ×2 / ÷2 / 小节线编辑 → 整首歌的拍点和小节线；有鼓时用鼓拟合（与 `quantize` 的网格一致），没鼓时用拍点拟合 |
 | `paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
-| `steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.steps run`）、`steps.json` 状态与过期判断 |
+| `steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.core.steps run`）、`steps.json` 状态与过期判断 |
 | `ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
 | `ui/jobs.py` | 任务队列：每个处理步骤一个子进程任务；重通道（分轨、鼓内分离）一次一个，轻通道两个；完成后排下一步；状态存 `work/_tasks.json`，服务停止时中断的任务下次启动自动继续 |
 | `ui/static/*.js` | 前端 ES 模块（无构建步骤）：`app.js` 入口（路由、加载、输入）、`state.js` 共享状态、`timeline.js` 各层绘制、`audio.js` 走带 / 调音台 / 变速 / 节拍器、`edit.js` 编辑、`templates.js`、`review.js`、`score.js`、`library.js` 曲目库 |

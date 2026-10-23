@@ -1,7 +1,7 @@
 # Benchmark 第一轮：问题归纳
 
 > 2026-10-10。3 首用户手扒谱（MuseScore 导出 MIDI）作为参考。参考谱不保证 100% 正确，但符合鼓手演奏逻辑。
-> 数据：`python -m drumscribe.benchmark` → [benchmark-report.md](benchmark-report.md)（逐曲详细分析）。
+> 数据：`python -m drumscribe.dev.benchmark` → [benchmark-report.md](benchmark-report.md)（逐曲详细分析）。
 > 流水线：BS-RoFormer-SW 分轨 → Beat This! 节拍 → ADTOF 5 类 → 逐拍量化。这一轮只观察，不改算法。
 
 ## 总览

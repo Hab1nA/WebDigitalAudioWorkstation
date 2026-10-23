@@ -15,9 +15,9 @@ import librosa
 import mir_eval
 import numpy as np
 
-from drumscribe.analyze import load_reference
-from drumscribe.evaluate import GM_TO_CLASS
-from drumscribe.events import INSTRUMENTS, Transcription
+from drumscribe.dev.analyze import load_reference
+from drumscribe.dev.evaluate import GM_TO_CLASS
+from drumscribe.parts.drums.events import INSTRUMENTS, Transcription
 
 SR, HOP, NFFT, NMELS = 22050, 256, 2048, 128
 FPS = SR / HOP

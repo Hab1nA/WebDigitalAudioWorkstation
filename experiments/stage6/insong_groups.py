@@ -131,8 +131,8 @@ def benchmark_song(s: dict) -> None:
 
 
 def gmw() -> None:
-    from drumscribe import revision
-    from drumscribe.events import Transcription
+    from drumscribe.parts.drums import revision
+    from drumscribe.parts.drums.events import Transcription
     from drumscribe.ui import data
 
     d = data.WORK / GMW

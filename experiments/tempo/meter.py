@@ -9,8 +9,8 @@ with a share of them moved to random beats, like the tracker's mistakes.
 """
 import numpy as np
 
-from drumscribe import tempo
-from drumscribe.events import Transcription
+from drumscribe.core import tempo
+from drumscribe.parts.drums.events import Transcription
 from drumscribe.ui import data
 
 M = (2, 3, 4, 5, 6, 7)  # shown; tempo.METERS are the ones detected

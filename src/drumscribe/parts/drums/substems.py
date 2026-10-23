@@ -6,7 +6,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 
-from .separate import MODEL_DIR
+from ...core.separate import MODEL_DIR
 
 MODEL = "MDX23C-DrumSep-aufr33-jarredou.ckpt"
 STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"]

@@ -2,11 +2,11 @@ import json, collections, numpy as np, librosa
 from pathlib import Path
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
-from drumscribe.analyze import load_reference
-from drumscribe.events import Transcription
-from drumscribe.timbre.features import SR, hit_features, snippet, N_MELS
-from drumscribe.timbre.evaluate import GM_FINE
-from drumscribe.timbre.library import FINE_TO_COARSE
+from drumscribe.dev.analyze import load_reference
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.parts.drums.timbre.features import SR, hit_features, snippet, N_MELS
+from drumscribe.dev.timbre.evaluate import GM_FINE
+from drumscribe.dev.timbre.library import FINE_TO_COARSE
 mel_f = librosa.mel_frequencies(n_mels=N_MELS, fmax=SR/2)
 hi = mel_f > 2000
 def feat_variants(f):

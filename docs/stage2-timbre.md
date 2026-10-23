@@ -41,7 +41,7 @@ ADTOF 粗类事件 (kick/snare/tom/hihat/cymbal, 时间)
 ## 进展记录
 
 - 音色库：解析 Logic Drum Kit Designer 的 `.exs`（`timbre/exs.py`），20 套原声鼓 + ~890 电子 one-shot → 4638 个带细分标签的单音、21 类
-  （`python -m drumscribe.timbre.library` → `data/library.npz`）。踩镲开合度 o1–o7 已验证：衰减 0.17 s（闭）→ 0.28 s（半开）→ 0.70 s（开）
+  （`python -m drumscribe.dev.timbre.library` → `data/library.npz`）。踩镲开合度 o1–o7 已验证：衰减 0.17 s（闭）→ 0.28 s（半开）→ 0.70 s（开）
   - 缺口：无 china / splash 样本
 - 特征：起音后 0–20 / 20–60 / 60–150 ms 三段 log-mel（只看 150 ms：真实歌曲里下一下常在一个八分音符内到来）
 - 分类器 v0：音色库 + 合成演奏上下文（同时击打、紧随的下一下、前一下的余音、噪声、EQ 倾斜）训练的逻辑回归

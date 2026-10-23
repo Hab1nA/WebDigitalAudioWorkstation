@@ -26,8 +26,9 @@ from PIL import Image
 
 from pydantic import BaseModel
 
-from .. import ingest, oneshots, review, samples as smp, steps, templates as tpl
-from ..events import Transcription
+from ..core import ingest, steps
+from ..parts.drums import oneshots, review, samples as smp, templates as tpl
+from ..parts.drums.events import Transcription
 from . import data, jobs
 
 STATIC = Path(__file__).parent / "static"
@@ -543,7 +544,7 @@ class Op(BaseModel):
 
 @app.post("/api/songs/{song_id}/edits")
 def add_edit(song_id: str, req: Op):
-    from .. import revision
+    from ..parts.drums import revision
 
     d = _song_dir(song_id)
     op = {k: v for k, v in req.model_dump().items() if v is not None and k != "snap"}
@@ -584,7 +585,7 @@ def add_edit(song_id: str, req: Op):
 def _record_label(song_dir: Path, *ops: dict) -> None:
     """Deletes / relabels also record the label the hit had (deletes: "label", relabels: "from"), so the same fix
     can be offered in similar bars (samebars.py); replay does not need it."""
-    from .. import revision
+    from ..parts.drums import revision
 
     tr, info, _ = revision.apply(song_dir, data.base_transcription(song_dir))
     hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
@@ -607,7 +608,7 @@ class SimilarReq(BaseModel):
 @app.post("/api/songs/{song_id}/similar")
 def find_similar(song_id: str, req: SimilarReq):
     """List the song's hits that sound most like the one at t (to-confirm kind "similar"); replaces the last search."""
-    from .. import similar
+    from ..parts.drums import similar
 
     d = _song_dir(song_id)
     payload = data.song_payload(d)
@@ -626,7 +627,7 @@ class GapReq(BaseModel):
 @app.post("/api/songs/{song_id}/gaps")
 def find_gaps(song_id: str, req: GapReq):
     """Start a missed-stroke search from the hit at t (to-confirm kind "gap"); replaces the last search."""
-    from .. import gaps
+    from ..parts.drums import gaps
 
     d = _song_dir(song_id)
     if req.label not in smp.COARSE_OF_LABEL:
@@ -641,7 +642,7 @@ def find_gaps(song_id: str, req: GapReq):
 
 @app.post("/api/songs/{song_id}/gaps/clear")
 def clear_gaps(song_id: str):
-    from .. import gaps
+    from ..parts.drums import gaps
 
     gaps.clear(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
@@ -649,7 +650,7 @@ def clear_gaps(song_id: str):
 
 @app.post("/api/songs/{song_id}/similar/clear")
 def clear_similar(song_id: str):
-    from .. import similar
+    from ..parts.drums import similar
 
     similar.clear(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
@@ -657,7 +658,7 @@ def clear_similar(song_id: str):
 
 @app.post("/api/songs/{song_id}/edits/undo")
 def undo_edit(song_id: str):
-    from .. import revision
+    from ..parts.drums import revision
 
     revision.undo(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
@@ -665,7 +666,7 @@ def undo_edit(song_id: str):
 
 @app.post("/api/songs/{song_id}/edits/redo")
 def redo_edit(song_id: str):
-    from .. import revision
+    from ..parts.drums import revision
 
     revision.redo(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
@@ -679,7 +680,7 @@ def _onset_env(path: Path, mtime: float):
 
 def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
     """Nearest onset-strength peak in the drum stem within ±radius (keeps t if there is none)."""
-    from ..samples import drum_stem
+    from ..parts.drums.samples import drum_stem
 
     stem = drum_stem(song_dir)
     env, fps = _onset_env(stem, stem.stat().st_mtime)
@@ -692,9 +693,9 @@ def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
 @app.post("/api/songs/{song_id}/export")
 def export_revised(song_id: str):
     """Write the revised transcription's MIDI, MusicXML and PDF next to the originals (*.revised.*)."""
-    from .. import revision
-    from ..export import render_pdf, write_lilypond, write_midi, write_musicxml
-    from ..quantize import quantize
+    from ..parts.drums import revision
+    from ..parts.drums.export import render_pdf, write_lilypond, write_midi, write_musicxml
+    from ..parts.drums.quantize import quantize
 
     d = _song_dir(song_id)
     if not data.has_transcription(d):

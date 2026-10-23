@@ -16,8 +16,8 @@ import pretty_midi
 
 from .evaluate import GM_TO_CLASS, best_offset
 from .labels import reference_midi, reference_notes
-from .events import INSTRUMENTS, Transcription, coarse_of
-from .quantize import quantize
+from ..parts.drums.events import INSTRUMENTS, Transcription, coarse_of
+from ..parts.drums.quantize import quantize
 
 FINE = {
     35: "kick", 36: "kick", 37: "sidestick", 38: "snare", 40: "snare",

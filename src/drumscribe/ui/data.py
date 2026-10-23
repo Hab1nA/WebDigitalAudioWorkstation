@@ -5,9 +5,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import ingest, paths, review, revision, samples as smp, steps, tempo, tempo_hint
-from ..events import Transcription
-from ..quantize import quantize
+from ..core import ingest, paths, steps, tempo
+from ..parts.drums import review, revision, samples as smp, tempo_hint
+from ..parts.drums.events import Transcription
+from ..parts.drums.quantize import quantize
 
 WORK = paths.WORK
 SONGS_JSON = paths.BENCHMARK / "songs.json"
@@ -208,7 +209,7 @@ def song_payload(song_dir: Path) -> dict:
     masks: list[list[float]] = []
     entry = _benchmark_entry(song_dir)
     if entry:
-        from ..analyze import load_reference
+        from ..dev.analyze import load_reference
 
         ref = load_reference(Path(entry["reference"]), tr, entry.get("mask"))
         masks = [[a, min(b, 1e6)] for a, b in ref.masks]
@@ -288,10 +289,10 @@ def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:
     if source == "reference":
         if not has_reference_score(song_dir):
             return None
-        from ..labels import reference_musicxml
+        from ..dev.labels import reference_musicxml
 
         return reference_musicxml(_benchmark_entry(song_dir)["reference"])
-    from ..export import write_musicxml
+    from ..parts.drums.export import write_musicxml
 
     out = song_dir / "ui_cache" / "score.revised.musicxml"
     out.parent.mkdir(exist_ok=True)
@@ -324,8 +325,8 @@ def score_info(song_dir: Path, source: str | None = None) -> dict:
         return {"available": False, "sources": sources}
     import pretty_midi
 
-    from ..analyze import load_reference
-    from ..labels import reference_midi
+    from ..dev.analyze import load_reference
+    from ..dev.labels import reference_midi
 
     entry = _benchmark_entry(song_dir)
     base = Transcription.load(transcription_path(song_dir))

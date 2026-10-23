@@ -41,8 +41,8 @@ def gap_depths(env: np.ndarray, times: list[float], all_onsets: np.ndarray) -> n
 
 
 def song_samples(song_dir: Path) -> None:
-    from drumscribe import revision
-    from drumscribe.events import Transcription
+    from drumscribe.parts.drums import revision
+    from drumscribe.parts.drums.events import Transcription
     from drumscribe.ui import data
 
     tr, info, _ = revision.apply(song_dir, Transcription.load(data.transcription_path(song_dir)))
@@ -64,8 +64,8 @@ def song_samples(song_dir: Path) -> None:
 
 
 def benchmark() -> None:
-    from drumscribe.analyze import load_reference
-    from drumscribe.events import Transcription
+    from drumscribe.dev.analyze import load_reference
+    from drumscribe.parts.drums.events import Transcription
     from drumscribe.ui import data
 
     ref_lab = {42: "hh_closed", 44: "hh_pedal", 46: "hh_open", 49: "crash", 57: "crash", 51: "ride", 59: "ride", 53: "ride", 52: "china"}

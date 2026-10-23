@@ -11,9 +11,9 @@ from sklearn.preprocessing import StandardScaler
 sys.path.insert(0, str(Path(__file__).parents[1] / "stage2"))
 with contextlib.redirect_stdout(io.StringIO()):
     from substem_diag import load_stems, energy
-from drumscribe.analyze import load_reference, unmasked
-from drumscribe.events import Transcription
-from drumscribe.timbre.features import hit_features, snippet
+from drumscribe.dev.analyze import load_reference, unmasked
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.parts.drums.timbre.features import hit_features, snippet
 FAM = {
     "hihat open/closed": (("hihat", "cymbal"), {42: "closed", 44: "closed", 46: "open"}, ("hh",)),
     "ride/crash": (("hihat", "cymbal"), {49: "crash", 57: "crash", 52: "crash", 55: "crash", 51: "ride", 59: "ride", 53: "ride"}, ("ride", "crash", "hh")),

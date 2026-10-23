@@ -3,9 +3,9 @@ import collections, json
 import numpy as np, librosa
 from pathlib import Path
 from sklearn.cluster import KMeans
-from drumscribe.analyze import load_reference
-from drumscribe.events import Transcription
-from drumscribe.timbre.evaluate import GM_FINE
+from drumscribe.dev.analyze import load_reference
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.dev.timbre.evaluate import GM_FINE
 
 SR = 22050
 STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"]

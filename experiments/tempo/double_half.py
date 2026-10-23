@@ -22,8 +22,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe.analyze import load_reference, unmasked  # noqa: E402
-from drumscribe.events import Transcription  # noqa: E402
+from drumscribe.dev.analyze import load_reference, unmasked  # noqa: E402
+from drumscribe.parts.drums.events import Transcription  # noqa: E402
 
 
 def frac_in_beat(beats: np.ndarray, t: float) -> tuple[int, float]:
@@ -91,7 +91,7 @@ def main() -> None:
         if not p.exists() or d.name.startswith("_"):
             continue
         tr = Transcription.load(p)
-        from drumscribe.quantize import quantize
+        from drumscribe.parts.drums.quantize import quantize
         bars = quantize(tr)
         beats = np.array([b.start for bar in bars for b in bar.beats] + [bars[-1].beats[-1].end])
         g = grids(beats)

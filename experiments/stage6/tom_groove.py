@@ -25,7 +25,7 @@ import numpy as np
 import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe.ui import data  # noqa: E402
+from drumscribe.ui import data# noqa: E402
 
 SR, NFFT, HOP = 22050, 4096, 220
 CLIP = 0.3

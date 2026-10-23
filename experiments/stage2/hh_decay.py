@@ -4,8 +4,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 with contextlib.redirect_stdout(io.StringIO()):
     from substem_diag import load_stems, energy, ref_fine, CYM
-from drumscribe.analyze import load_reference
-from drumscribe.events import Transcription
+from drumscribe.dev.analyze import load_reference
+from drumscribe.parts.drums.events import Transcription
 from sklearn.mixture import GaussianMixture
 def otsu(x):
     xs = np.sort(x); best=(-1,None)

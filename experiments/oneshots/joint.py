@@ -49,9 +49,9 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from drumscribe import oneshots as osh  # noqa: E402
-from drumscribe.gaps import grid_positions  # noqa: E402
-from drumscribe.ui import data  # noqa: E402
+from drumscribe.parts.drums import oneshots as osh# noqa: E402
+from drumscribe.parts.drums.gaps import grid_positions  # noqa: E402
+from drumscribe.ui import data# noqa: E402
 from optimize import (BLOCK, HOLDOUT, MASK_BANDS, MASK_HOP, MASK_LR, MASK_NFFT, MASK_SMOOTH,  # noqa: E402
                       _band_matrix, mrstft_dev)
 

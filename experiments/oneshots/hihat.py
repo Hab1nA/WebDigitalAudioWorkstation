@@ -27,7 +27,7 @@ from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from drumscribe import oneshots as osh  # noqa: E402
+from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from optimize import blocks_mask  # noqa: E402
 
 SR = osh.SR

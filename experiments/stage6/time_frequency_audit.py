@@ -27,7 +27,7 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe.timbre.features import hit_features, snippet
+from drumscribe.parts.drums.timbre.features import hit_features, snippet
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "work/_time_frequency_audit"

@@ -246,7 +246,7 @@ def meter_of(beats: list[float], downbeats: list[float], grid: dict) -> int:
     if grid.get("meter"):
         return int(grid["meter"])
     from .quantize import smooth_grid
-    from .tempo import detect_meter
+    from ...core.tempo import detect_meter
 
     b = scaled_beats(beats, downbeats, grid.get("scale", 1))
     return detect_meter(smooth_grid(b), downbeats) if len(b) > 2 else BEATS_PER_BAR

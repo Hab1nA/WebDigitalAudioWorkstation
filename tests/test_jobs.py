@@ -12,13 +12,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from drumscribe import steps
+from drumscribe.core import steps
 from drumscribe.ui import jobs
 
 FAKE = """
 import sys
 from pathlib import Path
-from drumscribe import steps
+from drumscribe.core import steps
 step, song, algo = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 print("[step]", step, flush=True)
 print(" 50%|#####     | 5/10", flush=True)

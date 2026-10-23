@@ -14,9 +14,9 @@ from pathlib import Path
 import librosa
 import numpy as np
 
-from drumscribe.analyze import load_reference
-from drumscribe.events import Transcription
-from drumscribe.samples import current_label
+from drumscribe.dev.analyze import load_reference
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.parts.drums.samples import current_label
 from drumscribe.ui import data
 
 SR, HOP = 22050, 110

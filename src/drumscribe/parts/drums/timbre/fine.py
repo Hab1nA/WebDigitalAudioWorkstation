@@ -6,8 +6,8 @@
   (kits are tuned differently, so absolute pitch is meaningless).
 - snare stays plain snare; kick stays kick.
 
-    python -m drumscribe.timbre.fine train   # train on benchmark/songs.json -> data/cymbal_clf.joblib
-    python -m drumscribe.timbre.fine loso    # leave-one-song-out evaluation of the whole labeller
+    python -m drumscribe.parts.drums.timbre.fine train   # train on benchmark/songs.json -> data/cymbal_clf.joblib
+    python -m drumscribe.parts.drums.timbre.fine loso    # leave-one-song-out evaluation of the whole labeller
 """
 
 import argparse
@@ -23,9 +23,9 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from ..analyze import load_reference, unmasked
+from ....dev.analyze import load_reference, unmasked
 from ..events import Hit, Transcription
-from ..paths import DATA, WORK
+from ....core.paths import DATA, WORK
 from ..substems import load_substems, split_drums
 
 SR = 22050

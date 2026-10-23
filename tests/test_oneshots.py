@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from drumscribe import oneshots as osh
+from drumscribe.parts.drums import oneshots as osh
 
 
 def _hit(n, at, decay=0.05, amp=0.5, seed=0):

@@ -7,7 +7,7 @@
 Within a lane, earlier steps go first across songs (priority = the step's place in steps.ORDER, then queue order):
 every queued song gets its stems — practice with the parts — before any song gets its drum kit pieces.
 
-Each task runs `python -m drumscribe.steps run <step> <song>` in a subprocess (killable, and a crash cannot take the
+Each task runs `python -m drumscribe.core.steps run <step> <song>` in a subprocess (killable, and a crash cannot take the
 server down). When a task finishes, plan() queues whatever that song can do next: steps that are missing or stale
 (an input changed) and whose inputs are current. A step whose last task failed or was cancelled is not queued again by
 itself; the user retries it (or re-runs it with another algorithm).
@@ -24,8 +24,8 @@ import threading
 import time
 import uuid
 
-from .. import ingest, steps
-from ..paths import ROOT, WORK
+from ..core import ingest, steps
+from ..core.paths import ROOT, WORK
 
 TASKS = WORK / "_tasks.json"
 AUDIO_EXT = (".flac", ".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif")
@@ -288,7 +288,7 @@ def _worker(lane: str) -> None:
 
 
 def _command(t: dict) -> list[str]:
-    return [sys.executable, "-u", "-m", "drumscribe.steps", "run", t["step"], str(WORK / t["song"]), "--algo", t["algo"]]
+    return [sys.executable, "-u", "-m", "drumscribe.core.steps", "run", t["step"], str(WORK / t["song"]), "--algo", t["algo"]]
 
 
 def _run(t: dict) -> None:

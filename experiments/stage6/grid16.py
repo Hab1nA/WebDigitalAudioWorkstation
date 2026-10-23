@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe.events import Transcription  # noqa: E402
-from drumscribe.grid import fit_constant_grid  # noqa: E402
+from drumscribe.parts.drums.events import Transcription  # noqa: E402
+from drumscribe.core.grid import fit_constant_grid  # noqa: E402
 
 SONGS = sorted(p.parent for p in Path("work").glob("*/transcription.BS-Roformer-SW.json") if not p.parent.name.startswith("_"))
 

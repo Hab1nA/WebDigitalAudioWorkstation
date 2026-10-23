@@ -16,8 +16,8 @@ import numpy as np
 from sklearn.metrics import roc_auc_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe import oneshots as osh  # noqa: E402
-from drumscribe.ui import data  # noqa: E402
+from drumscribe.parts.drums import oneshots as osh# noqa: E402
+from drumscribe.ui import data# noqa: E402
 
 SONGS = ["04. いつだって僕らは", "Butter-Fly", "02. SUNFADED", "future", "01. Star-mine", "ENDROLL feat. SennaRin, Hiroyuki SAWANO"]
 OUT = Path("work/_oneshots")

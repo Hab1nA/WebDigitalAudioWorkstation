@@ -13,7 +13,7 @@ def _root() -> Path:
     env = os.environ.get("DRUMSCRIBE_ROOT")
     if env:
         return Path(env).expanduser().resolve()
-    checkout = Path(__file__).resolve().parents[2]
+    checkout = Path(__file__).resolve().parents[3]  # src/drumscribe/core/paths.py
     if (checkout / "pyproject.toml").exists():
         return checkout
     return Path.cwd().resolve()

@@ -21,7 +21,7 @@ source.flac ─┬─ 节拍 / 拍号 ──────────────
 | 细分 | 轻 | 镲片 / 嗵鼓分类器 | 0.1 |
 
 - 代码：`steps.py`（步骤、算法、执行、状态），`ui/jobs.py`（队列），`ui/static/steps.js` / `process.js`（界面）
-- 单独跑一步：`python -m drumscribe.steps run <step> work/<歌> --algo <id>`
+- 单独跑一步：`python -m drumscribe.core.steps run <step> work/<歌> --algo <id>`
 - 不在本机的模型（HTDemucs ft）首次使用时下载；下载失败给出"模型下载失败（需要联网）"
 - Beat This! 的官方下载服务器（cloud.cp.jku.at）2026-10-22 起 503；作者在 https://github.com/CPJKU/beat_this/issues/20
   给了镜像（f0k.de/pubs/2024_ismir/），用户已下载 final1 / final2 / small0 并核对校验和。新环境要手动下载到 `~/.cache/torch/hub/checkpoints/`

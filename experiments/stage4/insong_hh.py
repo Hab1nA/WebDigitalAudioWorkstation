@@ -32,11 +32,11 @@ from sklearn.preprocessing import StandardScaler
 sys.path.insert(0, str(Path(__file__).parents[1] / "stage2"))
 with contextlib.redirect_stdout(io.StringIO()):
     from substem_diag import energy, load_stems, ref_fine
-from drumscribe.analyze import load_reference, unmasked
-from drumscribe.events import Transcription
-from drumscribe.substems import load_substems, split_drums
-from drumscribe.timbre import fine
-from drumscribe.timbre.features import hit_features, snippet
+from drumscribe.dev.analyze import load_reference, unmasked
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.parts.drums.substems import load_substems, split_drums
+from drumscribe.parts.drums.timbre import fine
+from drumscribe.parts.drums.timbre.features import hit_features, snippet
 
 HH = {"hh_closed", "hh_open"}
 LONG_GAP = 0.15

@@ -5,10 +5,10 @@
 import collections, json, sys
 from pathlib import Path
 import numpy as np, pretty_midi, librosa
-from drumscribe.analyze import analyze, load_reference
-from drumscribe.evaluate import GM_TO_CLASS
-from drumscribe.events import Transcription
-from drumscribe.labels import reference_midi, reference_notes
+from drumscribe.dev.analyze import analyze, load_reference
+from drumscribe.dev.evaluate import GM_TO_CLASS
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.dev.labels import reference_midi, reference_notes
 
 NAME = {35: "kick", 36: "kick", 37: "xstick", 38: "snare", 40: "snare", 42: "hh", 44: "hh-pedal", 46: "hh-open",
         41: "floor", 43: "floor", 45: "tom-mid", 47: "tom-mid", 48: "tom-hi", 50: "tom-hi",
@@ -31,7 +31,7 @@ for label, p in (("old", old), ("new", new)):
     print(f"vs detection [{label}]: " + "  ".join(f"{k} {v['F1']:.2f}" for k, v in rep.scores.items() if k != "_bars") + f"  clean bars {rep.scores['_bars']}")
 
 # ---------------------------------------------------------------- note-level diff + audio evidence
-from drumscribe.substems import load_substems, split_drums
+from drumscribe.parts.drums.substems import load_substems, split_drums
 SR = 22050
 ref_old = load_reference(old, tr, song.get("mask"))
 ref_new = load_reference(new, tr, song.get("mask"))

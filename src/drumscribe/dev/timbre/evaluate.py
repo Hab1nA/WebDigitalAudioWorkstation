@@ -1,6 +1,6 @@
 """Evaluate fine timbre labels on the benchmark songs.
 
-    python -m drumscribe.timbre.evaluate [--model data/timbre_clf.joblib]
+    python -m drumscribe.dev.timbre.evaluate [--model data/timbre_clf.joblib]
 
 For every detected hit matched (±50 ms) to a reference note, compare the fine label we
 predict with the reference's GM pitch, both within the hit's coarse class and globally.
@@ -16,8 +16,8 @@ import librosa
 import numpy as np
 
 from ..analyze import load_reference
-from ..events import Transcription
-from .features import SR, hit_features, snippet
+from ...parts.drums.events import Transcription
+from ...parts.drums.timbre.features import SR, hit_features, snippet
 from .library import FINE_TO_COARSE
 
 # reference GM pitch -> fine label (None: not evaluated)

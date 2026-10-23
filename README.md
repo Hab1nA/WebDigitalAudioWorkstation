@@ -14,10 +14,10 @@ uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<so
 uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（~1 分钟，镲片较差）
 uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使用外部分好的鼓轨
 uv run drumscribe "song.flac" --adt-input mix   # 用原曲而不是鼓 stem 做转录（对比用）
-uv run python -m drumscribe.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
-uv run python -m drumscribe.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
-uv run python -m drumscribe.timbre.fine train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
-uv run python -m drumscribe.timbre.fine loso    # 留一首验证细分效果
+uv run python -m drumscribe.dev.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
+uv run python -m drumscribe.dev.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
+uv run python -m drumscribe.parts.drums.timbre.fine train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
+uv run python -m drumscribe.parts.drums.timbre.fine loso    # 留一首验证细分效果
 ```
 
 流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → MDX23C-DrumSep 鼓内部分离 + 细分（开/闭镲、ride/crash、嗵鼓高/中/低）→ 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
@@ -33,7 +33,7 @@ uv run python -m drumscribe.timbre.fine loso    # 留一首验证细分效果
 uv run drumscribe "song.flac" --grid auto       # 默认：自动选择
 uv run drumscribe "song.flac" --grid tracked    # 使用跟踪拍点，适合检查回退结果
 uv run drumscribe "song.flac" --grid constant   # 强制使用恒速候选（仍需要足够的击打证据）
-uv run python -m drumscribe.grid_benchmark      # 对比两种网格，参考谱只参与评分
+uv run python -m drumscribe.dev.grid_benchmark      # 对比两种网格，参考谱只参与评分
 uv run python -m unittest discover -s tests -v
 ```
 
@@ -44,7 +44,7 @@ MIDI 保留音频时间起点；跨越音频起点的弱起拍允许负的网格
 ## 文档
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图
 - [docs/benchmark-findings.md](docs/benchmark-findings.md) — Benchmark 第一轮问题归纳（3 首手扒谱）
-- [docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲详细分析（`python -m drumscribe.benchmark`）
+- [docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲详细分析（`python -m drumscribe.dev.benchmark`）
 
 ## 状态
 - 2026-10-10：立项，完成可行性分析

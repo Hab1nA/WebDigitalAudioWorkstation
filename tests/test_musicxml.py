@@ -3,8 +3,8 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from drumscribe.export import write_musicxml
-from drumscribe.quantize import Bar, Beat
+from drumscribe.parts.drums.export import write_musicxml
+from drumscribe.parts.drums.quantize import Bar, Beat
 
 
 def export(bars):

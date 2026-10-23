@@ -55,7 +55,7 @@ def yin_pitch(path: Path, times: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
-    from drumscribe.substems import split_drums
+    from drumscribe.parts.drums.substems import split_drums
 
     total = {"substem": [], "stem": [], "mix": []}
     for s in json.loads(Path("benchmark/songs.json").read_text()):

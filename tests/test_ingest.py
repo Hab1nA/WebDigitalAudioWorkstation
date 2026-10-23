@@ -11,7 +11,7 @@ from unittest import mock
 import numpy as np
 import soundfile as sf
 
-from drumscribe import ingest
+from drumscribe.core import ingest
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 

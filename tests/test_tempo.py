@@ -9,8 +9,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from drumscribe import revision, tempo
-from drumscribe.events import Hit
+from drumscribe.parts.drums import revision
+from drumscribe.core import tempo
+from drumscribe.parts.drums.events import Hit
 
 
 def tracker_beats(bpm: float, seconds: float, offset: float = 0.3, seed: int = 0, drift: float = 0.0, meter: int = 4):

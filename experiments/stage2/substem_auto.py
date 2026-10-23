@@ -4,8 +4,8 @@ from pathlib import Path
 from sklearn.mixture import GaussianMixture
 sys.path.insert(0, str(Path(__file__).parent))
 from substem_diag import load_stems, energy, ref_fine, CYM
-from drumscribe.analyze import load_reference
-from drumscribe.events import Transcription
+from drumscribe.dev.analyze import load_reference
+from drumscribe.parts.drums.events import Transcription
 MERGE = {"china": "crash", "splash": "crash", "ride_bell": "ride", "hh_pedal": "hh_closed"}
 tot = collections.defaultdict(collections.Counter)
 for song in json.loads(Path("benchmark/songs.json").read_text()):

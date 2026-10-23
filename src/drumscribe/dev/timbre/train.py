@@ -1,6 +1,6 @@
 """Train the fine timbre classifier on the augmented one-shot library.
 
-    python -m drumscribe.timbre.train [--library data/library.npz] [--out data/timbre_clf.joblib]
+    python -m drumscribe.dev.timbre.train [--library data/library.npz] [--out data/timbre_clf.joblib]
 """
 
 import argparse
@@ -12,7 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .features import augment, hit_features
+from ...parts.drums.timbre.features import augment, hit_features
 from .library import FINE_TO_COARSE
 
 

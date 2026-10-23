@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .events import Transcription
-from .grid import bar_phase, fit_constant_grid
+from ...core.grid import bar_phase, fit_constant_grid
 
 # Cost added per subdivision choice; lower = preferred.
 SUBDIV_PENALTY = {1: 0.0, 2: 0.001, 4: 0.003, 3: 0.006, 8: 0.012, 6: 0.012}

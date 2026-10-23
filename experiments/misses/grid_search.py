@@ -26,9 +26,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from drumscribe.analyze import FINE, load_reference  # noqa: E402
-from drumscribe.evaluate import GM_TO_CLASS  # noqa: E402
-from drumscribe.events import Transcription  # noqa: E402
+from drumscribe.dev.analyze import FINE, load_reference  # noqa: E402
+from drumscribe.dev.evaluate import GM_TO_CLASS  # noqa: E402
+from drumscribe.parts.drums.events import Transcription  # noqa: E402
 from seed_search import CACHE, COARSE, FPS, KIND, MATCH, SUBSTEM, WIN, features, patch  # noqa: E402
 
 SNAP = 0.025

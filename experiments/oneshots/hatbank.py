@@ -31,9 +31,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fewshot as fs  # noqa: E402
 import joint  # noqa: E402
-from drumscribe import oneshots as osh  # noqa: E402
-from drumscribe import samples as smp  # noqa: E402
-from drumscribe.ui import data  # noqa: E402
+from drumscribe.parts.drums import oneshots as osh# noqa: E402
+from drumscribe.parts.drums import samples as smp# noqa: E402
+from drumscribe.ui import data# noqa: E402
 
 SR = osh.SR
 OUT = joint.OUT / "p3"

@@ -1,6 +1,6 @@
 """Build a labeled one-shot library from Logic Pro's drum content.
 
-    python -m drumscribe.timbre.library [--out data/library.npz]
+    python -m drumscribe.dev.timbre.library [--out data/library.npz]
 
 Acoustic kits come from Drum Kit Designer (.exs zone maps into consolidated .caf files),
 electronic one-shots from the "Electronic Drums" .aif folders. Labels are derived from

@@ -4,10 +4,11 @@
 """
 import numpy as np
 from drumscribe.ui import data
-from drumscribe import revision, tempo
-from drumscribe.events import Transcription
-from drumscribe.quantize import quantize
-from drumscribe.grid import bar_phase
+from drumscribe.parts.drums import revision
+from drumscribe.core import tempo
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.parts.drums.quantize import quantize
+from drumscribe.core.grid import bar_phase
 
 for d in data.song_dirs():
     tr, _, _ = revision.apply(d, Transcription.load(data.transcription_path(d)))

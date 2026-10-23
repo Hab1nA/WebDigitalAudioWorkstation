@@ -28,9 +28,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe import samples as S  # noqa: E402
-from drumscribe.analyze import load_reference, unmasked  # noqa: E402
-from drumscribe.events import Transcription  # noqa: E402
+from drumscribe.parts.drums import samples as S# noqa: E402
+from drumscribe.dev.analyze import load_reference, unmasked  # noqa: E402
+from drumscribe.parts.drums.events import Transcription  # noqa: E402
 
 GM = {42: "hh_closed", 44: "hh_pedal", 46: "hh_open", 49: "crash", 57: "crash2", 52: "china", 55: "splash",
       51: "ride", 59: "ride", 53: "ride_bell", 48: "tom_high", 50: "tom_high", 45: "tom_mid", 47: "tom_mid",

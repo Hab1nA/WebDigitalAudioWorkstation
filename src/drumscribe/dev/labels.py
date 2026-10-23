@@ -8,7 +8,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from .paths import WORK
+from ..core.paths import WORK
 
 MSCORE = Path(os.environ.get("DRUMSCRIBE_MSCORE", "/Applications/MuseScore 4.app/Contents/MacOS/mscore"))
 SCORE_SUFFIXES = (".mscz", ".mscx")

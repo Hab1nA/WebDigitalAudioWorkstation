@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .events import Transcription
+from ..parts.drums.events import Transcription
 
 
 @dataclass

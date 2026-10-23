@@ -29,9 +29,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import joint  # noqa: E402
-from drumscribe import oneshots as osh  # noqa: E402
-from drumscribe.gaps import grid_positions  # noqa: E402
-from drumscribe.ui import data  # noqa: E402
+from drumscribe.parts.drums import oneshots as osh# noqa: E402
+from drumscribe.parts.drums.gaps import grid_positions  # noqa: E402
+from drumscribe.ui import data# noqa: E402
 
 SR = osh.SR
 OUT = joint.OUT / "p1"
@@ -46,7 +46,7 @@ TOP = 20
 def model_act(song: str) -> np.ndarray:
     p = OUT / song / "adtof_act.npy"
     if not p.exists():
-        from drumscribe.transcribe import activations
+        from drumscribe.parts.drums.transcribe import activations
         p.parent.mkdir(parents=True, exist_ok=True)
         np.save(p, activations(osh.drum_stem_path(joint.WORK / song)))
     return np.load(p)

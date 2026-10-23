@@ -9,8 +9,8 @@ docs/tempo-map.md.
 """
 import numpy as np, librosa, sys
 from drumscribe.ui import data
-from drumscribe.events import Transcription
-from drumscribe.grid import fit_constant_grid
+from drumscribe.parts.drums.events import Transcription
+from drumscribe.core.grid import fit_constant_grid
 
 def fit_beats(beats):
     t = np.asarray(beats, float)

@@ -12,9 +12,9 @@ import mir_eval
 import numpy as np
 from beat_this.inference import File2Beats
 
-from drumscribe import tempo
-from drumscribe.grid import fit_constant_grid
-from drumscribe.quantize import smooth_grid
+from drumscribe.core import tempo
+from drumscribe.core.grid import fit_constant_grid
+from drumscribe.parts.drums.quantize import smooth_grid
 from drumscribe.ui import data
 
 CKPTS = ["final0", "final1", "final2", "small0"]

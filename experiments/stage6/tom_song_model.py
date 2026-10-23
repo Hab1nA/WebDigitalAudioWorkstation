@@ -39,9 +39,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "experiments/stage6"))
 sys.path.insert(0, str(ROOT / "experiments/recommend"))
-from drumscribe import samples as S  # noqa: E402
-from drumscribe.analyze import load_reference, unmasked  # noqa: E402
-from drumscribe.events import Transcription  # noqa: E402
+from drumscribe.parts.drums import samples as S# noqa: E402
+from drumscribe.dev.analyze import load_reference, unmasked  # noqa: E402
+from drumscribe.parts.drums.events import Transcription  # noqa: E402
 from active import truth_labels  # noqa: E402
 from time_frequency_audit import clip, patches  # noqa: E402
 

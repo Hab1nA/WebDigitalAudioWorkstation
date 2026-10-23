@@ -6,8 +6,8 @@ from unittest import mock
 
 import numpy as np
 
-from drumscribe import revision, samples
-from drumscribe.events import Hit, Transcription
+from drumscribe.parts.drums import revision, samples
+from drumscribe.parts.drums.events import Hit, Transcription
 
 
 def two_clusters(n=40, seed=0):
@@ -139,8 +139,8 @@ class Crash2ExportTests(unittest.TestCase):
     def test_crash2_notation(self):
         import xml.etree.ElementTree as ET
 
-        from drumscribe.export import GM_NOTE, write_midi, write_musicxml
-        from drumscribe.quantize import Bar, Beat
+        from drumscribe.parts.drums.export import GM_NOTE, write_midi, write_musicxml
+        from drumscribe.parts.drums.quantize import Bar, Beat
 
         bars = [Bar([Beat(0, .5, 1, {0: {"crash2": 100, "kick": 90}}), Beat(.5, 1), Beat(1, 1.5), Beat(1.5, 2)])]
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,7 +156,7 @@ class Crash2ExportTests(unittest.TestCase):
 
 class CrashRingTests(unittest.TestCase):
     def test_crash_without_lift_after_a_crash_is_flagged(self):
-        from drumscribe import review
+        from drumscribe.parts.drums import review
 
         beats = list(np.arange(0, 10, 0.5))
         hit = lambda t, src="base": {"t": t, "label": "crash", "family": "cymbal", "source": src}
@@ -229,7 +229,7 @@ class GapTests(unittest.TestCase):
                       "subdivs": [4, 4, 4, 4]} for b in range(4)]
 
     def test_ranks_undetected_bursts_first_and_learns_from_answers(self):
-        from drumscribe import gaps
+        from drumscribe.parts.drums import gaps
 
         gaps.start(self.dir, self.missed[0], "hh_closed", "hihat")
         items = gaps.items(self.dir, self.hits, self.bars, [])
@@ -273,7 +273,7 @@ class SameBarTests(unittest.TestCase):
                           {"t": s + 0.5, "label": "snare", "family": "snare"}, {"t": s + 1.5, "label": "snare", "family": "snare"}]
 
     def test_relabel_is_offered_in_the_similar_bars_only(self):
-        from drumscribe import samebars
+        from drumscribe.parts.drums import samebars
 
         # the user made the "and" of beat 4 in bar 1 an open hat
         hits = [dict(h, label="hh_open") if abs(h["t"] - 1.75) < 1e-6 and h["family"] == "hihat" else h for h in self.hits]
@@ -284,7 +284,7 @@ class SameBarTests(unittest.TestCase):
                             and it["level"] == "high" for it in items))
 
     def test_add_and_delete(self):
-        from drumscribe import samebars
+        from drumscribe.parts.drums import samebars
 
         hits = self.hits + [{"t": 1.25, "label": "kick", "family": "kick"}]
         log = {"ops": [{"op": "add", "t": 1.25, "label": "kick"}], "head": 1}
@@ -318,7 +318,7 @@ class TempoHintTests(unittest.TestCase):
                  "subdivs": [4] * 4} for b in range(n)]
 
     def test_half_grid_suggests_double_and_right_grid_none(self):
-        from drumscribe import tempo_hint
+        from drumscribe.parts.drums import tempo_hint
 
         p = 60 / 140  # the drums: snare on beats 2 and 4 at 140 BPM
         hits = [{"t": 4 * p * b + p * j, "label": "snare"} for b in range(16) for j in (1, 3)]

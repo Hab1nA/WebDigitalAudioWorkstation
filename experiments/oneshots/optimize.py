@@ -24,7 +24,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe import oneshots as osh  # noqa: E402
+from drumscribe.parts.drums import oneshots as osh# noqa: E402
 
 WORK = Path("work")
 OUT = WORK / "_oneshots"

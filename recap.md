@@ -11,8 +11,8 @@
 ```bash
 uv run drumscribe "song.flac"                    # 分轨 → 节拍 → 检测 → 细分 → 量化 → MIDI + PDF
 uv run python -m drumscribe.ui                   # 网页界面 http://127.0.0.1:8765
-uv run python -m drumscribe.benchmark            # 9 首手扒谱评测 → docs/benchmark-report.md
-uv run python -m drumscribe.timbre.fine train    # 用数据集重训镲片细分模型
+uv run python -m drumscribe.dev.benchmark            # 9 首手扒谱评测 → docs/benchmark-report.md
+uv run python -m drumscribe.parts.drums.timbre.fine train    # 用数据集重训镲片细分模型
 ```
 
 **流水线**（`src/drumscribe/`）

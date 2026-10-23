@@ -27,8 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from drumscribe.analyze import load_reference, unmasked  # noqa: E402
-from drumscribe.events import Transcription  # noqa: E402
+from drumscribe.dev.analyze import load_reference, unmasked  # noqa: E402
+from drumscribe.parts.drums.events import Transcription  # noqa: E402
 
 REF = {35: "kick", 36: "kick", 37: "xstick", 38: "snare", 40: "snare", 42: "hh_c", 44: "hh_c", 46: "hh_o",
        41: "tom", 43: "tom", 45: "tom", 47: "tom", 48: "tom", 50: "tom",

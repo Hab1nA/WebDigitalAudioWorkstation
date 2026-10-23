@@ -5,7 +5,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from .events import Transcription
+from .parts.drums.events import Transcription
 
 # stage name shown in the error line the import queue turns into the job's message
 _stage = "准备"
@@ -45,7 +45,7 @@ def run() -> None:
     default_tag = "ext" if args.stem else "mix" if args.adt_input == "mix" else Path(args.separator).stem
     tag = args.tag or default_tag
 
-    from .paths import WORK
+    from .core.paths import WORK
 
     args.audio = args.audio.resolve()
     out = args.dir or (args.out or WORK) / args.audio.stem
@@ -55,16 +55,16 @@ def run() -> None:
     if tj.exists():
         tr = Transcription.load(tj)
     else:
-        from .separate import separate_drums
-        from .tempo import BEATS_JSON, load_beats, save_beats
-        from .transcribe import activations, pick_hits
+        from .core.separate import separate_drums
+        from .core.tempo import BEATS_JSON, load_beats, save_beats
+        from .parts.drums.transcribe import activations, pick_hits
 
         # beats first: they only need the mix and take seconds, and with them the song can already be practised
         # (bars, loop, metronome) while the stems are being separated
         if (out / BEATS_JSON).exists():
             beats, downbeats = load_beats(out)
         else:
-            from .beats import track_beats
+            from .core.beats import track_beats
 
             _set_stage("节拍识别", "[beats] tracking beats")
             beats, downbeats = track_beats(args.audio)
@@ -79,8 +79,8 @@ def run() -> None:
     print(f"{len(tr.hits)} hits, {len(tr.beats)} beats, {len(tr.downbeats)} bars")
 
     if not args.no_fine and not any(h.fine for h in tr.hits):
-        from .substems import split_drums
-        from .timbre.fine import MODEL_PATH, label_hits
+        from .parts.drums.substems import split_drums
+        from .parts.drums.timbre.fine import MODEL_PATH, label_hits
 
         stem_wav = args.stem or out / f"drums.{Path(args.separator).stem}.wav"
         if not MODEL_PATH.exists():
@@ -93,10 +93,10 @@ def run() -> None:
         for h in tr.hits:
             h.fine = None
 
-    from .export import render_pdf, write_lilypond, write_midi, write_musicxml
-    from .quantize import quantize
+    from .parts.drums.export import render_pdf, write_lilypond, write_midi, write_musicxml
+    from .parts.drums.quantize import quantize
 
-    from .grid import fit_constant_grid
+    from .core.grid import fit_constant_grid
 
     _set_stage("量化导出", "[export] quantizing")
     fit = fit_constant_grid(tr) if args.grid != "tracked" else None
@@ -111,7 +111,7 @@ def run() -> None:
         return
     title_file = out / "title.txt"
     title = title_file.read_text().strip() if title_file.exists() else args.audio.stem
-    from .revision import meter_of
+    from .parts.drums.revision import meter_of
 
     bars = quantize(tr, meter_of(tr.beats, tr.downbeats, {}), grid_mode=args.grid)
     write_midi(bars, out / f"drums.{tag}.mid")
