@@ -33,6 +33,7 @@ LANES = {"heavy": 1, "light": 2}  # workers per lane
 LOG_LINES = 40
 ACTIVE = ("queued", "running")
 _PROGRESS = re.compile(r"(\d{1,3})%\|")  # tqdm bars of the separators
+_ETA = re.compile(r"\[(?:\d+:)?\d+:\d+<((?:\d+:)?\d+:\d+)")  # tqdm "[elapsed<remaining": remaining time
 
 _lock = threading.Lock()
 _wake = threading.Condition(_lock)
@@ -178,6 +179,7 @@ def retry(task_id: str) -> dict:
             raise ValueError("只有失败 / 中断 / 取消的任务可以重试")
         t.update(status="queued", started=None, finished=None, error=None, log=[], warnings=[], progress=None)
         t.pop("resume", None)
+        t.pop("eta_s", None)
         _save()
         _wake.notify_all()
     plan(t["song"])  # the steps after it were left alone while it was failed
@@ -316,6 +318,12 @@ def _run(t: dict) -> None:
             m = _PROGRESS.search(line)
             if m:
                 t["progress"] = min(1.0, int(m.group(1)) / 100)
+            m = _ETA.search(line)
+            if m:  # the separator's own estimate of the time left, and when it said so
+                secs = 0
+                for part in m.group(1).split(":"):
+                    secs = secs * 60 + int(part)
+                t["eta_s"], t["eta_at"] = secs, round(time.time(), 1)
             if time.time() - last_save > 1:  # progress lines come many times a second
                 _save()
                 last_save = time.time()

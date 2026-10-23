@@ -22,11 +22,19 @@ export function expected(task, catalog) {
   return (algoOf(catalog, task.step, task.algo)?.rate || 0.1) * (task.duration || 240);
 }
 
+// the server's clock minus this browser's (tasks carry server times; another computer's clock may be off)
+let clockSkew = 0;
+export function setServerClock(serverNow) { if (serverNow) clockSkew = serverNow - Date.now() / 1000; }
+const serverNow = () => Date.now() / 1000 + clockSkew;
+
+// seconds left of a task: the separator's own estimate when it printed one (minus the time since), else the
+// measured seconds per second of audio (minus the time it has been running)
 export function remaining(task, catalog) {
   const total = expected(task, catalog);
   if (task.status !== "running") return total;
+  if (task.eta_s != null && task.eta_at) return Math.max(0, task.eta_s - (serverNow() - task.eta_at));
   if (task.progress != null) return (1 - task.progress) * total;
-  const elapsed = Date.now() / 1000 - (task.started || Date.now() / 1000);
+  const elapsed = serverNow() - (task.started || serverNow());
   return Math.max(total * 0.05, total - elapsed);
 }
 

@@ -3,7 +3,7 @@
 // Steps that depend on a re-run step become stale and are re-run by the queue on their own (ui/jobs.py).
 
 import { $, api, getJSON, S, setStatus } from "./state.js";
-import { activity, advanced, setAdvanced, songSteps, startsIn, STATE_NAME, waitBefore } from "./steps.js";
+import { activity, advanced, setAdvanced, setServerClock, songSteps, startsIn, STATE_NAME, waitBefore } from "./steps.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const P = { data: null, timer: null };
@@ -28,7 +28,7 @@ export async function refreshProcess() {
   clearTimeout(P.timer);
   if ($("#procpanel").hidden || !S.songId) return;
   const id = S.songId;
-  try { P.data = await getJSON(api("/steps")); } catch (e) { $("#procpanel").innerHTML = `<p>读取失败：${esc(e.message)}</p>`; return; }
+  try { P.data = await getJSON(api("/steps")); setServerClock(P.data.now); } catch (e) { $("#procpanel").innerHTML = `<p>读取失败：${esc(e.message)}</p>`; return; }
   if (id !== S.songId) return;
   render();
   if (P.data.tasks.some((t) => t.status === "queued" || t.status === "running")) P.timer = setTimeout(refreshProcess, 2000);

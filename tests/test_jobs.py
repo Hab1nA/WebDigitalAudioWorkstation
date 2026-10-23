@@ -21,7 +21,7 @@ from pathlib import Path
 from drumscribe.core import steps
 step, song, algo = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 print("[step]", step, flush=True)
-print(" 50%|#####     | 5/10", flush=True)
+print(" 50%|#####     | 5/10 [01:50<01:36,  6.90s/it]", flush=True)
 if (song / f"fail.{step}").exists():
     print("[error] 失败：boom", flush=True)
     sys.exit(1)
@@ -77,6 +77,7 @@ class QueueTest(unittest.TestCase):
         self.assertTrue(all(v["state"] == "done" for v in steps.status(self.song).values()))
         self.assertEqual(jobs.plan("song-1"), [])  # nothing left to do
         self.assertEqual(jobs._tasks[0]["progress"], 1.0)
+        self.assertEqual(jobs._tasks[0]["eta_s"], 96)  # tqdm's "<01:36"
 
     def test_no_drums_found_skips_the_kit_steps(self):
         jobs.plan("song-1")

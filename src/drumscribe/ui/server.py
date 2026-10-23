@@ -99,15 +99,16 @@ def _location() -> dict:
 
 @app.get("/api/library/tasks")
 def library_tasks():
-    """Just the task list (cheap; the workspace polls it while its song is still being processed)."""
-    return {"tasks": jobs.snapshot()}
+    """Just the task list and the step catalog (cheap: the workspace polls it while its song is being processed)."""
+    return {"tasks": jobs.snapshot(), "catalog": steps.catalog(), "now": time.time()}
 
 
 @app.get("/api/songs/{song_id}/steps")
 def song_steps(song_id: str):
     d = _song_dir(song_id)
     return {"steps": steps.status(d), "settings": steps.settings(d), "managed": (d / steps.STEPS_JSON).exists(),
-            "catalog": steps.catalog(), "tasks": jobs.snapshot()}  # all songs': waits depend on the whole queue
+            "catalog": steps.catalog(), "tasks": jobs.snapshot(),  # all songs': waits depend on the whole queue
+            "now": time.time()}
 
 
 class StepReq(BaseModel):
