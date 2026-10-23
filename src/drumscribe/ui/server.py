@@ -1,11 +1,10 @@
 """Local web viewer for transcriptions.
 
-    python -m drumscribe.ui [--port 8765] [--host 0.0.0.0]   # --host 0.0.0.0: reachable from other computers on the LAN
+    python -m drumscribe.ui [--port 8765] [--host 0.0.0.0] [--library FOLDER]   (ui/__main__.py)
 
 Serves the static front-end plus a small JSON/binary API over the work/ directory.
 """
 
-import argparse
 import io
 import shutil
 import time
@@ -24,7 +23,7 @@ from PIL import Image
 
 from pydantic import BaseModel
 
-from ..core import editlog, ingest, steps
+from ..core import editlog, ingest, paths, steps
 from ..parts.drums import api as drums_api
 from . import data, jobs
 from .common import cache as _cache, song_dir as _song_dir, stretched as _stretched
@@ -57,7 +56,10 @@ def songs():
 
 @app.on_event("startup")
 def _start_jobs() -> None:
-    data.WORK.mkdir(parents=True, exist_ok=True)
+    problem = paths.check_library(data.WORK)  # never mkdir a library on a disconnected drive
+    if problem:
+        print(f"曲目库不可用：{problem}", flush=True)
+        return
     jobs.start()
 
 
@@ -82,7 +84,17 @@ def library():
                  "created": d.stat().st_mtime}
         songs.append(e)
     return {"songs": songs, "tasks": jobs.snapshot(), "catalog": steps.catalog(), "limits": {
-        "max_minutes": ingest.MAX_MINUTES, "ext": list(jobs.AUDIO_EXT)}}
+        "max_minutes": ingest.MAX_MINUTES, "ext": list(jobs.AUDIO_EXT)}, "location": _location()}
+
+
+def _location() -> dict:
+    """Where the library is and how much room is left there (the page shows it; --library changes it)."""
+    try:
+        free = shutil.disk_usage(data.WORK).free / 1e9
+    except OSError:
+        free = None
+    return {"path": str(data.WORK), "from": paths.WORK_FROM, "free_gb": round(free, 1) if free is not None else None,
+            "problem": paths.check_library(data.WORK)}
 
 
 @app.get("/api/library/tasks")
@@ -375,17 +387,3 @@ class FreshStatic(StaticFiles):
 
 
 app.mount("/", FreshStatic(directory=STATIC, html=True), name="static")
-
-
-def main() -> None:
-    import uvicorn
-
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to let other computers on the network open it")
-    args = ap.parse_args()
-    uvicorn.run(app, host=args.host, port=args.port)
-
-
-if __name__ == "__main__":
-    main()

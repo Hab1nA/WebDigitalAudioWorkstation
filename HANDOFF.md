@@ -32,7 +32,8 @@
 cd /Users/andy/dev/python/drum-transcriber
 .venv/bin/drumscribe "song.flac"                     # 全流程 → work/<歌>/
 .venv/bin/python -m drumscribe.ui                    # 界面 http://127.0.0.1:8765（--host 0.0.0.0：局域网可访问）
-DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用另一个数据根目录（测试导入用的沙盒）
+.venv/bin/python -m drumscribe.ui --library /Volumes/硬盘/曲目库   # 曲目库换位置（会被记住；--library default 回到 work/）
+DRUMSCRIBE_LIBRARY=/某目录 XDG_CONFIG_HOME=/临时目录 .venv/bin/python -m drumscribe.ui --port 8767   # 沙盒：不记住、不碰用户的配置
 .venv/bin/python -m drumscribe.dev.benchmark             # 9 首评测 → docs/benchmark-report.md
 .venv/bin/python -m drumscribe.parts.drums.timbre.fine loso      # 镲片 / 嗵鼓细分留一首验证
 .venv/bin/python experiments/labels/compare_versions.py <id> <旧谱> <新谱>   # 标注版本对比
@@ -49,7 +50,7 @@ DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用
 
 | 模块 | 作用 |
 |---|---|
-| `core/paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
+| `core/paths.py` | 曲目库位置（`--library` / `DRUMSCRIBE_LIBRARY` / `DRUMSCRIBE_ROOT`/work / `~/.config/drumscribe/config.json` / 项目的 `work/`）；模型 `data/` 和开发数据固定在项目目录；外置硬盘没接上时拒绝启动 |
 | `core/ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
 | `core/song.py` | 歌曲目录：标题、原曲、分轨（按当前分轨算法）、当前鼓轨 `drum_stem`、能否打开 |
 | `core/steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.core.steps run`）、`steps.json` 状态与过期判断 |

@@ -7,7 +7,7 @@
 
 ```
 core/          歌曲与练习骨架，不认识任何声部
-  paths.py       数据根目录（DRUMSCRIBE_ROOT 或项目目录）
+  paths.py       曲目库位置（--library，记在 ~/.config/drumscribe）；模型和开发数据固定在项目目录
   ingest.py      网页导入：检查、转码成 source.flac、song.json
   song.py        歌曲目录：标题、原曲、分轨、当前鼓轨、能否打开
   steps.py       处理步骤（节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分）、算法、steps.json、过期判断

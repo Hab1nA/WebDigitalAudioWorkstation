@@ -47,6 +47,7 @@ export function initLibrary({ onOpen }) {
     </div>
     <p class="libhint">把音频文件拖到这里也可以导入（mp3 / m4a / flac / wav / ogg / aiff，单曲最长 12 分钟）。导入后在后台依次处理：
       节拍几十秒就好，之后就可以打开练习；分轨约为歌曲时长的 1.2 倍，鼓谱细节再差不多同样长，处理好的部分会自动加进来。</p>
+    <p class="libloc" id="libloc"></p>
     <div id="libnotice"></div>
     <div id="libqueue"></div>
     <div id="libsongs" class="libgrid"></div>
@@ -94,6 +95,7 @@ async function refresh() {
   try {
     const r = await (await fetch("/api/library")).json();
     Object.assign(L, { songs: r.songs, tasks: r.tasks, catalog: r.catalog, limits: r.limits || {} });
+    renderLocation(r.location);
   } catch (err) {
     $("#libqueue").innerHTML = `<div class="libjob failed">读取曲目库失败：${esc(err.message)}</div>`;
   }
@@ -125,6 +127,14 @@ export function invalidateStats(id) { delete L.stats[id]; }
 const stepsOf = (s) => songSteps(L.catalog, s.steps, L.tasks, s.id);
 const ACTIVE = ["queued", "running"];
 const PROBLEM = ["failed", "cancelled", "interrupted"];
+
+// where the songs are stored (start the server with --library <folder> to move it; it is remembered)
+function renderLocation(loc) {
+  if (!loc) return;
+  const free = loc.free_gb == null ? "" : ` · 剩余 ${loc.free_gb} GB${loc.free_gb < 20 ? "（快满了）" : ""}`;
+  $("#libloc").innerHTML = loc.problem ? `<span class="pending">曲目库不可用：${esc(loc.problem)}</span>`
+    : `曲目库：<code title="启动时加 --library &lt;文件夹&gt; 可以换位置，会被记住">${esc(loc.path)}</code>${free}`;
+}
 
 function renderNotices() {
   $("#libnotice").innerHTML = L.notices.map((n, i) => `<div class="libjob ${n.ok ? "done" : "failed"}"><div class="jtop">

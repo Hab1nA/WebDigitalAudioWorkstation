@@ -10,6 +10,8 @@
 ## 用法
 ```bash
 uv sync                      # 依赖；另需 `brew install lilypond` 生成 PDF
+.venv/bin/python -m drumscribe.ui                                  # 网页界面 http://127.0.0.1:8765
+.venv/bin/python -m drumscribe.ui --library /Volumes/硬盘/曲目库     # 曲目库放到别处（会被记住；--library default 回到 work/）
 uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<song>/ 下的 drums.*.wav, transcription.*.json, drums.*.mid, score.*.pdf
 uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（~1 分钟，镲片较差）
 uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使用外部分好的鼓轨
