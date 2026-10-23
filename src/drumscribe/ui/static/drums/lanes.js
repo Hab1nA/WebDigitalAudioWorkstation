@@ -1,7 +1,7 @@
 import { seek } from "../core/audio.js";
 import { editOp } from "../core/edits.js";
 import { $, fmtTime, redraw, S, tOf, xOf } from "../core/state.js";
-import { audioTrack, barAt, buildLanes, drawGrid, line, makeLane, visibleBars } from "../core/timeline.js";
+import { audioTrack, barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
 import { buildSampleLane, canFindSimilar, clearSelection, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
 import { toggleEditor } from "./editor.js";
 import { buildKit, kitButtons, toggleAB, toggleHatBank } from "./kit.js";
@@ -162,66 +162,6 @@ export function hoverRoll(lane, e) {
   tt.style.top = `${e.clientY + 14}px`;
 }
 
-// Linear drum staff. step 0 = bottom line (E4); positions follow common drum notation.
-export const STAFF = {
-  kick: { step: 1 }, hh_pedal: { step: -1, x: true }, tom_low: { step: 3 }, snare: { step: 5 }, snare_ghost: { step: 5 },
-  cross_stick: { step: 5, x: true }, tom_mid: { step: 6 }, tom_high: { step: 7 },
-  ride: { step: 8, x: true }, ride_bell: { step: 8, x: true }, hh_closed: { step: 9, x: true }, hh_open: { step: 9, x: true, open: true },
-  crash: { step: 10, x: true }, crash2: { step: 11, x: true }, china: { step: 11, x: true }, splash: { step: 12, x: true },
-};
-
-export function drawScore(c, w, h) {
-  const gap = 9, bottom = h / 2 + 2 * gap + 6;
-  const yOf = (step) => bottom - (step * gap) / 2;
-  c.strokeStyle = "rgba(255,255,255,0.45)";
-  c.lineWidth = 1;
-  for (let i = 0; i < 5; i++) line(c, 0, yOf(i * 2), w, yOf(i * 2));
-  for (const bar of visibleBars(w)) {
-    line(c, xOf(bar.start), yOf(8), xOf(bar.start), yOf(0));
-    c.fillStyle = "#8a90a0";
-    c.font = "10px -apple-system, sans-serif";
-    c.fillText(String(bar.n), xOf(bar.start) + 2, yOf(8) - 26);
-    bar.subdivs?.forEach((sd, k) => {
-      if (sd === 3 || sd === 6) {
-        c.fillStyle = "#f0b43c";
-        c.fillText(String(sd), xOf(bar.beats[k]) + 3, yOf(12) - 10);
-      }
-    });
-  }
-  const a = S.t0 - 0.1, b = tOf(w) + 0.1;
-  const rx = Math.min(5, Math.max(2.5, S.pps * 0.012)), ry = rx * 0.75;
-  for (const n of S.song.notes) {
-    if (n.t < a || n.t > b) continue;
-    const pos = STAFF[n.row];
-    if (!pos) continue;
-    const x = xOf(n.t), y = yOf(pos.step);
-    c.strokeStyle = c.fillStyle = "#e6e9f0";
-    if (pos.step >= 10) line(c, x - rx - 3, yOf(10), x + rx + 3, yOf(10)); // ledger line for crash
-    if (pos.x) {
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.moveTo(x - rx, y - ry); c.lineTo(x + rx, y + ry);
-      c.moveTo(x - rx, y + ry); c.lineTo(x + rx, y - ry);
-      c.stroke();
-      if (pos.open) { c.lineWidth = 1; c.beginPath(); c.arc(x, yOf(13), 2.5, 0, Math.PI * 2); c.stroke(); }
-      if (n.row === "crash") { c.lineWidth = 1; c.beginPath(); c.arc(x, y, rx + 1.5, 0, Math.PI * 2); c.stroke(); }
-    } else {
-      c.beginPath();
-      c.ellipse(x, y, rx, ry, -0.35, 0, Math.PI * 2);
-      c.fill();
-      if (n.row === "snare_ghost") { // ghost note
-        c.font = `${Math.round(ry * 3)}px serif`;
-        c.fillText("(", x - rx - 5, y + ry + 1);
-        c.fillText(")", x + rx + 1, y + ry + 1);
-      }
-    }
-    c.lineWidth = 1;
-    c.strokeStyle = "rgba(230,233,240,0.7)";
-    if (n.row === "kick") line(c, x - rx + 0.5, y, x - rx + 0.5, y + 26);
-    else line(c, x + rx - 0.5, y, x + rx - 0.5, yOf(14));
-  }
-}
-
 // The drum part's tracks in the arrange view: its MIDI (and the reference score's), and the kit-piece sub-stems
 // (drumsep) in a folder. Called by core buildLanes after the song's audio tracks.
 export function arrangeLanes() {
@@ -321,5 +261,4 @@ export function editorLanes() {
   roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
   if (experimental()) buildTemplateLane();
   buildSampleLane();
-  makeLane("score", `<span class="name">量化结果</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "按网格量化"}</span>`, 130, drawScore);
 }

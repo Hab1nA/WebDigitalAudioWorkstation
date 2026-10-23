@@ -41,7 +41,7 @@ cli.py         命令行（开发用，一次跑完整条流水线）
 core/    app.js（路由、载入、按键）  state.js  timeline.js（编排区、速度轨、音频轨）  audio.js（走带、调音台、变速、节拍器）
          edits.js（编辑日志：提交 / 撤销 / 重做 / 速度与拍号）  score.js  library.js  steps.js process.js（处理面板）
          parts.js（声部列表）
-drums/   part.js（鼓声部入口）  lanes.js（鼓 MIDI 轨、卷帘、量化结果、鼓内子轨）  edit.js（改类别 / 删除 / 选择 / 菜单）
+drums/   part.js（鼓声部入口）  lanes.js（鼓 MIDI 轨、卷帘、鼓内子轨）  edit.js（改类别 / 删除 / 选择 / 菜单）
          kit.js（本曲采样、合成音、A/B）  review.js（待确认）  templates.js（音色模板）  rows.js（编辑器的行、分组、实验开关）
          editor.js（底部编辑器）
 ```
