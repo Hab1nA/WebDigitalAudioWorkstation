@@ -1,15 +1,11 @@
-import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "../core/audio.js";
-import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "../core/library.js";
-import { initProcess, refreshProcess } from "../core/process.js";
-import { initScore, loadScore, scoreOpen, toggleScore } from "../core/score.js";
-import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "../core/state.js";
-import { buildLanes, render, resize } from "../core/timeline.js";
-import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, redoEdit, setGrid, setLabel, showSameBars, undoEdit } from "../drums/edit.js";
-import { editorAvailable, initEditor, toggleEditor } from "../drums/editor.js";
-import { loadKit, toggleAB } from "../drums/kit.js";
-import { initReview, onReviewKey, rvInitState, toggleReview } from "../drums/review.js";
-import { groupsInit, saveGroups, STATUS_COLOR } from "../drums/rows.js";
-import { loadTemplates } from "../drums/templates.js";
+import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
+import { redoEdit, undoEdit } from "./edits.js";
+import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
+import { PARTS } from "./parts.js";
+import { initProcess, refreshProcess } from "./process.js";
+import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
+import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
+import { buildLanes, render, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -42,22 +38,12 @@ export async function loadSong(id, { keepView = false } = {}) {
   S.song = await getJSON(api(""));
   $("#songtitle").textContent = S.song.title || id;
   document.title = `${S.song.title || id} · drumscribe`;
-  S.tpl = null;
-  S.act = null;
-  S.checkIdx = -1;
-  rvInitState();
   S.score = null;
-  for (const k of Object.keys(S.mix)) if (k.startsWith("tpl:")) delete S.mix[k];
   S.loop = { on: false, a: null, b: null };
-  if (S.song.has_drums) {
-    await loadTemplates();
-    loadKit().catch((e) => console.warn("kit", e));
-  }
-  editorAvailable(S.song.has_drums);
+  for (const p of PARTS) await p.onLoad?.(); // a part's own data for the song (drums: templates, samples, editor)
   S.pos = 0;
   S.t0 = 0;
   if (keepView) Object.assign(S, view); // refreshed after an import step: stay where the user was
-  $("#show-ref").disabled = !S.song.reference;
   buildLanes();
   updateStatusLine();
   updateClock();
@@ -106,17 +92,11 @@ function watchImport(id, force = false) {
 }
 window.addEventListener("ds:tasks", () => { if (S.songId) watchImport(S.songId, true); });
 
+// the status line: the first part that has something to say about the song (drums: hits, reference score), else
+// the song's bars and tempo
 export function updateStatusLine() {
-  if (!S.song.has_drums) {
-    const why = S.song.drum_status === "none" ? "没有识别到鼓" : "还没有鼓谱";
-    setStatus(`${S.song.bars.length} 小节 · ${S.song.grid.bpm ?? "–"} BPM · ${why}（速度不对可以在速度轨上 ×2 / ÷2）`);
-    return;
-  }
-  const maskInfo = (S.song.masks || []).length ? ` · 不参与评测的区间 ${S.song.masks.length} 段（灰色斜纹）` : "";
-  const refInfo = S.song.reference
-    ? `参考谱：${S.song.reference_title}，多报 ${S.song.hits.filter((h) => h.status === "fp").length}，漏报 ${S.song.reference.filter((r) => r.status === "miss").length}，类别错 ${S.song.hits.filter((h) => h.status === "wrong").length}`
-    : "无参考谱";
-  setStatus(`${S.song.hits.length} 个事件，${S.song.bars.length} 小节 · ${refInfo}${maskInfo}`);
+  const text = PARTS.map((p) => p.statusText?.()).find(Boolean);
+  setStatus(text || `${S.song.bars.length} 小节 · ${S.song.grid.bpm ?? "–"} BPM`);
 }
 
 // ------------------------------------------------------------------ input
@@ -134,9 +114,8 @@ export function init() {
   $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);
   $("#loop").onclick = () => toggleLoop();
   $("#console-toggle").onclick = () => toggleConsole();
-  initReview();
   initScore();
-  initEditor();
+  for (const p of PARTS) p.init?.(); // a part's own controls (drums: editor, to-confirm list)
   try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
   try { const v = Number(localStorage.getItem("drumscribe.master")); if (v >= 0 && v <= 1.2 && localStorage.getItem("drumscribe.master") !== null) S.masterVol = v; } catch {}
   document.addEventListener("dblclick", (e) => {
@@ -155,13 +134,6 @@ export function init() {
   $("#follow").onchange = (e) => (S.follow = e.target.checked);
   $("#undo").onclick = () => undoEdit();
   $("#redo").onclick = () => redoEdit();
-  $("#show-ref").onchange = (e) => { S.showRef = e.target.checked; e.target.blur(); redraw(); };
-  groupsInit();
-  $("#empty-rows").checked = S.showEmptyRows;
-  $("#empty-rows").onchange = (e) => { S.showEmptyRows = e.target.checked; e.target.blur(); saveGroups(); if (S.song) buildLanes(); };
-  $("#teach").onchange = (e) => e.target.blur();
-  try { $("#snap").checked = localStorage.getItem("drumscribe.snap") !== "0"; } catch {}
-  $("#snap").onchange = (e) => { e.target.blur(); try { localStorage.setItem("drumscribe.snap", e.target.checked ? "1" : "0"); } catch {} };
   $("#to-library").onclick = () => { location.hash = "library"; };
   initProcess();
   $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
@@ -193,40 +165,15 @@ export function init() {
     if (e.target.tagName === "SELECT" && e.code !== "Space") return;
     if (e.target.tagName === "SELECT") e.target.blur();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redoEdit() : undoEdit(); return; }
-    if (e.key === "Enter" && S.pendingBatch) { e.preventDefault(); S.pendingBatch(); return; }
-    const digit = e.code.startsWith("Digit") ? e.code.slice(5) : null;
-    if (S.sel.size) { // a selection takes the editing keys: numbers relabel it, Delete removes it (both ask first)
-      if (digit && digit !== "0") {
-        e.preventDefault();
-        const pair = batchKeys().find(([k]) => k === digit);
-        if (pair) confirmBatch(pair[1]);
-        return;
-      }
-      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); confirmBatch(null); return; }
-      if (e.key === "Escape") { e.preventDefault(); if ($("#labelmenu")) closeLabelMenu(); else clearSelection(); return; }
-    }
-    if (onReviewKey(e)) { e.preventDefault(); return; }
-    if (digit && digit !== "0" && S.hoverHit) {
-      e.preventDefault();
-      const pair = labelKeys(S.hoverHit).find(([k]) => k === digit);
-      if (pair) setLabel(S.hoverHit, pair[1], e.shiftKey);
-      return;
-    }
-    if ((e.key === "Delete" || e.key === "Backspace") && S.hoverHit) { e.preventDefault(); deleteHit(S.hoverHit); return; }
-    if ((e.key === "f" || e.key === "F") && S.hoverHit) { e.preventDefault(); findSimilar(S.hoverHit); return; }
-    if ((e.key === "g" || e.key === "G") && S.hoverHit) { e.preventDefault(); findGaps(S.hoverHit); return; }
-    if (e.key === "Escape") { closeLabelMenu(); $("#keyshelp").hidden = true; return; }
+    if (PARTS.some((p) => p.onKey?.(e))) return; // a part's keys (drums: relabel, delete, review …)
+    if (e.key === "Escape") { $("#keyshelp").hidden = true; return; }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
     else if (e.key === "Home") seek(0);
     else if (e.key === "l" || e.key === "L") toggleLoop();
     else if (e.key === "x" || e.key === "X") toggleConsole();
-    else if (e.key === "r" || e.key === "R") toggleReview();
-    else if (e.key === "b" || e.key === "B") showSameBars();
-    else if (e.key === "a" || e.key === "A") toggleAB();
     else if (e.key === "s" || e.key === "S") toggleScore();
-    else if (e.key === "e" || e.key === "E") toggleEditor();
     else if (e.key === "[" || e.key === "]") {
       const rates = [...$("#rate").options].map((o) => Number(o.value));
       const i = rates.indexOf(S.rate) + (e.key === "]" ? 1 : -1);
@@ -237,14 +184,6 @@ export function init() {
     else if (e.key === "ArrowLeft") { S.t0 = Math.max(0, S.t0 - viewSec() * 0.25); redraw(); }
   });
 
-  // colours of the reference overlay (only meaningful while it is shown)
-  $("#legend").innerHTML = [
-    `<span><i style="background:${STATUS_COLOR.ok}"></i>正确</span>`,
-    `<span><i style="background:${STATUS_COLOR.wrong}"></i>细分错</span>`,
-    `<span><i style="background:${STATUS_COLOR.fp}"></i>多报</span>`,
-    `<span><i class="ring" style="border-color:#ff5c6c"></i>漏报</span>`,
-  ].join("");
-  $("#legend").title = "叠加参考谱时的颜色；深浅 = 置信度";
 }
 
 // #song=<id> opens that song's workspace; anything else (#library, no hash) shows the library

@@ -1,8 +1,8 @@
-import { isOn, play, restart, seek, toggleSource } from "../core/audio.js";
-import { $, api, fmtTime, getJSON, redraw, S, setStatus, tOf, viewSec, xOf } from "../core/state.js";
+import { isOn, restart, seek, toggleSource } from "../core/audio.js";
+import { applyPayload } from "../core/edits.js";
+import { $, api, fmtTime, getJSON, postJSON, redraw, S, setStatus, tOf, viewSec, xOf } from "../core/state.js";
 import { barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
-import { applyPayload } from "../drums/edit.js";
-import { ROW_COLOR } from "../drums/rows.js";
+import { ROW_COLOR } from "./rows.js";
 
 // ------------------------------------------------------------------ timbre templates
 
@@ -30,11 +30,6 @@ export async function loadTemplates(payload) {
   redraw();
 }
 
-export async function postJSON(path, body) {
-  const r = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-  return r.json();
-}
 
 export function templateRows() {
   // rows = computed components (templates + free), plus templates added since the last run

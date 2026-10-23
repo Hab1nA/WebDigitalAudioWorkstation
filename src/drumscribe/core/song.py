@@ -116,6 +116,19 @@ def audio_sources(song_dir: Path, audio: str | None = None) -> dict[str, Path]:
     return {k: v for k, v in src.items() if v.exists()}
 
 
+def drum_stem(song_dir: Path) -> Path:
+    """The drum stem of the song's current stems algorithm (steps.stem_tag)."""
+    p = audio_sources(song_dir).get("drums")
+    if p is None:
+        raise FileNotFoundError(f"no drum stem in {song_dir}")
+    return p
+
+
+def stem_id(p: Path) -> str:
+    """Which audio file a cache was computed from (name + modification time): a re-separation changes it."""
+    return f"{p.name}:{p.stat().st_mtime:.3f}"
+
+
 def has_beats(song_dir: Path) -> bool:
     """Enough to open the song for practice: tracker beats (the tempo map), with or without a drum transcription."""
     return (song_dir / tempo.BEATS_JSON).exists() or has_transcription(song_dir)

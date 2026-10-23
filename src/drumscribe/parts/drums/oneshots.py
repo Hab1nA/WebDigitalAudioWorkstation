@@ -53,10 +53,10 @@ def stem_paths(song_dir: Path) -> dict[str, Path]:
 
 
 def drum_stem_path(song_dir: Path) -> Path:
-    for name in ("drums.BS-Roformer-SW.wav", "drums.wav"):
-        if (song_dir / name).exists():
-            return song_dir / name
-    raise FileNotFoundError(f"no drum stem in {song_dir}")
+    """The drum stem of the song's current stems (core/song.py)."""
+    from ...core.song import drum_stem
+
+    return drum_stem(song_dir)
 
 
 def _load(p: Path) -> np.ndarray:

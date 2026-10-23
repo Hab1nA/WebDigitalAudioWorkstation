@@ -201,7 +201,7 @@ def delete_template(song_id: str, req: NewTemplate):
 def _record_label(song_dir: Path, *ops: dict) -> None:
     """Deletes / relabels also record the label the hit had (deletes: "label", relabels: "from"), so the same fix
     can be offered in similar bars (samebars.py); replay does not need it."""
-    from ..parts.drums import revision
+    from . import revision
 
     tr, info, _ = revision.apply(song_dir, data.base_transcription(song_dir))
     hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
@@ -224,7 +224,7 @@ class SimilarReq(BaseModel):
 @router.post("/similar")
 def find_similar(song_id: str, req: SimilarReq):
     """List the song's hits that sound most like the one at t (to-confirm kind "similar"); replaces the last search."""
-    from ..parts.drums import similar
+    from . import similar
 
     d = _song_dir(song_id)
     payload = data.song_payload(d)
@@ -243,7 +243,7 @@ class GapReq(BaseModel):
 @router.post("/gaps")
 def find_gaps(song_id: str, req: GapReq):
     """Start a missed-stroke search from the hit at t (to-confirm kind "gap"); replaces the last search."""
-    from ..parts.drums import gaps
+    from . import gaps
 
     d = _song_dir(song_id)
     if req.label not in smp.COARSE_OF_LABEL:
@@ -258,7 +258,7 @@ def find_gaps(song_id: str, req: GapReq):
 
 @router.post("/gaps/clear")
 def clear_gaps(song_id: str):
-    from ..parts.drums import gaps
+    from . import gaps
 
     gaps.clear(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
@@ -266,7 +266,7 @@ def clear_gaps(song_id: str):
 
 @router.post("/similar/clear")
 def clear_similar(song_id: str):
-    from ..parts.drums import similar
+    from . import similar
 
     similar.clear(_song_dir(song_id))
     return data.song_payload(_song_dir(song_id))
@@ -280,7 +280,7 @@ def _onset_env(path: Path, mtime: float):
 
 def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
     """Nearest onset-strength peak in the drum stem within ±radius (keeps t if there is none)."""
-    from ..parts.drums.samples import drum_stem
+    from .samples import drum_stem
 
     stem = drum_stem(song_dir)
     env, fps = _onset_env(stem, stem.stat().st_mtime)
@@ -293,9 +293,9 @@ def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
 @router.post("/export")
 def export_revised(song_id: str):
     """Write the revised transcription's MIDI, MusicXML and PDF next to the originals (*.revised.*)."""
-    from ..parts.drums import revision
-    from ..parts.drums.export import render_pdf, write_lilypond, write_midi, write_musicxml
-    from ..parts.drums.quantize import quantize
+    from . import revision
+    from .export import render_pdf, write_lilypond, write_midi, write_musicxml
+    from .quantize import quantize
 
     d = _song_dir(song_id)
     if not data.has_transcription(d):

@@ -64,10 +64,21 @@ def family_of_label(label: str) -> str:
 
 
 def drum_stem(song_dir: Path) -> Path:
-    for name in ("drums.BS-Roformer-SW.wav", "drums.wav"):
-        if (song_dir / name).exists():
-            return song_dir / name
-    raise FileNotFoundError(f"no drum stem in {song_dir}")
+    """The drum stem of the song's current stems (core/song.py)."""
+    from ...core.song import drum_stem
+
+    return drum_stem(song_dir)
+
+
+def _stem_id(song_dir: Path) -> str:
+    """The cached features' source. Caches written before this was recorded have none and are taken as they are
+    (they were all computed from the default stems)."""
+    from ...core.song import stem_id
+
+    try:
+        return stem_id(drum_stem(song_dir))
+    except FileNotFoundError:
+        return ""
 
 
 def features_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
@@ -75,9 +86,11 @@ def features_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
     times = np.asarray(times, float)
     cache = song_dir / "samples_cache.npz"
     have_t, have_F = np.zeros(0), None
+    stem = _stem_id(song_dir)
     if cache.exists():
         z = np.load(cache)
-        have_t, have_F = z["times"], z["F"]
+        if "stem" not in z or str(z["stem"]) == stem:  # computed from another stem (re-separated): start over
+            have_t, have_F = z["times"], z["F"]
     key = np.round(times, 3)
     known = {t: i for i, t in enumerate(np.round(have_t, 3))}
     missing = sorted({t for t in key if t not in known})
@@ -86,7 +99,7 @@ def features_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
         new_F = np.stack([hit_features(snippet(y, t)) for t in missing])
         have_t = np.concatenate([have_t, missing])
         have_F = new_F if have_F is None else np.vstack([have_F, new_F])
-        np.savez_compressed(cache, times=have_t, F=have_F)
+        np.savez_compressed(cache, times=have_t, F=have_F, stem=stem)
         known = {t: i for i, t in enumerate(np.round(have_t, 3))}
     if not len(key):
         return np.zeros((0, have_F.shape[1] if have_F is not None else 1))
@@ -103,9 +116,11 @@ def levels_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
     times = np.asarray(times, float)
     cache = song_dir / "levels_cache.npz"
     have_t, have_v = np.zeros(0), np.zeros(0)
+    stem = _stem_id(song_dir)
     if cache.exists():
         z = np.load(cache)
-        have_t, have_v = z["times"], z["levels"]
+        if "stem" not in z or str(z["stem"]) == stem:
+            have_t, have_v = z["times"], z["levels"]
     key = np.round(times, 3)
     known = {t: i for i, t in enumerate(np.round(have_t, 3))}
     missing = sorted({t for t in key if t not in known})
@@ -120,7 +135,7 @@ def levels_at(song_dir: Path, times: list[float] | np.ndarray) -> np.ndarray:
             new.append(10 * np.log10(np.max(np.mean(frames ** 2, axis=1)) + 1e-10) if len(seg) else -100.0)
         have_t = np.concatenate([have_t, missing])
         have_v = np.concatenate([have_v, new])
-        np.savez_compressed(cache, times=have_t, levels=have_v)
+        np.savez_compressed(cache, times=have_t, levels=have_v, stem=stem)
         known = {t: i for i, t in enumerate(np.round(have_t, 3))}
     return np.array([have_v[known[t]] for t in key])
 

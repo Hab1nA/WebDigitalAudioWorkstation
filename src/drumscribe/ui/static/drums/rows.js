@@ -16,6 +16,14 @@ const GROUP_COLOR = { cymbal: "#f5c542", hihat: "#4aa8e8", tom: "#a070f0", snare
 
 // ---- editor row groups (data.py GROUPS): a family shows as one row ("g:<id>") or one row per label. Expanded
 // groups hide labels with nothing on them (no hit, reference note or to-confirm item) unless "空行" is on.
+// Experimental drum tools (音色模板, 找相似, 找漏检, 相似小节): off unless the user turns them on in the editor's top bar.
+// They came out of experiments whose value for proofreading is unproven (docs/recommend.md, docs/misses.md); the
+// song's own samples (取样 / A/B) are not among them. Remembered per browser.
+export function experimental() { try { return localStorage.getItem("drumscribe.experimental") === "1"; } catch { return false; } }
+export function setExperimental(on) { try { localStorage.setItem("drumscribe.experimental", on ? "1" : "0"); } catch {} }
+// to-confirm kinds that only the experimental tools produce
+export const EXPERIMENTAL_KINDS = ["same_bar", "similar", "gap"];
+
 export function groupsInit() {
   try { S.groupOpen = JSON.parse(localStorage.getItem("drumscribe.groups") || "null"); } catch {}
   S.groupOpen = S.groupOpen || {};

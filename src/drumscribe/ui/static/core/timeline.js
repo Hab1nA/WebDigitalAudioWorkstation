@@ -1,14 +1,9 @@
-import { loadPeaks } from "../core/app.js";
-import { currentTime, minusOne, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "../core/audio.js";
-import { updateScore } from "../core/score.js";
-import { $, api, DPR, fmtTime, INSTR, PARTS, redraw, S, setStatus, SRC_COLOR, tOf, TRACK_NAME, viewSec, xOf } from "../core/state.js";
-import { buildSampleLane, canFindSimilar, clearSelection, editOp, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setGrid, setSelection, toggleSelected } from "../drums/edit.js";
-import { toggleEditor } from "../drums/editor.js";
-import { buildKit, kitButtons, toggleAB, toggleHatBank } from "../drums/kit.js";
-import { drawRoll, drawScore, hoverRoll, midiTrack, selectInBox, STEMS } from "../drums/lanes.js";
-import { drawReviewMarks, renderReview, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "../drums/review.js";
-import { groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, STATUS_COLOR, visRow, visRows } from "../drums/rows.js";
-import { buildTemplateLane } from "../drums/templates.js";
+import { loadPeaks } from "./app.js";
+import { currentTime, minusOne, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
+import { setGrid } from "./edits.js";
+import { PARTS } from "./parts.js";
+import { updateScore } from "./score.js";
+import { $, api, DPR, fmtTime, INSTR, redraw, S, setStatus, SRC_COLOR, STEM_TRACKS, tOf, TRACK_NAME, viewSec, xOf } from "./state.js";
 
 // ------------------------------------------------------------------ lanes
 
@@ -120,9 +115,9 @@ function buildTempoLane() {
   lane.canvas.addEventListener("mouseleave", () => ($("#tooltip").hidden = true));
 }
 
-function audioTrack(src, height) {
+export function audioTrack(src, height) {
   const lane = makeLane("wave", `<div class="trk"><span class="name" style="color:${SRC_COLOR[src] || "#d8dbe3"}">${TRACK_NAME[src] || src}</span>
-      ${PARTS.includes(src) ? `<button class="tbtn" data-minus="${src}" title="伴奏：去掉这一轨，用其余分轨播放（跟着练）；再按一次回到原曲">伴奏</button>` : ""}
+      ${STEM_TRACKS.includes(src) ? `<button class="tbtn" data-minus="${src}" title="伴奏：去掉这一轨，用其余分轨播放（跟着练）；再按一次回到原曲">伴奏</button>` : ""}
       <button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button></div>`,
     height, (c, w, h) => drawWave(c, w, h, src));
   const head = document.createElement("div");
@@ -150,105 +145,16 @@ export function buildLanes() {
   if (song.sources.includes("mix")) audioTrack("mix", 56);
   for (const src of INSTR.filter((s) => song.sources.includes(s))) audioTrack(src, 44);
   if (song.sources.includes("drums")) audioTrack("drums", 56);
-  if (song.has_drums) midiTrack("hits");
-  if (song.reference) midiTrack("ref");
-  const stems = STEMS.filter((s) => song.sources.includes(s));
-  if (stems.length) {
-    const folder = makeLane("folder", `<button class="fold" title="展开 / 收起鼓内部分离出的子轨">${S.showStems ? "▾" : "▸"} 鼓内子轨 <small>${stems.length}</small></button>`, 0, () => {});
-    folder.canvas.remove();
-    folder.label.querySelector(".fold").onclick = () => { S.showStems = !S.showStems; buildLanes(); };
-    if (S.showStems) for (const src of stems) audioTrack(src, 40);
-  }
+  for (const p of PARTS) p.arrangeLanes?.(); // MIDI tracks, kit-piece stems …
 
   // ---- MIDI editor
   S.laneParent = $("#editorlanes");
   makeRuler();
-  const rowH = 18;
-  S.vrows = visRows();
-  const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * S.vrows.length + 4, drawRoll, { rowH });
-  const rowLabels = document.createElement("div");
-  rowLabels.className = "rowlabels";
-  rowLabels.innerHTML = S.vrows.map((r, i) => {
-    const g = groupOf(r), multi = g && g.rows.length > 1;
-    const first = multi && (i === 0 || groupOf(S.vrows[i - 1]) !== g);
-    const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"}${g.name}（各种${g.name}分行显示）">${open ? "▾" : "▸"}</b>`;
-    const text = r.startsWith("g:") ? `${tog(false)}${g.name} <small>${g.rows.length}</small>`
-      : first ? `${tog(true)}${ROW_LABEL[r]}` : `${multi ? '<b class="gtog blank"></b>' : ""}${ROW_LABEL[r]}`;
-    return `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${rowColor(r)};cursor:pointer">${text}</span>`;
-  }).join("");
-  rowLabels.onclick = (e) => {
-    const tog = e.target.closest("[data-toggle]")?.dataset.toggle;
-    if (tog) {
-      const g = S.song.groups.find((x) => x.id === tog);
-      S.groupOpen[tog] = !groupOpen(g);
-      saveGroups();
-      buildLanes();
-      return;
-    }
-    const row = e.target.closest("[data-row]")?.dataset.row;
-    if (!row) return;
-    const a = S.t0, b = tOf(roll.canvas.clientWidth);
-    setSelection(S.song.hits.filter((h) => visRow(h.row) === row && h.t >= a && h.t <= b), e.shiftKey);
-  };
-  roll.label.innerHTML = "";
-  roll.label.append(rowLabels);
-  roll.label.style.justifyContent = "flex-start";
-  roll.label.style.paddingTop = "2px";
-  roll.canvas.addEventListener("mousemove", (e) => {
-    if (S.box) return;
-    if (S.drag) {
-      if (Math.abs(e.offsetX - S.drag.x0) > 4) S.drag.moved = true;
-      const g = gridSnap(tOf(e.offsetX), e.altKey);
-      S.drag.t = g.t;
-      S.drag.grid = g.grid;
-      redraw();
-      return;
-    }
-    hoverRoll(roll, e);
-  });
-  roll.canvas.addEventListener("mousedown", (e) => {
-    if ($("#labelmenu") || e.button !== 0) return;
-    hoverRoll(roll, e); // the hit under the pointer, even without a mousemove before the press
-    if (S.hoverHit && (e.shiftKey || e.metaKey || e.ctrlKey)) { toggleSelected(S.hoverHit); S.toggled = true; return; }
-    if (S.hoverHit) { S.drag = { hit: S.hoverHit, x0: e.offsetX, t: S.hoverHit.t, moved: false }; return; }
-    // empty space: drag a box to select (tracked on the window so it may leave the roll); a plain click adds a hit
-    const rect = roll.canvas.getBoundingClientRect();
-    const at = (ev) => [Math.max(0, Math.min(rect.width, ev.clientX - rect.left)), Math.max(0, Math.min(rect.height, ev.clientY - rect.top))];
-    const [x0, y0] = at(e);
-    S.box = { x0, y0, x1: x0, y1: y0, add: e.shiftKey || e.metaKey };
-    const move = (ev) => { [S.box.x1, S.box.y1] = at(ev); redraw(); };
-    const up = (ev) => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      const b = S.box;
-      S.box = null;
-      if (Math.abs(b.x1 - b.x0) > 4 || Math.abs(b.y1 - b.y0) > 4) { selectInBox(roll, b); return; }
-      redraw();
-      if (S.sel.size) { clearSelection(); return; } // first click on empty space just drops the selection
-      const row = S.vrows[Math.floor((b.y0 - 2) / roll.rowH)];
-      const g = gridSnap(tOf(b.x0), ev.altKey);
-      if (row) openAddMenu(row, g.t, ev.clientX, ev.clientY, g.grid);
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-    e.preventDefault();
-  });
-  roll.canvas.addEventListener("mouseup", (e) => {
-    if (S.toggled) { S.toggled = false; return; }
-    const d = S.drag;
-    S.drag = null;
-    if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: !d.grid }, "已移动"); return; }
-    if (d && S.sel.size > 1 && S.sel.has(d.hit)) { openBatchMenu(e.clientX, e.clientY); return; }
-    if (d) openLabelMenu(d.hit, e.clientX, e.clientY);
-  });
-  roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
-  buildTemplateLane();
-  buildSampleLane();
-  makeLane("score", `<span class="name">量化结果</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "按网格量化"}</span>`, 130, drawScore);
+  for (const p of PARTS) p.editorLanes?.();
   S.laneParent = null;
 
   renderMixer();
-  renderReview();
+  for (const p of PARTS) p.afterLanes?.();
   resize();
 }
 

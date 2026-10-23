@@ -2,8 +2,8 @@
 // with 「高级」 on — re-running a step with another algorithm and turning the drum transcription on / off.
 // Steps that depend on a re-run step become stale and are re-run by the queue on their own (ui/jobs.py).
 
-import { $, api, getJSON, S, setStatus } from "../core/state.js";
-import { activity, advanced, setAdvanced, songSteps, startsIn, STATE_NAME, waitBefore } from "../core/steps.js";
+import { $, api, getJSON, S, setStatus } from "./state.js";
+import { activity, advanced, setAdvanced, songSteps, startsIn, STATE_NAME, waitBefore } from "./steps.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const P = { data: null, timer: null };

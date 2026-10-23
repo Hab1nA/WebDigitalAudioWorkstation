@@ -1,7 +1,7 @@
-import { scoreBarAt } from "../core/score.js";
-import { $, api, fmtTime, getJSON, PARTS, redraw, S, setStatus, TRACK_NAME, viewSec } from "../core/state.js";
-import { barAt, resize } from "../core/timeline.js";
-import { kitReady, voice } from "../drums/kit.js";
+import { PARTS } from "./parts.js";
+import { scoreBarAt } from "./score.js";
+import { $, api, fmtTime, redraw, S, setStatus, STEM_TRACKS, TRACK_NAME, viewSec } from "./state.js";
+import { barAt, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
 
@@ -14,10 +14,7 @@ export function channel(id, name, kind, defaults = {}) {
 export function ensureChannels() {
   const song = S.song;
   for (const src of song.sources) channel(src, TRACK_NAME[src] || src, "buffer", src === "mix" ? { mute: false } : {});
-  const how = kitReady() ? "本曲采样" : "合成";
-  channel("synthHits", `识别结果(${how})`, "synth");
-  if (song.reference) channel("synthRef", `参考谱(${how})`, "synth");
-  else delete S.mix.synthRef;
+  for (const p of PARTS) p.channels?.(channel); // synth playback of each part's MIDI
   channel("click", "节拍器", "click", { vol: 0.5 });
   for (const id of Object.keys(S.mix)) {
     const c = S.mix[id];
@@ -36,7 +33,7 @@ export function toggleSource(id, name) {
 }
 
 // "minus one": the stems without `src` stand in for the mix (they add up to it), so one part can be practised along
-const partsOf = () => PARTS.filter((p) => S.song.sources.includes(p));
+const partsOf = () => STEM_TRACKS.filter((p) => S.song.sources.includes(p));
 export function isMinus(src) {
   const m = S.mix;
   return !!m.mix && m.mix.mute && !!m[src] && m[src].mute && !Object.values(m).some((c) => c.solo)
@@ -195,8 +192,8 @@ export function prepare(rate) {
   const A = S.audio;
   ensureCtx();
   const ids = Object.values(S.mix).filter((c) => c.kind === "buffer" && audible(c.id)).map((c) => c.id);
-  // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
-  if (kitReady() && audible("synthHits") && S.mix.drums && !ids.includes("drums")) ids.push("drums");
+  // audio a part plays along although muted (drums: the stem as the A/B partner of the sampled transcription)
+  for (const p of PARTS) for (const id of p.extraBuffers?.() || []) if (!ids.includes(id)) ids.push(id);
   const missing = ids.filter((id) => !A.buffers[`${S.songId}|${id}@${rate}`]);
   const job = Promise.all(ids.map(async (id) => [id, await buffer(id, rate)]));
   if (missing.length) showPrep(rate, missing, job);
@@ -417,8 +414,7 @@ export function schedule() {
     const sB = s + (end - c) * S.rate;
     const c0 = c, s0 = s;
     const at = (t) => c0 + (t - s0) / S.rate;
-    if (audible("synthHits")) for (const n of S.song.hits) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthHits");
-    if (audible("synthRef") && S.song.reference) for (const n of S.song.reference) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthRef");
+    for (const p of PARTS) p.schedule?.(s, sB, at); // each part's MIDI in song time [s, sB)
     if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= s && bt < sB) clickAt(at(bt), k === 0); });
     // after the loop end the song position is exactly the loop start, so its first beat is not skipped
     c = end;

@@ -1,4 +1,4 @@
-import { applyMixer, ensureCtx, gainNode, renderMixer } from "../core/audio.js";
+import { applyMixer, audible, ensureCtx, gainNode, renderMixer } from "../core/audio.js";
 import { api, getJSON, S, setStatus } from "../core/state.js";
 
 export const kitReady = () => !!(S.kit && S.kit.song === S.songId && S.kit.meta && S.kit.decoded);
@@ -186,4 +186,18 @@ export function voice(row, when, n, ch) {
     case "tom_mid": tone(180, 125, 0.28, 0.6); break;
     case "tom_low": tone(120, 80, 0.32, 0.7); break;
   }
+}
+
+// mixer channels of the drum part: its MIDI and the reference score's, played with the song's own samples or synth
+export function drumChannels(channel) {
+  const how = kitReady() ? "本曲采样" : "合成";
+  channel("synthHits", `识别结果(${how})`, "synth");
+  if (S.song.reference) channel("synthRef", `参考谱(${how})`, "synth");
+  else delete S.mix.synthRef;
+}
+
+// the drum notes in song time [s, sB); at(t) = audio-context time of song time t
+export function scheduleNotes(s, sB, at) {
+  if (audible("synthHits")) for (const n of S.song.hits) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthHits");
+  if (audible("synthRef") && S.song.reference) for (const n of S.song.reference) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthRef");
 }

@@ -45,22 +45,28 @@ DRUMSCRIBE_ROOT=/某目录 .venv/bin/python -m drumscribe.ui --port 8767   # 用
 
 ## 关键代码位置
 
+结构总览见 `docs/architecture.md`（2026-10-23 按 core / parts/drums / dev 重排，前端按 core / drums 分目录）。
+
 | 模块 | 作用 |
 |---|---|
-| `export.py` | MIDI / LilyPond / MusicXML（记法照用户的 MuseScore 鼓组） |
-| `revision.py` | 编辑日志 `work/<歌>/edits.json`：add / delete / move / label(teach) / grid / review；修订版 = 原始 + 重放 + 本曲重分类 |
-| `samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |
-| `templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示 |
-| `oneshots.py` | 本曲采样：每类挑样本（中值 + 力度层 + 联合音量校准），界面用它播放鼓 MIDI、A/B 对比鼓轨（`docs/oneshots.md`） |
-| `review.py` | 待确认清单（存疑 / 可能漏报 / 反拍假镲），决定记为编辑日志的 `review` 操作 |
-| `labels.py` / `analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
-| `ui/data.py` `ui/server.py` | 界面数据与接口（`/edits`、`/audio/<src>?rate=`、`/export`、`/score`、`/api/library` …） |
-| `tempo.py` | 速度图：`beats.json`（跟踪拍点）+ ×2 / ÷2 / 小节线编辑 → 整首歌的拍点和小节线；有鼓时用鼓拟合（与 `quantize` 的网格一致），没鼓时用拍点拟合 |
-| `paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
-| `steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.core.steps run`）、`steps.json` 状态与过期判断 |
-| `ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
-| `ui/jobs.py` | 任务队列：每个处理步骤一个子进程任务；重通道（分轨、鼓内分离）一次一个，轻通道两个；完成后排下一步；状态存 `work/_tasks.json`，服务停止时中断的任务下次启动自动继续 |
-| `ui/static/*.js` | 前端 ES 模块（无构建步骤）：`app.js` 入口（路由、加载、输入）、`state.js` 共享状态、`timeline.js` 各层绘制、`audio.js` 走带 / 调音台 / 变速 / 节拍器、`edit.js` 编辑、`templates.js`、`review.js`、`score.js`、`library.js` 曲目库 |
+| `core/paths.py` | 数据根目录（`DRUMSCRIBE_ROOT` 或项目目录）：`work/`、`data/`、`benchmark/`，与启动目录无关 |
+| `core/ingest.py` | 网页导入：上传即检查（ffprobe、时长 5 秒 ~ 12 分钟、静音、磁盘），转成 `work/<id>/source.flac` + `song.json` + `title.txt` |
+| `core/song.py` | 歌曲目录：标题、原曲、分轨（按当前分轨算法）、当前鼓轨 `drum_stem`、能否打开 |
+| `core/steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.core.steps run`）、`steps.json` 状态与过期判断 |
+| `core/tempo.py` | 速度图：`beats.json`（跟踪拍点）+ ×2 / ÷2 / 小节线 / 拍号编辑 → 整首歌的拍点和小节线；有鼓时用鼓拟合，没鼓时用拍点拟合 |
+| `core/editlog.py` | 整首歌的编辑日志 `edits.json`（撤销重做、grid 操作）；声部用 `register_op` 注册自己的操作 |
+| `parts/drums/revision.py` | 鼓的编辑操作（add / delete / move / label(teach) / batch / review）和重放；修订版 = 原始 + 重放 + 本曲重分类 |
+| `parts/drums/export.py` | MIDI / LilyPond / MusicXML（记法照用户的 MuseScore 鼓组） |
+| `parts/drums/samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |
+| `parts/drums/templates.py` | 本曲模板 NMFD、存疑 / 可能漏报提示（实验功能） |
+| `parts/drums/oneshots.py` | 本曲采样：每类挑样本，界面用它播放鼓 MIDI、A/B 对比鼓轨（`docs/oneshots.md`） |
+| `parts/drums/review.py` | 待确认清单，决定记为编辑日志的 `review` 操作 |
+| `parts/drums/view.py` `api.py` | 给前端的鼓数据；鼓的接口（子路由）和 `/edits` 里鼓的操作 |
+| `dev/labels.py` / `dev/analyze.py` | `.mscz` 参考谱导出与评测；`mask` 按小节排除 |
+| `ui/data.py` `ui/server.py` `ui/common.py` | 拼装歌曲数据；核心接口（曲目库、导入、任务、处理步骤、音频 / 变速、编辑日志）；共用工具 |
+| `ui/jobs.py` | 任务队列：每个处理步骤一个子进程任务；重通道（分轨、鼓内分离）一次一个，轻通道两个；状态存 `work/_tasks.json` |
+| `ui/static/core/*.js` | 前端核心：`app.js` 入口、`state.js`、`timeline.js` 编排区、`audio.js` 走带 / 调音台 / 变速 / 节拍器、`edits.js` 编辑日志、`score.js`、`library.js`、`process.js`、`parts.js` 声部列表 |
+| `ui/static/drums/*.js` | 鼓声部：`part.js` 入口（钩子）、`lanes.js`、`edit.js`、`kit.js`、`review.js`、`templates.js`、`rows.js`（含实验功能开关）、`editor.js` |
 
 ## 界面方向（2026-10-17 与用户讨论，已按此重构）
 
@@ -87,8 +93,10 @@ refactor 计划（每步应用都能跑、编辑日志保持兼容）：
 3. ~~**处理步骤 + 两条通道的任务队列**~~（2026-10-22，`steps.py`、`ui/jobs.py`、`docs/processing.md`）：
    节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步可选算法（高级），`steps.json` 记来源，上游变了下游自动重跑；
    重通道一次一个、轻通道两个并行，前面的步骤跨歌曲优先；分轨默认自动（用户 2026-10-22 定：分轨默认自动、算法选择放高级）
-4. 代码目录重排 + 前端拆成核心 / 鼓：评测 / 参考谱到 `dev/`；实验性的鼓功能收进"实验"开关；轨道类型 = 音频轨、MIDI 轨（带声部）、速度轨；
-   其他声部的扒谱 = 在 `steps.py` 注册新步骤（依赖分轨）+ 一种 MIDI 轨
+4. ~~代码目录重排 + 前端拆成核心 / 鼓~~（2026-10-23，`docs/architecture.md`）：core / parts/drums / dev；前端 core / drums，核心只通过
+   `core/parts.js` 的钩子调用声部；编辑器顶栏「实验功能」开关（默认关：音色模板、找相似、找漏检、相似小节；本曲采样保留）。
+   顺带修了第 3 步的一个 bug：换过分轨算法的歌，"作为样本"改类别找不到鼓轨（三处写死了默认鼓轨文件名）。
+   节拍算法加 Beat This!（final2）作备选（`docs/processing.md`；官方下载服务器 503，用户从作者镜像下载）
 5. 打磨体验和发布（待定：是否改名；乐队用法倾向"你的 Mac 当服务器、朋友用浏览器"）
 
 ## 之前的计划（2026-10-17 ~ 10-20，已收尾）

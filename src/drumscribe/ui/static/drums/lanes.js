@@ -1,11 +1,13 @@
 import { seek } from "../core/audio.js";
+import { editOp } from "../core/edits.js";
 import { $, fmtTime, redraw, S, tOf, xOf } from "../core/state.js";
-import { barAt, drawGrid, line, makeLane, visibleBars } from "../core/timeline.js";
-import { canFindSimilar, labelKeys, setSelection } from "../drums/edit.js";
-import { toggleEditor } from "../drums/editor.js";
-import { buildKit, kitButtons, toggleAB, toggleHatBank } from "../drums/kit.js";
-import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "../drums/review.js";
-import { ROW_COLOR, STATUS_COLOR, visRow } from "../drums/rows.js";
+import { audioTrack, barAt, buildLanes, drawGrid, line, makeLane, visibleBars } from "../core/timeline.js";
+import { buildSampleLane, canFindSimilar, clearSelection, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
+import { toggleEditor } from "./editor.js";
+import { buildKit, kitButtons, toggleAB, toggleHatBank } from "./kit.js";
+import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
+import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, STATUS_COLOR, visRow, visRows } from "./rows.js";
+import { buildTemplateLane } from "./templates.js";
 
 export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
 
@@ -218,4 +220,106 @@ export function drawScore(c, w, h) {
     if (n.row === "kick") line(c, x - rx + 0.5, y, x - rx + 0.5, y + 26);
     else line(c, x + rx - 0.5, y, x + rx - 0.5, yOf(14));
   }
+}
+
+// The drum part's tracks in the arrange view: its MIDI (and the reference score's), and the kit-piece sub-stems
+// (drumsep) in a folder. Called by core buildLanes after the song's audio tracks.
+export function arrangeLanes() {
+  const song = S.song;
+  if (song.has_drums) midiTrack("hits");
+  if (song.reference) midiTrack("ref");
+  const stems = STEMS.filter((s) => song.sources.includes(s));
+  if (stems.length) {
+    const folder = makeLane("folder", `<button class="fold" title="展开 / 收起鼓内部分离出的子轨">${S.showStems ? "▾" : "▸"} 鼓内子轨 <small>${stems.length}</small></button>`, 0, () => {});
+    folder.canvas.remove();
+    folder.label.querySelector(".fold").onclick = () => { S.showStems = !S.showStems; buildLanes(); };
+    if (S.showStems) for (const src of stems) audioTrack(src, 40);
+  }
+}
+
+// The drum part's lanes in the bottom editor: the roll (one row per label, groups collapse), templates, samples
+// and the quantized notes. Called by core buildLanes after the editor's ruler.
+export function editorLanes() {
+  const rowH = 18;
+  S.vrows = visRows();
+  const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * S.vrows.length + 4, drawRoll, { rowH });
+  const rowLabels = document.createElement("div");
+  rowLabels.className = "rowlabels";
+  rowLabels.innerHTML = S.vrows.map((r, i) => {
+    const g = groupOf(r), multi = g && g.rows.length > 1;
+    const first = multi && (i === 0 || groupOf(S.vrows[i - 1]) !== g);
+    const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"}${g.name}（各种${g.name}分行显示）">${open ? "▾" : "▸"}</b>`;
+    const text = r.startsWith("g:") ? `${tog(false)}${g.name} <small>${g.rows.length}</small>`
+      : first ? `${tog(true)}${ROW_LABEL[r]}` : `${multi ? '<b class="gtog blank"></b>' : ""}${ROW_LABEL[r]}`;
+    return `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${rowColor(r)};cursor:pointer">${text}</span>`;
+  }).join("");
+  rowLabels.onclick = (e) => {
+    const tog = e.target.closest("[data-toggle]")?.dataset.toggle;
+    if (tog) {
+      const g = S.song.groups.find((x) => x.id === tog);
+      S.groupOpen[tog] = !groupOpen(g);
+      saveGroups();
+      buildLanes();
+      return;
+    }
+    const row = e.target.closest("[data-row]")?.dataset.row;
+    if (!row) return;
+    const a = S.t0, b = tOf(roll.canvas.clientWidth);
+    setSelection(S.song.hits.filter((h) => visRow(h.row) === row && h.t >= a && h.t <= b), e.shiftKey);
+  };
+  roll.label.innerHTML = "";
+  roll.label.append(rowLabels);
+  roll.label.style.justifyContent = "flex-start";
+  roll.label.style.paddingTop = "2px";
+  roll.canvas.addEventListener("mousemove", (e) => {
+    if (S.box) return;
+    if (S.drag) {
+      if (Math.abs(e.offsetX - S.drag.x0) > 4) S.drag.moved = true;
+      const g = gridSnap(tOf(e.offsetX), e.altKey);
+      S.drag.t = g.t;
+      S.drag.grid = g.grid;
+      redraw();
+      return;
+    }
+    hoverRoll(roll, e);
+  });
+  roll.canvas.addEventListener("mousedown", (e) => {
+    if ($("#labelmenu") || e.button !== 0) return;
+    hoverRoll(roll, e); // the hit under the pointer, even without a mousemove before the press
+    if (S.hoverHit && (e.shiftKey || e.metaKey || e.ctrlKey)) { toggleSelected(S.hoverHit); S.toggled = true; return; }
+    if (S.hoverHit) { S.drag = { hit: S.hoverHit, x0: e.offsetX, t: S.hoverHit.t, moved: false }; return; }
+    // empty space: drag a box to select (tracked on the window so it may leave the roll); a plain click adds a hit
+    const rect = roll.canvas.getBoundingClientRect();
+    const at = (ev) => [Math.max(0, Math.min(rect.width, ev.clientX - rect.left)), Math.max(0, Math.min(rect.height, ev.clientY - rect.top))];
+    const [x0, y0] = at(e);
+    S.box = { x0, y0, x1: x0, y1: y0, add: e.shiftKey || e.metaKey };
+    const move = (ev) => { [S.box.x1, S.box.y1] = at(ev); redraw(); };
+    const up = (ev) => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      const b = S.box;
+      S.box = null;
+      if (Math.abs(b.x1 - b.x0) > 4 || Math.abs(b.y1 - b.y0) > 4) { selectInBox(roll, b); return; }
+      redraw();
+      if (S.sel.size) { clearSelection(); return; } // first click on empty space just drops the selection
+      const row = S.vrows[Math.floor((b.y0 - 2) / roll.rowH)];
+      const g = gridSnap(tOf(b.x0), ev.altKey);
+      if (row) openAddMenu(row, g.t, ev.clientX, ev.clientY, g.grid);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
+  roll.canvas.addEventListener("mouseup", (e) => {
+    if (S.toggled) { S.toggled = false; return; }
+    const d = S.drag;
+    S.drag = null;
+    if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: !d.grid }, "已移动"); return; }
+    if (d && S.sel.size > 1 && S.sel.has(d.hit)) { openBatchMenu(e.clientX, e.clientY); return; }
+    if (d) openLabelMenu(d.hit, e.clientX, e.clientY);
+  });
+  roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
+  if (experimental()) buildTemplateLane();
+  buildSampleLane();
+  makeLane("score", `<span class="name">量化结果</span><span>${S.song.edits?.head ? "修订版（含人工修改）" : "按网格量化"}</span>`, 130, drawScore);
 }

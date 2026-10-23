@@ -1,5 +1,4 @@
-import { buffer, channel } from "../core/audio.js";
-import { drawAll } from "../core/timeline.js";
+import { drawAll } from "./timeline.js";
 
 // drumscribe viewer: every lane shares one horizontal timeline (t0 = left edge in seconds, pps = pixels per second).
 
@@ -10,7 +9,7 @@ export const LABEL_W = 150;
 
 // audio tracks: the separator's stems (arrange order; drums last, next to the drum MIDI) and the drum sub-stems
 export const INSTR = ["vocals", "guitar", "bass", "piano", "other"];
-export const PARTS = [...INSTR, "drums"]; // together they add up to the mix: "minus one" plays all but one
+export const STEM_TRACKS = [...INSTR, "drums"]; // together they add up to the mix: "minus one" plays all but one
 export const TRACK_NAME = { mix: "原曲", vocals: "人声", guitar: "吉他", bass: "贝斯", piano: "键盘", other: "其他", drums: "鼓轨",
   kick: "底鼓", snare: "军鼓", toms: "嗵鼓", hh: "踩镲", ride: "Ride", crash: "Crash" };
 export const SRC_COLOR = { mix: "#8fa3c8", vocals: "#e58fd0", guitar: "#f0a35e", bass: "#7fd6a8", piano: "#b9a6ff",
@@ -57,3 +56,9 @@ export async function getJSON(url) {
   return r.json();
 }
 export const api = (path) => `/api/songs/${encodeURIComponent(S.songId)}${path}`;
+
+export async function postJSON(path, body) {
+  const r = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+  return r.json();
+}

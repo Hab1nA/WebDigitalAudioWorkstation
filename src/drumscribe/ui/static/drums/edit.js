@@ -1,11 +1,9 @@
-import { updateStatusLine } from "../core/app.js";
-import { buffer, ensureCtx, play } from "../core/audio.js";
-import { loadScore, scoreOpen } from "../core/score.js";
-import { $, fmtTime, redraw, S, setStatus } from "../core/state.js";
-import { buildLanes, makeLane } from "../core/timeline.js";
-import { refreshKitLevels } from "../drums/kit.js";
-import { showSimilarGroup } from "../drums/review.js";
-import { postJSON } from "../drums/templates.js";
+import { buffer, ensureCtx } from "../core/audio.js";
+import { applyPayload, editOp } from "../core/edits.js";
+import { $, fmtTime, postJSON, redraw, S, setStatus } from "../core/state.js";
+import { makeLane } from "../core/timeline.js";
+import { showSimilarGroup } from "./review.js";
+import { experimental } from "./rows.js";
 
 // ------------------------------------------------------------------ sound samples
 
@@ -16,51 +14,20 @@ export function labelKeys(hit) {
   return labels.slice(0, 9).map((l, i) => [String(i + 1), l]);
 }
 
-// Edit requests run one at a time, in click order: two quick edits can no longer have the first one's (older)
-// response land last and wipe out the second. A response for a song the user has since left is dropped.
-let editQueue = Promise.resolve();
-
-export function applyPayload(request, msg) {
-  // request: a function starting the fetch (queued), or an already-started promise
-  const song = S.songId;
-  const run = async () => {
-    if (song !== S.songId) return;
-    try {
-      const payload = await (typeof request === "function" ? request() : request);
-      if (song !== S.songId) return;
-      const keepT0 = S.t0, keepPps = S.pps;
-      S.song = payload;
-      S.hoverHit = null;
-      clearSelection(true);
-      S.t0 = keepT0; S.pps = keepPps;
-      buildLanes();
-      updateStatusLine();
-      refreshKitLevels();
-      if (msg) setStatus(msg + " · " + $("#status").textContent);
-      if (scoreOpen() && S.score?.source === "transcription") loadScore({ reload: true });
-    } catch (err) {
-      if (song === S.songId) setStatus(`错误：${err.message}`);
-    }
-  };
-  editQueue = editQueue.then(run);
-  return editQueue;
-}
-
-export function editOp(op, msg) {
-  closeLabelMenu();
-  setStatus("处理中…");
-  return applyPayload(() => postJSON("/edits", op), msg).then(() => {
-    // same fix in similar bars (samebars.py): say so, B opens them in the to-confirm list
-    if (!["add", "delete", "label", "batch"].includes(op.op)) return;
-    const n = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar").length;
-    if (n) setStatus(`${$("#status").textContent} · 同样的改法还可用于 ${n} 个相似小节（按 B 查看）`);
-  });
-}
-
 export function showSameBars() {
   const items = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar");
   if (!items.length) { setStatus("上一步修改没有相似小节"); return; }
   showSimilarGroup(items.some((it) => it.level === "high") ? "same_bar_high" : "same_bar_low");
+}
+
+// the drum part's edit-log hooks (core/parts.js)
+export function beforeDrumEdit() { closeLabelMenu(); }
+export function beforeDrumPayload() { S.hoverHit = null; clearSelection(true); }
+export function afterDrumEdit(op) {
+  // same fix in similar bars (samebars.py): say so, B opens them in the to-confirm list
+  if (!experimental() || !["add", "delete", "label", "batch"].includes(op.op)) return;
+  const n = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar").length;
+  if (n) setStatus(`${$("#status").textContent} · 同样的改法还可用于 ${n} 个相似小节（按 B 查看）`);
 }
 
 export function setLabel(hit, label, invertTeach = false) {
@@ -70,15 +37,6 @@ export function setLabel(hit, label, invertTeach = false) {
 }
 
 export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family }, "已删除"); }
-export function undoEdit() { closeLabelMenu(); applyPayload(() => postJSON("/edits/undo"), "已撤销"); }
-export function redoEdit() { closeLabelMenu(); applyPayload(() => postJSON("/edits/redo"), "已重做"); }
-// the grid op is the whole state (tempo x2 / half, bar-line shift, beats per bar; meter null = detected)
-export function setGrid(scale, bar_shift, meter = S.song.grid.meter) {
-  const op = { op: "grid", scale, bar_shift };
-  if (meter) op.meter = meter;
-  editOp(op, `网格：×${scale}，小节线偏移 ${bar_shift} 拍，${meter ? `${meter}/4` : `拍号自动（${S.song.grid.beats_per_bar}/4）`}`);
-}
-
 export function openLabelMenu(hit, x, y) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
@@ -89,8 +47,8 @@ export function openLabelMenu(hit, x, y) {
     labelKeys(hit).map(([k, l]) =>
       `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
     `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">▶ 试听这一下</button>` +
-    (canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "") +
-    `<button data-gaps="1" title="在没有识别出这类音的拍点里，找听起来像这一下的位置，列进待确认清单，接受 = 在那里添加；接受的越多排得越准"><kbd>G</kbd>🔎 找漏检</button>`;
+    (experimental() && canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "") +
+    (experimental() ? `<button data-gaps="1" title="在没有识别出这类音的拍点里，找听起来像这一下的位置，列进待确认清单，接受 = 在那里添加；接受的越多排得越准"><kbd>G</kbd>🔎 找漏检</button>` : "");
   placeMenu(m, x, y);
   m.onclick = (e) => {
     const b = e.target.closest("button");

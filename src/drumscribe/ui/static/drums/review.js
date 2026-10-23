@@ -1,9 +1,10 @@
-import { buffer, ensureCtx, play, stop, updateClock } from "../core/audio.js";
-import { $, fmtTime, redraw, S, setStatus, viewSec, xOf } from "../core/state.js";
+import { buffer, ensureCtx, stop, updateClock } from "../core/audio.js";
+import { applyPayload, editOp } from "../core/edits.js";
+import { $, fmtTime, postJSON, redraw, S, setStatus, viewSec, xOf } from "../core/state.js";
 import { barAt, resize } from "../core/timeline.js";
-import { applyPayload, editOp } from "../drums/edit.js";
-import { toggleEditor } from "../drums/editor.js";
-import { onTemplateButton, postJSON } from "../drums/templates.js";
+import { toggleEditor } from "./editor.js";
+import { experimental, EXPERIMENTAL_KINDS } from "./rows.js";
+import { onTemplateButton } from "./templates.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
 // Suggested edits (doubt / missed / off-beat kick hats) to audition and accept or reject; every decision, single
@@ -31,8 +32,12 @@ const rvKind = (it) => RV_KIND[it.kind] || { label: it.kind, color: "#8a90a0" };
 export const rvGroup = (it) => (["offbeat_hat", "model", "same_bar"].includes(it.kind) ? `${it.kind === "offbeat_hat" ? "offbeat" : it.kind}_${it.level}` : it.kind);
 // the row a to-confirm mark sits on: the hit's current label (a model suggestion is about changing it)
 export const rvRow = (it) => S.song.label_rows[it.from || it.label] || it.from || it.label;
-export const rvItems = () => S.song?.review?.items || [];
-export const rvShown = () => rvItems().filter((it) => S.rv.group === "all" || rvGroup(it) === S.rv.group);
+export const rvItems = () => (S.song?.review?.items || []).filter((it) => experimental() || !EXPERIMENTAL_KINDS.includes(it.kind));
+// the experimental tools' groups (drums/rows.js experimental()) are hidden with them; a hidden group shows all
+const EXPERIMENTAL_GROUPS = ["similar", "gap", "same_bar_high", "same_bar_low"];
+export const rvGroups = () => RV_GROUPS.filter(([g]) => experimental() || !EXPERIMENTAL_GROUPS.includes(g));
+const rvGroupNow = () => (rvGroups().some(([g]) => g === S.rv.group) ? S.rv.group : "all");
+export const rvShown = () => rvItems().filter((it) => rvGroupNow() === "all" || rvGroup(it) === rvGroupNow());
 export const rvOpen = () => !$("#review").hidden;
 
 export function rvInitState() {
@@ -72,17 +77,18 @@ export function renderReview() {
 
   const r = S.song.review;
   const count = (g) => (g === "all" ? items.length : items.filter((it) => rvGroup(it) === g).length);
-  const tplNote = r.templates === "none"
+  const tplNote = !experimental() ? "" : r.templates === "none"
     ? `<div class="rvnote warn">还没有音色模板结果：存疑 / 可能漏报要先在「音色模板」里计算 <button data-a="tplrun">计算</button></div>`
     : r.templates === "stale" ? `<div class="rvnote warn">模板样本改过但还没重新计算，存疑 / 可能漏报按上次的结果</div>` : "";
   const nChecked = shown.filter((it) => rv.checked.has(rvKey(it))).length;
+  if (rv.group !== rvGroupNow()) rv.group = rvGroupNow();
   const groupName = RV_GROUPS.find(([g]) => g === rv.group)[1];
   const el = $("#review");
   el.innerHTML = `<div class="rvhead">
       <div class="rvtitle"><b>待确认 ${items.length}</b><span class="rvnote">已接受 ${r.decided.accepted} · 已拒绝 ${r.decided.rejected}</span>
         <span style="margin-left:auto"></span><label class="rvnote">试听 <select data-a="src">${RV_SRC.map(([v, n]) => `<option value="${v}" ${v === rv.src ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       ${tplNote}
-      <div class="rvtabs">${RV_GROUPS.map(([g, n]) => `<button data-g="${g}" class="${g === rv.group ? "cur" : ""}">${n} ${count(g)}</button>`).join("")}</div>
+      <div class="rvtabs">${rvGroups().map(([g, n]) => `<button data-g="${g}" class="${g === rv.group ? "cur" : ""}">${n} ${count(g)}</button>`).join("")}</div>
       <div class="rvbatch">
         <label class="rvnote"><input type="checkbox" data-a="checkall" ${shown.length && nChecked === shown.length ? "checked" : ""}> 全选</label>
         <span class="rvnote">勾选 ${nChecked}</span>
