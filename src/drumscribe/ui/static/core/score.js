@@ -1,7 +1,7 @@
-import { zoom } from "./app.js";
-import { currentTime, seek, updateClock } from "./audio.js";
-import { $, S, api, getJSON, redraw, viewSec } from "./state.js";
-import { line, resize } from "./timeline.js";
+import { zoom } from "../core/app.js";
+import { currentTime, seek, updateClock } from "../core/audio.js";
+import { $, api, getJSON, redraw, S, viewSec } from "../core/state.js";
+import { line, resize } from "../core/timeline.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
 // The song's MuseScore reference as MusicXML, engraved by Verovio on one long line. Verovio's timemap gives every

@@ -1,9 +1,9 @@
-import { buffer, ensureCtx, play, stop, updateClock } from "./audio.js";
-import { applyPayload, editOp } from "./edit.js";
-import { toggleEditor } from "./editor.js";
-import { $, S, fmtTime, redraw, setStatus, viewSec, xOf } from "./state.js";
-import { onTemplateButton, postJSON } from "./templates.js";
-import { barAt, resize } from "./timeline.js";
+import { buffer, ensureCtx, play, stop, updateClock } from "../core/audio.js";
+import { $, fmtTime, redraw, S, setStatus, viewSec, xOf } from "../core/state.js";
+import { barAt, resize } from "../core/timeline.js";
+import { applyPayload, editOp } from "../drums/edit.js";
+import { toggleEditor } from "../drums/editor.js";
+import { onTemplateButton, postJSON } from "../drums/templates.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
 // Suggested edits (doubt / missed / off-beat kick hats) to audition and accept or reject; every decision, single

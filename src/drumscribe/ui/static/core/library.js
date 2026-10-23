@@ -3,7 +3,7 @@
 // then queues its processing steps (steps.py / ui/jobs.py): beats first (seconds — the song can be opened for practice
 // then), stems, and the drum steps. Heavy steps run one at a time; light ones beside them.
 
-import { activity, advanced, chipsHTML, setAdvanced, songSteps } from "./steps.js";
+import { activity, advanced, chipsHTML, setAdvanced, songSteps } from "../core/steps.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

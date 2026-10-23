@@ -1,7 +1,8 @@
-import { isOn, play, restart, seek, toggleSource } from "./audio.js";
-import { applyPayload } from "./edit.js";
-import { $, ROW_COLOR, S, api, fmtTime, getJSON, redraw, setStatus, tOf, viewSec, xOf } from "./state.js";
-import { barAt, buildLanes, drawGrid, makeLane } from "./timeline.js";
+import { isOn, play, restart, seek, toggleSource } from "../core/audio.js";
+import { $, api, fmtTime, getJSON, redraw, S, setStatus, tOf, viewSec, xOf } from "../core/state.js";
+import { barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
+import { applyPayload } from "../drums/edit.js";
+import { ROW_COLOR } from "../drums/rows.js";
 
 // ------------------------------------------------------------------ timbre templates
 

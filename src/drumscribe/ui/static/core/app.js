@@ -1,13 +1,15 @@
-import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
-import { DEFAULT_VOL, MASTER, applyMixer, loadKit, toggleAB, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
-import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, showSameBars, redoEdit, setGrid, setLabel, undoEdit } from "./edit.js";
-import { initReview, onReviewKey, rvInitState, toggleReview } from "./review.js";
-import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
-import { $, S, STATUS_COLOR, api, getJSON, groupsInit, redraw, saveGroups, setStatus, tOf, viewSec } from "./state.js";
-import { loadTemplates } from "./templates.js";
-import { buildLanes, render, resize } from "./timeline.js";
-import { editorAvailable, initEditor, toggleEditor } from "./editor.js";
-import { initProcess, refreshProcess } from "./process.js";
+import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, play, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "../core/audio.js";
+import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "../core/library.js";
+import { initProcess, refreshProcess } from "../core/process.js";
+import { initScore, loadScore, scoreOpen, toggleScore } from "../core/score.js";
+import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "../core/state.js";
+import { buildLanes, render, resize } from "../core/timeline.js";
+import { batchKeys, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, redoEdit, setGrid, setLabel, showSameBars, undoEdit } from "../drums/edit.js";
+import { editorAvailable, initEditor, toggleEditor } from "../drums/editor.js";
+import { loadKit, toggleAB } from "../drums/kit.js";
+import { initReview, onReviewKey, rvInitState, toggleReview } from "../drums/review.js";
+import { groupsInit, saveGroups, STATUS_COLOR } from "../drums/rows.js";
+import { loadTemplates } from "../drums/templates.js";
 
 // ------------------------------------------------------------------ data loading
 

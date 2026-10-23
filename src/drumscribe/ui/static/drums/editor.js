@@ -1,9 +1,9 @@
 // Drum MIDI editor: the bottom panel with the editing lanes (roll, templates, edits, quantized notes). It shares
 // the arrange view's timeline; opening / closing and its height are remembered.
 
-import { $, S, setStatus } from "./state.js";
-import { postJSON } from "./templates.js";
-import { resize } from "./timeline.js";
+import { $, S, setStatus } from "../core/state.js";
+import { resize } from "../core/timeline.js";
+import { postJSON } from "../drums/templates.js";
 
 export function editorOpen() { return !$("#editor").hidden; }
 

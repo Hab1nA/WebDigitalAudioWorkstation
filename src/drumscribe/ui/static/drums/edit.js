@@ -1,10 +1,11 @@
-import { showSimilarGroup } from "./review.js";
-import { updateStatusLine } from "./app.js";
-import { buffer, ensureCtx, play, refreshKitLevels } from "./audio.js";
-import { loadScore, scoreOpen } from "./score.js";
-import { $, S, fmtTime, redraw, setStatus } from "./state.js";
-import { postJSON } from "./templates.js";
-import { buildLanes, makeLane } from "./timeline.js";
+import { updateStatusLine } from "../core/app.js";
+import { buffer, ensureCtx, play } from "../core/audio.js";
+import { loadScore, scoreOpen } from "../core/score.js";
+import { $, fmtTime, redraw, S, setStatus } from "../core/state.js";
+import { buildLanes, makeLane } from "../core/timeline.js";
+import { refreshKitLevels } from "../drums/kit.js";
+import { showSimilarGroup } from "../drums/review.js";
+import { postJSON } from "../drums/templates.js";
 
 // ------------------------------------------------------------------ sound samples
 
