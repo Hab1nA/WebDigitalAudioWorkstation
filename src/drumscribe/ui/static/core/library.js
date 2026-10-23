@@ -183,7 +183,7 @@ function cardHTML(s) {
     ${!busy ? `<button class="crename" data-delete="${esc(s.id)}" title="删除这首歌（移到回收站）">🗑</button>` : ""}`;
   const chips = chipsHTML(list);
   const facts = [fmtDur(s.duration), st?.bpm ? `${st.bpm} BPM` : null, st ? `${st.bars} 小节` : null].filter(Boolean).join(" · ");
-  const progress = s.edits?.ops ? `人工修改 ${s.edits.ops} 次${s.edits.minutes ? ` · 实际校对约 ${s.edits.minutes} 分钟` : ""}` : "还没有人工修改";
+  const progress = "";
   return `<div class="libcard ${busy && !openable ? "busy" : ""} ${failed ? "failed" : ""}" data-song="${esc(s.id)}" tabindex="0">
     <div class="ctitle"><span>${esc(titleOf(s))}</span>${openable && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">✎</button>` : ""}${tools}</div>
     ${titleOf(s) !== s.id && !s.imported ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
@@ -191,7 +191,7 @@ function cardHTML(s) {
     <div class="cfacts">${facts || "&nbsp;"}</div>
     <div class="cchips">${chips}</div>
     <div class="cdate" title="${L.sort === "created" ? "导入时间" : "最近修改"}">${fmtDate(L.sort === "created" ? s.created : s.touched)}</div>
-    <div class="cprog">${prog ?? progress}${st ? ` · <span class="${st.review ? "pending" : ""}">待确认 ${st.review}</span>` : ""}</div>
+    <div class="cprog">${prog ?? progress}${!prog && st?.review ? `<span class="pending">待确认 ${st.review}</span>` : ""}&nbsp;</div>
   </div>`;
 }
 
@@ -202,7 +202,7 @@ function renderSongs() {
   $("#libsongs").className = list ? "libgrid list" : "libgrid";
   for (const b of document.querySelectorAll("#library [data-view]")) b.classList.toggle("on", b.dataset.view === L.view);
   const head = list ? `<div class="libhdr"><span class="h-title">名称</span><span class="h-facts">时长 · 速度 · 小节</span>
-    <span class="h-chips">处理</span><span class="h-prog">校对进度</span><span class="h-date">${L.sort === "created" ? "导入时间" : "最近修改"}</span></div>` : "";
+    <span class="h-chips">处理</span><span class="h-prog">待确认</span><span class="h-date">${L.sort === "created" ? "导入时间" : "最近修改"}</span></div>` : "";
   $("#libsongs").innerHTML = songs.length ? head + songs.map(cardHTML).join("")
     : `<p class="libhint">${L.songs.length ? "没有匹配的曲目" : "还没有曲目：导入一个音频文件开始"}</p>`;
 }

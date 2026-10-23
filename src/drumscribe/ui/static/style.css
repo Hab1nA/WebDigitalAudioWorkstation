@@ -58,6 +58,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .lane.tpl .label { padding: 2px 6px; }
 .lane.tplhead .label { padding: 4px 8px; flex-wrap: wrap; }
 .hint { color: var(--muted); font-size: 11px; }
+.hint.warn { color: #f0b43c; }
 .tplbtns { display: flex; flex-wrap: wrap; gap: 3px; }
 .tplbtns button, .tplrow button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 4px;
   padding: 0 5px; font-size: 11px; cursor: pointer; }

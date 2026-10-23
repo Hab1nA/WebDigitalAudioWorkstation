@@ -256,23 +256,24 @@ export function buildSampleLane() {
   Object.assign(lane.label.style, { flex: "1", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: "6px" });
   const by = {};
   for (const h of song.hits) if (h.source === "taught") (by[h.label] ||= []).push(h.t);
-  const suggested = song.model_suggestions || 0;
-  const ed = song.edits, c = ed.counts;
-  const names = { add: "添加", delete: "删除", move: "移动", teach: "改类别·样本", label: "改类别·只此一下", grid: "网格",
-                  review: "确认", review_accept: "接受建议", review_reject: "拒绝建议" };
+  const suggested = (song.review?.items || []).filter((it) => it.kind === "model");
+  const ed = song.edits;
   const chips = Object.entries(song.vocab).filter(([f]) => f !== "kick").map(([fam, labels]) =>
     `<span class="fam">${{ snare: "军鼓", tom: "嗵鼓", hihat: "踩镲", cymbal: "镲片" }[fam]}</span>` +
     labels.map((l) => {
       const n = (by[l] || []).length;
       return `<button class="chip ${n ? "has" : ""}" data-play="${l}" title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${song.label_names[l]} <b>${n}</b>${n ? " ▶" : ""}</button>`;
     }).join("")).join("");
-  lane.label.innerHTML = `<span class="name">人工修改</span>
-    <span class="hint">${ed.head} 次操作${Object.keys(c).length ? "（" + Object.entries(c).map(([k, v]) => `${names[k] || k} ${v}`).join("、") + "）" : ""}${ed.hits_changed ? ` · 改了 ${ed.hits_changed} 个音` : ""}${ed.minutes ? ` · 实际校对约 ${ed.minutes} 分钟（停顿超过 2 分钟不计）` : ""} · 本曲模型建议改 ${suggested} 个音（在待确认清单里试听确认；接受 / 拒绝都会成为新样本）${song.grid.stale_ops ? ` · ${song.grid.stale_ops} 个操作找不到对应的音` : ""}</span>
-    <span class="fam">样本：</span>${chips}`;
+  // the taught samples per label (改类别时"作为样本"): the song model re-judges the rest of the song from them, and
+  // its suggestions wait in the to-confirm list
+  lane.label.innerHTML = `<span class="name">样本</span>${chips}
+    ${suggested.length ? `<button class="chip has" data-model="1" title="本曲模型根据你标的样本，建议改这些音的类别；在待确认清单里试听后接受或拒绝（两种回答都会成为新样本）">模型建议改 ${suggested.length} 个音 →</button>` : ""}
+    ${song.grid.stale_ops ? `<span class="hint warn" title="重新识别后，这些修改找不到对应的音（已跳过）">${song.grid.stale_ops} 个修改对不上</span>` : ""}`;
   lane.label.onclick = async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.play && by[b.dataset.play]) playSnippets(by[b.dataset.play]);
+    if (b.dataset.model) showSimilarGroup(suggested.some((it) => it.level === "high") ? "model_high" : "model_low");
   };
   $("#undo").disabled = !ed.can_undo;
   $("#redo").disabled = !ed.can_redo;
