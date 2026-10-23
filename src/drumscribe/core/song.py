@@ -62,15 +62,21 @@ def song_dirs() -> list[Path]:
                   and ((d / ingest.SONG_JSON).exists() or any(d.glob("transcription.*.json"))))
 
 
+def transcription_files(song_dir: Path) -> list[Path]:
+    """The drum transcriptions the pipeline wrote (one per stems tag), not the exported revised copies
+    (transcription.revised[.<version>].json)."""
+    return sorted(p for p in song_dir.glob("transcription.*.json") if not p.name.startswith("transcription.revised"))
+
+
 def has_transcription(song_dir: Path) -> bool:
     """A drum transcription exists (songs made by the CLI are found by it; their original audio is named in it)."""
-    return any(not p.name.endswith(".revised.json") for p in song_dir.glob("transcription.*.json"))
+    return bool(transcription_files(song_dir))
 
 
 def transcription_path(song_dir: Path) -> Path:
     """The drum transcription made from the song's current stems (steps.stem_tag), else any."""
     p = song_dir / f"transcription.{steps.stem_tag(song_dir)}.json"
-    return p if p.exists() else sorted(q for q in song_dir.glob("transcription.*.json") if not q.name.endswith(".revised.json"))[0]
+    return p if p.exists() else transcription_files(song_dir)[0]
 
 
 def mix_path(song_dir: Path, audio: str | None = None) -> Path:

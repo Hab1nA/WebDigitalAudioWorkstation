@@ -605,7 +605,9 @@ def _src_summary(src: dict) -> dict:
 
 
 def _edits_mtime(song_dir: Path) -> float:
-    p = song_dir / "edits.json"
+    from ...core.editlog import edits_path
+
+    p = edits_path(song_dir)  # the active version's drum edits
     return p.stat().st_mtime if p.exists() else 0.0
 
 

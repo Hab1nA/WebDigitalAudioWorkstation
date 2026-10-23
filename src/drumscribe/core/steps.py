@@ -146,7 +146,7 @@ def _legacy(song_dir: Path) -> dict:
     """A song from before steps.json: what its files show, as done with the default algorithms."""
     tag = STEPS["stems"].algos["bs_roformer_sw"].tag
     tr_files = sorted(song_dir.glob("transcription.*.json"))
-    tr_files = [p for p in tr_files if not p.name.endswith(".revised.json")]
+    tr_files = [p for p in tr_files if not p.name.startswith("transcription.revised")]
     done: dict[str, bool] = {
         "beats": (song_dir / "beats.json").exists() or bool(tr_files),
         "stems": any(song_dir.glob("drums*.wav")),

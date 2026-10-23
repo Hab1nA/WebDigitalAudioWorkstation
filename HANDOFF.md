@@ -55,7 +55,7 @@ DRUMSCRIBE_LIBRARY=/某目录 XDG_CONFIG_HOME=/临时目录 .venv/bin/python -m 
 | `core/song.py` | 歌曲目录：标题、原曲、分轨（按当前分轨算法）、当前鼓轨 `drum_stem`、能否打开 |
 | `core/steps.py` | 处理步骤：节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分，每步的算法、执行（`python -m drumscribe.core.steps run`）、`steps.json` 状态与过期判断 |
 | `core/tempo.py` | 速度图：`beats.json`（跟踪拍点）+ ×2 / ÷2 / 小节线 / 拍号编辑 → 整首歌的拍点和小节线；有鼓时用鼓拟合，没鼓时用拍点拟合 |
-| `core/editlog.py` | 整首歌的编辑日志 `edits.json`（撤销重做、grid 操作）；声部用 `register_op` 注册自己的操作 |
+| `core/editlog.py` | 编辑日志：`tempo_edits.json`（速度 / 小节线 / 拍号，所有版本共用）+ 当前版本的鼓谱修改（主版本 `edits.json`，其他 `versions/<id>.json`，`versions.json` 记当前版本）；撤销 / 重做是跨两份记录的一条历史；旧格式读取时在内存里拆开，第一次修改时才拆分并备份为 `edits.json.pre-versions` |
 | `parts/drums/revision.py` | 鼓的编辑操作（add / delete / move / label(teach) / batch / review）和重放；修订版 = 原始 + 重放 + 本曲重分类 |
 | `parts/drums/export.py` | MIDI / LilyPond / MusicXML（记法照用户的 MuseScore 鼓组） |
 | `parts/drums/samples.py` | 本曲专用重分类（家族：snare / tom / hihat / cymbal；"其他"类保护未标的标签） |

@@ -122,7 +122,7 @@ class SongWithoutDrumsTest(unittest.TestCase):
         p2 = data.song_payload(self.dir)
         self.assertAlmostEqual(p2["grid"]["bpm"], 200, delta=0.2)
         self.assertAlmostEqual(len(p2["bars"]), 2 * n, delta=2)
-        self.assertEqual(json.loads((self.dir / "edits.json").read_text())["head"], 1)
+        self.assertEqual(json.loads((self.dir / "tempo_edits.json").read_text())["head"], 1)  # shared by all versions
 
     def test_meter_set_by_hand(self):
         from drumscribe.ui import data

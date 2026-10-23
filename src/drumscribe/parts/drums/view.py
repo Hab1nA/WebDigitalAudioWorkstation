@@ -86,7 +86,7 @@ def has_reference_score(song_dir: Path) -> bool:
 
 
 def _grid_touched(song_dir: Path) -> bool:
-    return any(o["op"] == "grid" for o in revision.load(song_dir)["ops"])
+    return any(o["op"] == "grid" for o in revision.load_tempo(song_dir)["ops"])
 
 
 def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[dict], state: dict,

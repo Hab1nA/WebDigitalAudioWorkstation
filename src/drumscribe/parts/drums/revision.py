@@ -32,8 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-from ...core.editlog import (BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid, backup_path, edits_path,  # noqa: F401
-                             grid_state, load, meter_of, push, redo, register_op, save, scaled_beats, summary, undo)
+from ...core.editlog import (MAIN, BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid, backup_path, edits_path,  # noqa: F401
+                             grid_state, load, load_tempo, meter_of, push, redo, register_op, save, scaled_beats,
+                             song_summary, summary, undo, versions)
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, LEVEL_FAMILIES, current_label, family_of_label, classify, features_at, levels_at
 
@@ -104,15 +105,14 @@ def _find(items: list[Work], t: float, family: str | None) -> int | None:
 def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict], dict]:
     """(revised transcription, per-hit info, state) for the ops in effect; state = grid + stale op count +
     the review decisions in effect."""
-    log = load(song_dir)
+    log = load(song_dir)  # the active version's drum ops
     items = [Work(h.time, current_label(h), h.velocity, h.confidence) for h in base.hits]
-    grid = {"scale": 1, "bar_shift": 0, "meter": None}
+    grid = grid_state(load_tempo(song_dir))  # tempo x2 / half, bar lines, meter: shared by all versions
     stale = 0
     reviewed: list[dict] = []
     for op in _flat(log["ops"][: log["head"]]):
         kind = op["op"]
-        if kind == "grid":
-            grid = {"scale": op.get("scale", 1), "bar_shift": op.get("bar_shift", 0), "meter": op.get("meter")}
+        if kind == "grid":  # lives in the tempo log (core/editlog.py)
             continue
         if kind == "review":
             for it in op["items"]:

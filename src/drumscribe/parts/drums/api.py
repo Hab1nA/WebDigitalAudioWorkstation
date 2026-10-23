@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from ...ui import data
 from ...ui.common import song_dir as _song_dir, stretched as _stretched
+from ...core import ingest
 from . import oneshots, review, revision, samples as smp, templates as tpl
 from .events import Transcription
 
@@ -301,17 +302,22 @@ def export_revised(song_id: str):
     if not data.has_transcription(d):
         raise HTTPException(409, "这首歌还没有鼓谱")
     tr, _, grid = revision.apply(d, _tr(song_id))
-    tr.save(d / "transcription.revised.json")
+    # the active version: the main one keeps the plain names, another adds its name ("score.revised.简化版.pdf")
+    vs = revision.versions(d)
+    v = next(x for x in vs["versions"] if x["id"] == vs["active"])
+    tag = "revised" if v["id"] == revision.MAIN else f"revised.{ingest.slug(v['name'])}"
+    title = f"{data.display_title(d)} ({'revised' if v['id'] == revision.MAIN else v['name']})"
+    tr.save(d / f"transcription.{tag}.json")
     bars = quantize(tr, grid["beats_per_bar"])
-    write_midi(bars, d / "drums.revised.mid")
-    write_musicxml(bars, d / "score.revised.musicxml", title=f"{data.display_title(d)} (revised)")
-    ly = d / "score.revised.ly"
-    write_lilypond(bars, ly, title=f"{data.display_title(d)} (revised)")
+    write_midi(bars, d / f"drums.{tag}.mid")
+    write_musicxml(bars, d / f"score.{tag}.musicxml", title=title)
+    ly = d / f"score.{tag}.ly"
+    write_lilypond(bars, ly, title=title)
     try:
         pdf = str(render_pdf(ly))
     except Exception as e:  # lilypond missing or failed: MIDI is still useful
         pdf = f"PDF failed: {e}"
-    return {"midi": str(d / "drums.revised.mid"), "musicxml": str(d / "score.revised.musicxml"), "pdf": pdf}
+    return {"midi": str(d / f"drums.{tag}.mid"), "musicxml": str(d / f"score.{tag}.musicxml"), "pdf": pdf}
 
 
 SCORE_SOURCES = ("reference", "transcription")

@@ -13,7 +13,8 @@ core/          歌曲与练习骨架，不认识任何声部
   steps.py       处理步骤（节拍 / 分轨 / 鼓谱识别 / 鼓内分离 / 细分）、算法、steps.json、过期判断
   tempo.py       速度图：拍点、拍号、小节线（有鼓时用鼓拟合）
   grid.py        恒速拟合、拍点网格工具
-  editlog.py     整首歌的编辑日志（存储、撤销重做、grid 操作）；声部 register_op 注册自己的操作
+  editlog.py     编辑日志：速度记录（tempo_edits.json，所有版本共用）+ 当前版本的声部记录（edits.json / versions/<id>.json）；
+                 一条撤销历史跨两份记录；版本的新建 / 切换 / 改名 / 删除；声部 register_op 注册自己的操作
   beats.py separate.py   Beat This!、分轨模型
 parts/drums/   鼓声部
   events.py      击打 / 转录的数据结构

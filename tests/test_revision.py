@@ -174,13 +174,13 @@ class EditLogStorageTests(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
 
     def test_save_is_atomic_and_keeps_the_previous_version(self):
-        revision.push(self.dir, {"op": "grid", "scale": 2, "bar_shift": 0})
-        revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 1})
+        revision.push(self.dir, {"op": "add", "t": 1.0, "label": "kick"})
+        revision.push(self.dir, {"op": "add", "t": 2.0, "label": "kick"})
         self.assertEqual(list(self.dir.glob("*.tmp")), [])
         self.assertEqual(len(json.loads(revision.backup_path(self.dir).read_text())["ops"]), 1)
         revision.edits_path(self.dir).write_text('{"ops": [')  # torn write
         self.assertEqual(len(revision.load(self.dir)["ops"]), 1)
-        revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 2})  # a broken file never becomes the backup
+        revision.push(self.dir, {"op": "add", "t": 3.0, "label": "kick"})  # a broken file never becomes the backup
         self.assertEqual(len(json.loads(revision.backup_path(self.dir).read_text())["ops"]), 1)
         self.assertEqual(len(revision.load(self.dir)["ops"]), 2)
 
@@ -189,7 +189,7 @@ class EditLogStorageTests(unittest.TestCase):
 
         def work():
             for _ in range(10):
-                revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 0})
+                revision.push(self.dir, {"op": "add", "t": 1.0, "label": "kick"})
         threads = [threading.Thread(target=work) for _ in range(8)]
         for th in threads:
             th.start()

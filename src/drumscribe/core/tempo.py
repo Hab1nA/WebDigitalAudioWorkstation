@@ -69,7 +69,7 @@ def load_beats(song_dir: Path, tr: Transcription | None = None) -> tuple[list[fl
         return d["beats"], d["downbeats"]
     if tr is not None:
         return tr.beats, tr.downbeats
-    trs = sorted(song_dir.glob("transcription.*.json"))
+    trs = sorted(p for p in song_dir.glob("transcription.*.json") if not p.name.startswith("transcription.revised"))
     if trs:
         d = json.loads(trs[0].read_text())
         return d["beats"], d["downbeats"]

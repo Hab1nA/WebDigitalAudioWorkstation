@@ -11,10 +11,12 @@ import { arrangeLanes, editorLanes } from "./lanes.js";
 import { initReview, onReviewKey, renderReview, rvInitState, toggleReview } from "./review.js";
 import { experimental, groupsInit, saveGroups, setExperimental, STATUS_COLOR } from "./rows.js";
 import { loadTemplates } from "./templates.js";
+import { initVersions, renderVersions } from "./versions.js";
 
 // once at startup: the editor's controls, the to-confirm list, the reference overlay legend
 function init() {
   initReview();
+  initVersions();
   initEditor();
   $("#show-ref").onchange = (e) => { S.showRef = e.target.checked; e.target.blur(); redraw(); };
   groupsInit();
@@ -98,7 +100,7 @@ function statusText() {
 }
 
 export const drumPart = {
-  id: "drums", init, onLoad, arrangeLanes, editorLanes, afterLanes: renderReview, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
+  id: "drums", init, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
   // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
   extraBuffers: () => (kitReady() && audible("synthHits") && S.mix.drums ? ["drums"] : []),
   beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => refreshKitLevels(), afterEdit: afterDrumEdit,

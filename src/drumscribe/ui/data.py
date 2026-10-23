@@ -7,7 +7,7 @@ The drum names (rows, labels, reference matching …) are re-exported here: expe
 
 from pathlib import Path
 
-from ..core import ingest, paths, song, tempo
+from ..core import editlog, ingest, paths, song, tempo
 from ..core.song import (DEFAULT_TAG, INSTRUMENT_STEMS, _stem_part, display_title, has_beats, has_transcription,  # noqa: F401
                          set_title, song_dirs, title_path, transcription_path)
 from ..parts.drums import revision, view
@@ -61,7 +61,8 @@ def song_payload(song_dir: Path) -> dict:
         "duration": max(drum_end, bar_list[-1]["end"] if bar_list else 0, _audio_seconds(song_dir, tr)) + 2,
         "sources": list(audio_sources(song_dir, tr)),
         "bars": bar_list,
-        "edits": revision.summary(revision.load(song_dir)),
+        "edits": revision.song_summary(song_dir),
+        "versions": revision.versions(song_dir),
         "grid": {**grid, "bpm": tm.bpm, "mode": tm.mode, "hint": hint},
         **drums,
     }
@@ -70,13 +71,19 @@ def song_payload(song_dir: Path) -> dict:
 # ------------------------------------------------------------------ library (song list page)
 
 
+def _edits_mtime(song_dir: Path) -> float:
+    """Last change to the song's edits: the active version's log, the tempo log, or the choice of version."""
+    return max(song.mtime(revision.edits_path(song_dir)), song.mtime(editlog.tempo_path(song_dir)),
+               song.mtime(song_dir / editlog.VERSIONS_JSON))
+
+
 def library_entry(song_dir: Path) -> dict:
     """Quick facts for the library page (no models, no replay)."""
     meta = ingest.load_song_json(song_dir) or {}
     has_tr = has_transcription(song_dir)
     tr_path = transcription_path(song_dir) if has_tr else song_dir / ingest.SONG_JSON
     duration = meta.get("duration") or song.audio_seconds(song_dir)
-    edits = revision.summary(revision.load(song_dir))
+    edits = revision.song_summary(song_dir)
     return {
         "id": song_dir.name,
         "title": display_title(song_dir),
@@ -89,7 +96,7 @@ def library_entry(song_dir: Path) -> dict:
                    "drumsep": any((song_dir / "drumsep").glob("*.wav")),
                    "templates": (song_dir / "templates_cache" / "result.json").exists()},
         "edits": {"ops": edits["head"], "minutes": edits["minutes"]},
-        "touched": max(song.mtime(tr_path), song.mtime(revision.edits_path(song_dir))),
+        "touched": max(song.mtime(tr_path), _edits_mtime(song_dir)),
     }
 
 
@@ -100,7 +107,7 @@ def library_stats(song_dir: Path) -> dict:
     """BPM / bars / hits / pending to-confirm items; cached until the beats, transcription, edit log or templates
     change."""
     key = (song.mtime(transcription_path(song_dir)) if has_transcription(song_dir) else 0.0,
-           song.mtime(song_dir / tempo.BEATS_JSON), song.mtime(revision.edits_path(song_dir)),
+           song.mtime(song_dir / tempo.BEATS_JSON), _edits_mtime(song_dir),
            song.mtime(song_dir / "templates_cache" / "result.json"))
     hit = _stats_cache.get(song_dir.name)
     if hit and hit[0] == key:

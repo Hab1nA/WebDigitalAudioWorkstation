@@ -355,6 +355,32 @@ def add_edit(song_id: str, req: Op):
     return data.song_payload(d)
 
 
+class VersionReq(BaseModel):
+    id: str | None = None
+    name: str | None = None
+
+
+@app.post("/api/songs/{song_id}/versions/{action}")
+def song_version(song_id: str, action: str, req: VersionReq):
+    """Versions of the score (core/editlog.py): new (a copy of the active one, which it replaces as active) / switch /
+    rename / delete. Tempo and bar lines are shared by all versions."""
+    d = _song_dir(song_id)
+    try:
+        if action == "new":
+            editlog.create_version(d, req.name or "")
+        elif action == "switch":
+            editlog.switch_version(d, req.id or "")
+        elif action == "rename":
+            editlog.rename_version(d, req.id or "", req.name or "")
+        elif action == "delete":
+            editlog.delete_version(d, req.id or "")
+        else:
+            raise HTTPException(404, f"unknown action {action}")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return data.song_payload(d)
+
+
 @app.post("/api/songs/{song_id}/edits/undo")
 def undo_edit(song_id: str):
     from ..parts.drums import revision
