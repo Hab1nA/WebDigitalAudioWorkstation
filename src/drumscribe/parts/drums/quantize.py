@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .events import Transcription
-from ...core.grid import bar_phase, fit_constant_grid
+from ...core.grid import _extend_grid, bar_phase, fit_constant_grid, smooth_grid  # noqa: F401
 
 # Cost added per subdivision choice; lower = preferred.
 SUBDIV_PENALTY = {1: 0.0, 2: 0.001, 4: 0.003, 3: 0.006, 8: 0.012, 6: 0.012}
@@ -29,35 +29,6 @@ class Beat:
 @dataclass
 class Bar:
     beats: list[Beat]
-
-
-def smooth_grid(beats: list[float], half_window: int = 8) -> list[float]:
-    """Denoise tracker beats (quantized to its 20 ms frames) with a local linear fit.
-
-    Beats are first indexed against the median period so a missed beat leaves a gap in the
-    index rather than bending the fit; the gap is then filled by the fit itself.
-    """
-    t = np.asarray(beats)
-    period = float(np.median(np.diff(t)))
-    k = np.concatenate([[0], np.cumsum(np.maximum(1, np.round(np.diff(t) / period)))]).astype(int)
-    out = []
-    for kk in range(k[-1] + 1):
-        # Nearest beats by index (not a fixed index range: tracker gaps can exceed the window).
-        m = np.argsort(np.abs(k - kk), kind="stable")[: 2 * half_window + 1]
-        slope, icpt = np.polyfit(k[m], t[m], 1)
-        out.append(float(slope * kk + icpt))
-    return out
-
-
-def _extend_grid(beats: list[float], t_min: float, t_max: float) -> list[float]:
-    """Extrapolate the beat grid so it covers [t_min, t_max]."""
-    beats = list(beats)
-    period = float(np.median(np.diff(beats)))
-    while beats[0] > t_min + 1e-6:
-        beats.insert(0, beats[0] - period)
-    while beats[-1] <= t_max:
-        beats.append(beats[-1] + period)
-    return beats
 
 
 def _best_subdiv(fracs: list[float], beat_len: float) -> int:

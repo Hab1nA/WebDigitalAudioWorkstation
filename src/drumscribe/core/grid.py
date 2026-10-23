@@ -107,3 +107,32 @@ def bar_phase(grid: list[float], downbeats: list[float], beats_per_bar: int) -> 
         if distance < period * 0.25:
             scores[index % beats_per_bar] += 1 - distance / (period * 0.25)
     return int(scores.argmax())
+
+
+def smooth_grid(beats: list[float], half_window: int = 8) -> list[float]:
+    """Denoise tracker beats (quantized to its 20 ms frames) with a local linear fit.
+
+    Beats are first indexed against the median period so a missed beat leaves a gap in the
+    index rather than bending the fit; the gap is then filled by the fit itself.
+    """
+    t = np.asarray(beats)
+    period = float(np.median(np.diff(t)))
+    k = np.concatenate([[0], np.cumsum(np.maximum(1, np.round(np.diff(t) / period)))]).astype(int)
+    out = []
+    for kk in range(k[-1] + 1):
+        # Nearest beats by index (not a fixed index range: tracker gaps can exceed the window).
+        m = np.argsort(np.abs(k - kk), kind="stable")[: 2 * half_window + 1]
+        slope, icpt = np.polyfit(k[m], t[m], 1)
+        out.append(float(slope * kk + icpt))
+    return out
+
+
+def _extend_grid(beats: list[float], t_min: float, t_max: float) -> list[float]:
+    """Extrapolate the beat grid so it covers [t_min, t_max]."""
+    beats = list(beats)
+    period = float(np.median(np.diff(beats)))
+    while beats[0] > t_min + 1e-6:
+        beats.insert(0, beats[0] - period)
+    while beats[-1] <= t_max:
+        beats.append(beats[-1] + period)
+    return beats

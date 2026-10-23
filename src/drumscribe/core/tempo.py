@@ -144,7 +144,7 @@ def build(beats: list[float], downbeats: list[float], hits: list[Hit], end: floa
           beats_per_bar: int | None = None) -> TempoMap:
     """The tempo map from (already x2 / half-adjusted) tracker beats, covering [min(0, first hit), end].
     beats_per_bar: the meter set by hand; None detects it (detect_meter)."""
-    from ..parts.drums.quantize import _extend_grid, smooth_grid
+    from .grid import _extend_grid, smooth_grid
 
     if len(beats) < 2 or not np.all(np.isfinite(beats)) or np.any(np.diff(beats) <= 0):
         return TempoMap(reason="no beats")

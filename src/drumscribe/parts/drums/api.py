@@ -1,0 +1,334 @@
+"""The drum part's web API (mounted by ui/server.py under /api/songs/<id>/): the song's own drum samples
+("本曲采样"), timbre templates, find similar / find missed hits, the revised export and the score panel; and the drum
+ops of the edit log (drum_op, used by POST /edits).
+"""
+
+import threading
+from functools import lru_cache
+from pathlib import Path
+
+import librosa
+import numpy as np
+from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from ...ui import data
+from ...ui.common import song_dir as _song_dir, stretched as _stretched
+from . import oneshots, review, revision, samples as smp, templates as tpl
+from .events import Transcription
+
+router = APIRouter(prefix="/api/songs/{song_id}")
+_kit_locks: dict[str, threading.Lock] = {}
+
+
+def drum_op(d: Path, req) -> dict:
+    """A drum op of POST /api/songs/<id>/edits (add / delete / move / label / review / batch), ready for the edit log:
+    added / moved hits snapped to the nearest onset in the drum stem, the label a deleted / relabelled hit had
+    recorded (samebars.py), review and batch items checked."""
+    op = {k: v for k, v in req.model_dump().items() if v is not None and k not in ("snap", "scale", "bar_shift", "meter")}
+    if req.op in ("add", "move") and req.snap:
+        key = "t" if req.op == "add" else "to"
+        op[key] = _snap_onset(d, op[key])
+    if req.op in ("delete", "label"):
+        _record_label(d, op)
+    if req.op == "review":
+        keep = ("kind", "t", "family", "label", "accept", "action", "from", "teach")
+        op = {"op": "review", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        for it in op["items"]:
+            if it.get("kind") not in review.KINDS or not isinstance(it.get("t"), (int, float)):
+                raise HTTPException(400, f"bad review item {it}")
+            if it["kind"] == "same_bar" and it.get("action") not in ("add", "delete", "relabel"):
+                raise HTTPException(400, f"same_bar item without its action: {it}")
+            if (it["kind"] == "missed" or it.get("action") == "add") and it.get("accept"):
+                it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
+    if req.op == "batch":
+        keep = ("op", "t", "family", "label", "teach")
+        op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") for it in op["items"]):
+            raise HTTPException(400, "batch items need t and family")
+        _record_label(d, *op["items"])
+    return op
+
+
+def _kit_payload(d: Path) -> dict:
+    meta = oneshots.load_song_kit(d)
+    if meta is None:
+        return {"kit": None}
+    hits = oneshots.revised_hits(d)
+    lv = oneshots.hit_levels(d, hits, meta)
+    # per hit, keyed "<ms>|<label>": [onset offset ms, level dB, hat cluster or null]
+    levels = {f"{round(t * 1000)}|{lab}": [round(x[0] * 1000, 1), round(x[1], 1), x[2]] for (t, lab), x in zip(hits, lv) if x}
+    return {"kit": meta, "levels": levels, "fallback": oneshots.FALLBACK}
+
+
+@router.get("/kit")
+def kit(song_id: str):
+    return _kit_payload(_song_dir(song_id))
+
+
+@router.post("/kit/build")
+def kit_build(song_id: str, method: str = oneshots.KIT_METHOD[0]):
+    if method not in ("typical", oneshots.KIT_METHOD[0]):
+        raise HTTPException(400, "method: typical | " + oneshots.KIT_METHOD[0])
+    d = _song_dir(song_id)
+    with _kit_locks.setdefault(song_id, threading.Lock()):
+        oneshots.build_song_kit(d, method)
+    return _kit_payload(d)
+
+
+@router.get("/kit/sample/{name}")
+def kit_sample(song_id: str, name: str):
+    f = oneshots.kit_dir(_song_dir(song_id)) / name
+    if "/" in name or not name.endswith(".wav") or not f.exists():
+        raise HTTPException(404, "no such sample")
+    return FileResponse(f)
+
+
+def _tr(song_id: str) -> Transcription:
+    return Transcription.load(data.transcription_path(_song_dir(song_id)))
+
+
+def _templates_payload(song_id: str) -> dict:
+    d = _song_dir(song_id)
+    tr = _tr(song_id)
+    result, fresh = tpl.cached_result(d, tr)
+    return {"state": tpl.load_state(d, tr), "result": result, "fresh": fresh}
+
+
+@router.get("/templates")
+def templates(song_id: str):
+    return _templates_payload(song_id)
+
+
+@router.post("/templates/run")
+def templates_run(song_id: str):
+    tpl.compute(_song_dir(song_id), _tr(song_id))
+    return _templates_payload(song_id)
+
+
+@router.get("/templates/activations")
+def templates_activations(song_id: str):
+    f = tpl.cache_dir(_song_dir(song_id)) / "activations.u8"
+    if not f.exists():
+        raise HTTPException(404, "not computed")
+    return Response(f.read_bytes(), media_type="application/octet-stream")
+
+
+@router.get("/templates/audio/{k}")
+def templates_audio(song_id: str, k: int, rate: float = 1.0):
+    f = tpl.cache_dir(_song_dir(song_id)) / f"sep.{k}.wav"
+    if not f.exists():
+        raise HTTPException(404, "not computed")
+    return FileResponse(_stretched(song_id, f, f"tpl{k}", round(rate, 2)))
+
+
+class Exemplar(BaseModel):
+    template: str
+    t: float | None = None
+    t0: float | None = None
+    t1: float | None = None
+
+
+def _edit_state(song_id: str, fn) -> dict:
+    d = _song_dir(song_id)
+    state = tpl.load_state(d, _tr(song_id))
+    fn(state)
+    tpl.save_state(d, state)
+    return _templates_payload(song_id)
+
+
+def _template(state: dict, name: str) -> dict:
+    for t in state["templates"]:
+        if t["name"] == name:
+            return t
+    raise HTTPException(404, f"unknown template {name}")
+
+
+@router.post("/templates/exemplars")
+def add_exemplar(song_id: str, ex: Exemplar):
+    if ex.t is None and (ex.t0 is None or ex.t1 is None or ex.t1 <= ex.t0):
+        raise HTTPException(400, "need t, or t0 < t1")
+    item = {"t": round(ex.t, 3)} if ex.t is not None else {"t0": round(ex.t0, 3), "t1": round(ex.t1, 3)}
+    return _edit_state(song_id, lambda st: _template(st, ex.template)["exemplars"].append({**item, "source": "user"}))
+
+
+class ExemplarRef(BaseModel):
+    template: str
+    index: int
+
+
+@router.post("/templates/exemplars/delete")
+def delete_exemplar(song_id: str, ref: ExemplarRef):
+    def fn(st):
+        exs = _template(st, ref.template)["exemplars"]
+        if not 0 <= ref.index < len(exs):
+            raise HTTPException(404, "no such exemplar")
+        exs.pop(ref.index)
+    return _edit_state(song_id, fn)
+
+
+class NewTemplate(BaseModel):
+    name: str
+    from_component: int | None = None  # name a free component: its strongest hits become exemplars
+
+
+@router.post("/templates/new")
+def new_template(song_id: str, req: NewTemplate):
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(400, "empty name")
+    exemplars = []
+    if req.from_component is not None:
+        result, _ = tpl.cached_result(_song_dir(song_id), _tr(song_id))
+        if not result or not 0 <= req.from_component < len(result["components"]):
+            raise HTTPException(404, "no such component")
+        pk = sorted(result["components"][req.from_component]["peaks"], key=lambda p: -p[1])[: tpl.AUTO_PER_CLASS]
+        exemplars = [{"t": t, "source": "component"} for t, _ in sorted(pk)]
+
+    def fn(st):
+        if any(t["name"] == name for t in st["templates"]):
+            raise HTTPException(409, f"template {name} exists")
+        st["templates"].append({"name": name, "coarse": None, "exemplars": exemplars})
+    return _edit_state(song_id, fn)
+
+
+@router.post("/templates/delete")
+def delete_template(song_id: str, req: NewTemplate):
+    return _edit_state(song_id, lambda st: st.update(templates=[t for t in st["templates"] if t["name"] != req.name]))
+
+
+def _record_label(song_dir: Path, *ops: dict) -> None:
+    """Deletes / relabels also record the label the hit had (deletes: "label", relabels: "from"), so the same fix
+    can be offered in similar bars (samebars.py); replay does not need it."""
+    from ..parts.drums import revision
+
+    tr, info, _ = revision.apply(song_dir, data.base_transcription(song_dir))
+    hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
+    for op in ops:
+        near = [h for h in hits if h["family"] == op.get("family") and abs(h["t"] - op["t"]) <= 0.04]
+        if not near:
+            continue
+        h = min(near, key=lambda h: abs(h["t"] - op["t"]))
+        if op["op"] == "delete":
+            op["label"] = h["label"]
+        elif op["op"] == "label":
+            op["from"] = h["label"]
+
+
+class SimilarReq(BaseModel):
+    t: float
+    family: str
+
+
+@router.post("/similar")
+def find_similar(song_id: str, req: SimilarReq):
+    """List the song's hits that sound most like the one at t (to-confirm kind "similar"); replaces the last search."""
+    from ..parts.drums import similar
+
+    d = _song_dir(song_id)
+    payload = data.song_payload(d)
+    try:
+        similar.search(d, payload["hits"], req.t, req.family)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+    return data.song_payload(d)
+
+
+class GapReq(BaseModel):
+    t: float
+    label: str
+
+
+@router.post("/gaps")
+def find_gaps(song_id: str, req: GapReq):
+    """Start a missed-stroke search from the hit at t (to-confirm kind "gap"); replaces the last search."""
+    from ..parts.drums import gaps
+
+    d = _song_dir(song_id)
+    if req.label not in smp.COARSE_OF_LABEL:
+        raise HTTPException(400, f"unknown label {req.label}")
+    try:
+        gaps.substem(d, req.label, smp.family_of_label(req.label))
+    except FileNotFoundError as e:
+        raise HTTPException(400, str(e))
+    gaps.start(d, req.t, req.label, smp.family_of_label(req.label))
+    return data.song_payload(d)
+
+
+@router.post("/gaps/clear")
+def clear_gaps(song_id: str):
+    from ..parts.drums import gaps
+
+    gaps.clear(_song_dir(song_id))
+    return data.song_payload(_song_dir(song_id))
+
+
+@router.post("/similar/clear")
+def clear_similar(song_id: str):
+    from ..parts.drums import similar
+
+    similar.clear(_song_dir(song_id))
+    return data.song_payload(_song_dir(song_id))
+
+
+@lru_cache(maxsize=4)
+def _onset_env(path: Path, mtime: float):
+    y, sr = librosa.load(path, sr=22050, mono=True)
+    return librosa.onset.onset_strength(y=y, sr=sr, hop_length=110), sr / 110
+
+
+def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
+    """Nearest onset-strength peak in the drum stem within ±radius (keeps t if there is none)."""
+    from ..parts.drums.samples import drum_stem
+
+    stem = drum_stem(song_dir)
+    env, fps = _onset_env(stem, stem.stat().st_mtime)
+    a, b = max(0, int((t - radius) * fps)), min(len(env), int((t + radius) * fps) + 1)
+    if b - a < 3:
+        return round(t, 3)
+    return round((a + int(np.argmax(env[a:b]))) / fps, 3)
+
+
+@router.post("/export")
+def export_revised(song_id: str):
+    """Write the revised transcription's MIDI, MusicXML and PDF next to the originals (*.revised.*)."""
+    from ..parts.drums import revision
+    from ..parts.drums.export import render_pdf, write_lilypond, write_midi, write_musicxml
+    from ..parts.drums.quantize import quantize
+
+    d = _song_dir(song_id)
+    if not data.has_transcription(d):
+        raise HTTPException(409, "这首歌还没有鼓谱")
+    tr, _, grid = revision.apply(d, _tr(song_id))
+    tr.save(d / "transcription.revised.json")
+    bars = quantize(tr, grid["beats_per_bar"])
+    write_midi(bars, d / "drums.revised.mid")
+    write_musicxml(bars, d / "score.revised.musicxml", title=f"{data.display_title(d)} (revised)")
+    ly = d / "score.revised.ly"
+    write_lilypond(bars, ly, title=f"{data.display_title(d)} (revised)")
+    try:
+        pdf = str(render_pdf(ly))
+    except Exception as e:  # lilypond missing or failed: MIDI is still useful
+        pdf = f"PDF failed: {e}"
+    return {"midi": str(d / "drums.revised.mid"), "musicxml": str(d / "score.revised.musicxml"), "pdf": pdf}
+
+
+SCORE_SOURCES = ("reference", "transcription")
+
+
+@router.get("/score")
+def score(song_id: str, source: str | None = None):
+    if source is not None and source not in SCORE_SOURCES:
+        raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
+    return data.score_info(_song_dir(song_id), source)
+
+
+@router.get("/score.musicxml")
+def score_xml(song_id: str, source: str = "reference"):
+    if source not in SCORE_SOURCES:
+        raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
+    xml = data.score_musicxml(_song_dir(song_id), source)
+    if xml is None:
+        raise HTTPException(404, "no score for this song")
+    return FileResponse(xml, media_type="application/vnd.recordare.musicxml+xml")

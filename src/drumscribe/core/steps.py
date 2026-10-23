@@ -235,7 +235,7 @@ def record(song_dir: Path, step: str, algo_id: str) -> None:
 
 
 def _mix(song_dir: Path) -> Path:
-    from ..ui.data import mix_path
+    from .song import mix_path
 
     return mix_path(song_dir)
 
