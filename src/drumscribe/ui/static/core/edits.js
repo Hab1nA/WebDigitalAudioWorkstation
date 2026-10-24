@@ -7,6 +7,7 @@ import { PARTS } from "./parts.js";
 import { loadScore, refreshScoreInfo, scoreOpen } from "./score.js";
 import { $, postJSON, S, setStatus } from "./state.js";
 import { buildLanes } from "./timeline.js";
+import { tourStep } from "./tour.js";
 
 // Edit requests run one at a time, in click order: two quick edits can no longer have the first one's (older)
 // response land last and wipe out the second. A response for a song the user has since left is dropped.
@@ -41,6 +42,7 @@ export function applyPayload(request, msg) {
 
 // one op into the song's edit log (core/editlog.py): the tempo map's "grid" op or a part's
 export function editOp(op, msg) {
+  if (op.op !== "grid") tourStep(op.op === "review" ? "review" : "edit");
   for (const p of PARTS) p.beforeEdit?.();
   setStatus("处理中…");
   return applyPayload(() => postJSON("/edits", op), msg).then(() => { for (const p of PARTS) p.afterEdit?.(op); });

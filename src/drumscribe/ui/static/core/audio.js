@@ -4,6 +4,7 @@ import { PARTS } from "./parts.js";
 import { scoreBarAt } from "./score.js";
 import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, STEM_TRACKS, TRACK_NAME, viewSec } from "./state.js";
 import { barAt, resize } from "./timeline.js";
+import { tourStep } from "./tour.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
 
@@ -220,6 +221,7 @@ export function showPrep(rate, ids, job) {
     const e = (performance.now() - t0) / 1000;
     bar.value = Math.min(0.95, e / expected);
     txt.textContent = `${what}（${ids.length} 条音轨）· 约剩 ${Math.max(1, Math.round(expected - e))} 秒`;
+    el.title = txt.textContent; // narrow windows show only the bar
   };
   tick();
   S.prepTimer = setInterval(tick, 250);
@@ -337,6 +339,7 @@ export function songEnd(bufs, rate) {
 }
 
 export async function play() {
+  tourStep("play");
   const A = S.audio;
   ensureCtx();
   // every start request gets a token; stop(), a speed change or a newer play() makes older ones stale,

@@ -3,6 +3,7 @@
 
 import { lowerPref, paneOpening, placeTabs, registerPane } from "../core/lower.js";
 import { $, postJSON, S, setStatus } from "../core/state.js";
+import { tourStep } from "../core/tour.js";
 import { resize } from "../core/timeline.js";
 
 export function editorOpen() { return !$("#editor").hidden; }
@@ -81,6 +82,7 @@ export function initEditor() {
     try {
       const r = await postJSON("/export");
       setStatus(`已导出：${r.midi}  ${r.musicxml}  ${r.pdf}`);
+      tourStep("export");
     } catch (err) {
       setStatus(`导出失败：${err.message}`);
     }

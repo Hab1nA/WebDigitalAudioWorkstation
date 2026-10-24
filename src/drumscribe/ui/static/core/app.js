@@ -10,6 +10,7 @@ import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./sc
 import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
 import { buildLanes, render, resize } from "./timeline.js";
+import { showTour } from "./tour.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -148,6 +149,7 @@ export function init() {
   $("#to-library").onclick = () => { location.hash = "library"; };
   initProcess();
   $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
+  $("#tour-again").onclick = () => { $("#keyshelp").hidden = true; showTour(true); };
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#keyshelp, #keys-help")) $("#keyshelp").hidden = true; });
   window.addEventListener("resize", resize);
   document.addEventListener("click", (e) => { if (e.target.closest(".strip, .vstrip") && !e.target.matches("input")) onMixerInput(e); });
@@ -211,6 +213,7 @@ export async function route() {
   hideLibrary();
   if (id !== S.songId) await loadSong(id);
   else resize();
+  showTour();
 }
 
 export async function main() {
