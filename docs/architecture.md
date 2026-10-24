@@ -16,6 +16,7 @@ core/          歌曲与练习骨架，不认识任何声部
   editlog.py     编辑日志：速度记录（tempo_edits.json，所有版本共用）+ 当前版本的声部记录（edits.json / versions/<id>.json）；
                  一条撤销历史跨两份记录；版本的新建 / 切换 / 改名 / 删除；声部 register_op 注册自己的操作
   beats.py separate.py   Beat This!、分轨模型
+  device.py      模型用哪个设备（cuda / mps / cpu，DRUMSCRIBE_DEVICE），所有模型共用
 parts/drums/   鼓声部
   events.py      击打 / 转录的数据结构
   transcribe.py substems.py timbre/   ADTOF、鼓内分离、细分
@@ -31,6 +32,7 @@ ui/
   jobs.py        任务队列（重 / 轻两条通道）
   common.py      核心和声部接口共用：找歌曲目录、缓存、变速
 cli.py         命令行（开发用，一次跑完整条流水线）
+doctor.py      环境自检（python -m drumscribe.doctor），见 docs/install-linux.md
 ```
 
 依赖方向：`core` 不 import `parts` 和 `ui`（例外：`core/grid.py` 的恒速拟合吃鼓的击打，`core/steps.py` 的鼓步骤执行函数）；

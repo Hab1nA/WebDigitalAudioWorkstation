@@ -9,7 +9,8 @@
 
 ## 用法
 ```bash
-uv sync                      # 依赖；另需 `brew install lilypond` 生成 PDF
+uv sync                      # 依赖；另需 `brew install ffmpeg rubberband lilypond`（lilypond 只用于 PDF）
+.venv/bin/python -m drumscribe.doctor                              # 环境自检：GPU、模型权重、外部命令、曲目库
 .venv/bin/python -m drumscribe.ui                                  # 网页界面 http://127.0.0.1:8765
 .venv/bin/python -m drumscribe.ui --library /Volumes/硬盘/曲目库     # 曲目库放到别处（会被记住；--library default 回到 work/）
 uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<song>/ 下的 drums.*.wav, transcription.*.json, drums.*.mid, score.*.pdf
@@ -21,6 +22,8 @@ uv run python -m drumscribe.dev.benchmark    # 跑 benchmark/songs.json 中所�
 uv run python -m drumscribe.parts.drums.timbre.fine train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
 uv run python -m drumscribe.parts.drums.timbre.fine loso    # 留一首验证细分效果
 ```
+
+Linux / WSL2（NVIDIA GPU）上的安装见 [docs/install-linux.md](docs/install-linux.md)。模型默认用 cuda > mps > cpu，`DRUMSCRIBE_DEVICE=cpu` 可强制用 CPU。
 
 流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → MDX23C-DrumSep 鼓内部分离 + 细分（开/闭镲、ride/crash、嗵鼓高/中/低）→ 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
 

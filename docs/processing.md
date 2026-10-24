@@ -24,7 +24,8 @@ source.flac ─┬─ 节拍 / 拍号 ──────────────
 - 单独跑一步：`python -m drumscribe.core.steps run <step> work/<歌> --algo <id>`
 - 不在本机的模型（HTDemucs ft）首次使用时下载；下载失败给出"模型下载失败（需要联网）"
 - Beat This! 的官方下载服务器（cloud.cp.jku.at）2026-10-22 起 503；作者在 https://github.com/CPJKU/beat_this/issues/20
-  给了镜像（f0k.de/pubs/2024_ismir/），用户已下载 final1 / final2 / small0 并核对校验和。新环境要手动下载到 `~/.cache/torch/hub/checkpoints/`
+  给了镜像（f0k.de/pubs/2024_ismir/），用户已下载 final1 / final2 / small0 并核对校验和。新环境要手动下载到 `~/.cache/torch/hub/checkpoints/`（`python -m drumscribe.doctor` 会检查，Linux 上的步骤见 `docs/install-linux.md`）
+- 设备：`core/device.py` 统一决定（cuda > mps > cpu，`DRUMSCRIBE_DEVICE` 覆盖）；Mac 上分轨 / 鼓内分离用 mps，节拍 / 鼓谱识别用 cpu
 
 **节拍模型对比**（`experiments/tempo/checkpoints.py`，14 首，以鼓拟合的网格为参照，拍点 F ±70 ms）：
 
