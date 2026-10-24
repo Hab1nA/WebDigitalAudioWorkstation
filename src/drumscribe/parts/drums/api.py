@@ -44,10 +44,14 @@ def drum_op(d: Path, req) -> dict:
             if (it["kind"] == "missed" or it.get("action") == "add") and it.get("accept"):
                 it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
     if req.op == "batch":
-        keep = ("op", "t", "family", "label", "teach")
+        keep = ("op", "t", "family", "label", "teach", "to")
         op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
-        if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") for it in op["items"]):
-            raise HTTPException(400, "batch items need t and family")
+        if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") and it.get("op") != "add" for it in op["items"]):
+            raise HTTPException(400, "batch items need t and family (adds: t and label)")
+        for it in op["items"]:  # pasted / moved hits land where the editor put them (its grid), not on an onset
+            for k in ("t", "to"):
+                if isinstance(it.get(k), float):
+                    it[k] = round(it[k], 4)
         _record_label(d, *op["items"])
     return op
 

@@ -148,6 +148,7 @@ def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[d
         "tempo_hint": None if _grid_touched(song_dir) or not hits else tempo_hint.suggest(hits, drum_bars),
         "vocab": smp.VOCAB,
         "movable": smp.MOVABLE,
+        "family_default": smp.DEFAULT_OF_COARSE,  # the label a hit gets when it moves into a collapsed group
         "label_names": LABEL_NAME,
         "label_rows": {lab: lab for v in smp.VOCAB.values() for lab in v},
     }

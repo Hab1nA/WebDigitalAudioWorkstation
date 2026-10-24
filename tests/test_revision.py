@@ -102,7 +102,74 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(tr.hits), len(self.base.hits))
         self.assertEqual(self.label(tr, 0.0), "hh_closed")
         with self.assertRaises(ValueError):
-            revision.push(self.dir, {"op": "batch", "items": [{"op": "move", "t": 0.0, "family": "hihat", "to": 0.1}]})
+            revision.push(self.dir, {"op": "batch", "items": [{"op": "review", "t": 0.0, "family": "hihat"}]})
+        with self.assertRaises(ValueError):
+            revision.push(self.dir, {"op": "batch", "items": [{"op": "move", "t": 0.0, "family": "hihat"}]})
+
+    def times(self, tr, fam="hihat"):
+        return [round(h.time, 3) for h in tr.hits if samples.family_of(h) == fam]
+
+    def test_batch_moves_take_effect_at_once(self):
+        # the whole row one step later: each hit moves where the next one was. Item by item, every item after the
+        # first would find the hit just moved onto its time instead of its own
+        old = self.times(self.base)
+        revision.push(self.dir, {"op": "batch", "items": [
+            {"op": "move", "t": t, "family": "hihat", "to": t + 0.25} for t in old]})
+        tr, info, state = revision.apply(self.dir, self.base)
+        self.assertEqual(self.times(tr), [round(t + 0.25, 3) for t in old])
+        self.assertEqual(state["stale_ops"], 0)
+        self.assertTrue(all(i["source"] == "moved" for h, i in zip(tr.hits, info) if h.fine == "hh_closed"))
+        self.assertEqual(revision.summary(revision.load(self.dir))["counts"], {"move": len(old)})
+        revision.undo(self.dir)
+        self.assertEqual(self.times(revision.apply(self.dir, self.base)[0]), old)
+
+    def test_batch_items_never_share_a_hit(self):
+        # two items near the same hit: the second one is stale rather than moving the first one's hit again
+        revision.push(self.dir, {"op": "batch", "items": [
+            {"op": "move", "t": 1.0, "family": "hihat", "to": 1.1},
+            {"op": "move", "t": 1.01, "family": "hihat", "to": 1.2}]})
+        tr, _, state = revision.apply(self.dir, self.base)
+        self.assertIn(1.1, self.times(tr))
+        self.assertNotIn(1.2, self.times(tr))
+        self.assertEqual(state["stale_ops"], 1)
+
+    def test_paste_overwrites_and_is_one_step(self):
+        # a paste: adds, plus the delete of the same-label hit it lands on (the editor puts it in the batch)
+        revision.push(self.dir, {"op": "batch", "items": [
+            {"op": "delete", "t": 1.0, "family": "hihat"},
+            {"op": "add", "t": 1.0, "label": "hh_open"},
+            {"op": "add", "t": 12.0, "label": "hh_open"},
+            {"op": "add", "t": 12.0, "label": "kick"}]})
+        tr, info, _ = revision.apply(self.dir, self.base)
+        self.assertEqual(len(tr.hits), len(self.base.hits) + 2)
+        self.assertEqual(self.label(tr, 1.0), "hh_open")
+        self.assertEqual([i["source"] for h, i in zip(tr.hits, info) if h.time == 12.0], ["added", "added"])
+        revision.undo(self.dir)
+        self.assertEqual(len(revision.apply(self.dir, self.base)[0].hits), len(self.base.hits))
+
+    def test_relabel_across_families(self):
+        # a kick that is a floor tom: taught, it is a sample of the tom family; later ops find it as a tom
+        revision.push(self.dir, {"op": "label", "t": 20.0, "family": "kick", "label": "tom_low", "teach": True})
+        tr, info, _ = revision.apply(self.dir, self.base)
+        i = next(k for k, h in enumerate(tr.hits) if h.time == 20.0)
+        self.assertEqual((tr.hits[i].inst, tr.hits[i].fine, info[i]["source"]), ("tom", "tom_low", "taught"))
+        self.assertNotIn(20.0, self.times(tr, "kick"))
+        # the hats' model is untouched: no suggestions without hat samples
+        self.assertEqual(revision.apply(self.dir, self.base)[2]["model"], [])
+        revision.push(self.dir, {"op": "label", "t": 20.0, "family": "kick", "label": "snare"})  # gone from kick
+        self.assertEqual(revision.apply(self.dir, self.base)[2]["stale_ops"], 1)
+        revision.undo(self.dir)
+        revision.push(self.dir, {"op": "batch", "items": [{"op": "label", "t": 20.0, "family": "tom", "label": "crash"}]})
+        tr, _, state = revision.apply(self.dir, self.base)
+        self.assertEqual((self.label(tr, 20.0), state["stale_ops"]), ("crash", 0))
+
+    def test_drag_to_another_row_moves_and_relabels(self):
+        revision.push(self.dir, {"op": "batch", "items": [
+            {"op": "move", "t": 2.0, "family": "hihat", "to": 2.1, "label": "snare", "teach": False}]})
+        tr, info, _ = revision.apply(self.dir, self.base)
+        i = next(k for k, h in enumerate(tr.hits) if abs(h.time - 2.1) < 1e-6)
+        self.assertEqual((tr.hits[i].fine, info[i]["source"]), ("snare", "set"))
+        self.assertNotIn(2.0, self.times(tr))
 
     def test_old_logs_still_replay(self):
         # ops written before suggestions existed: plain label / delete / doubt review
