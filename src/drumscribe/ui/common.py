@@ -47,9 +47,13 @@ def _render_stretch(path: Path, out: Path, rate: float) -> Path:
     if not out.exists() or out.stat().st_mtime < path.stat().st_mtime:
         out.parent.mkdir(exist_ok=True)
         wav = out.with_suffix(".part.wav")
-        r = subprocess.run(["rubberband", "-q", "-3", "-T", f"{rate}", str(path), str(wav)], capture_output=True)
+        hint = "（变速要 Rubber Band 3.0 以上的 rubberband 命令；python -m drumscribe.doctor 可检查）"
+        try:
+            r = subprocess.run(["rubberband", "-q", "-3", "-T", f"{rate}", str(path), str(wav)], capture_output=True)
+        except OSError as e:
+            raise HTTPException(500, f"rubberband failed: {e}{hint}")
         if r.returncode != 0 or not wav.exists():
-            raise HTTPException(500, f"rubberband failed: {r.stderr.decode()[-300:]}")
+            raise HTTPException(500, f"rubberband failed: {r.stderr.decode()[-300:]}{hint}")
         tmp = out.with_suffix(".part.m4a")
         r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), "-ar", "44100", "-c:a", "aac", "-b:a", "192k", str(tmp)],
                            capture_output=True)

@@ -5,6 +5,7 @@ drumscribe 一直在 Apple Silicon Mac 上开发和使用。这份文档说明�
 > **验证状态**：本文写于没有 Linux / CUDA 的 Mac 上。Mac 上验证过的：统一的设备选择（`DRUMSCRIBE_DEVICE`）、
 > 强制 CPU 时完整流水线的结果、自检命令本身。**CUDA 路径和 Linux 上的安装步骤是按各库的代码和文档推断的，还没在真机上跑过**：
 > 第一次在 Linux 上装好后先跑 `python -m drumscribe.doctor --gpu-test`，有问题把输出贴回来。
+> 用户的经验：WSL2 + RTX 2070（8 GB）上用 CUDA 跑 BS-RoFormer，显存够用。待验证清单在 [TODO_linux_verify.md](../TODO_linux_verify.md)。
 
 ## 快速步骤（Ubuntu 24.04 / WSL2 Ubuntu 24.04）
 
@@ -127,7 +128,7 @@ final2  8f810c0a44d3a979b0372b00fa61b4e3f83a8f2a6d963c7791b9d4852cdd1abc
 |---|---|
 | 分轨失败，报 `CUDA out of memory` | 显存不够（6 GB 以下的卡）：改用 HTDemucs 6 轨（处理面板 → 高级），或用 `DRUMSCRIBE_DEVICE=cpu` 启动 |
 | 节拍步骤失败，报"模型下载失败（需要联网）" | Beat This! 权重不在本机，官方服务器又是 503：按上面的方法拷过来或下载 |
-| 变速报 `rubberband failed` | rubberband 版本低于 3（Ubuntu 22.04）：见上面的版本表 |
+| 变速报 `rubberband failed` | rubberband 版本低于 3（Ubuntu 22.04）或没装：见上面的版本表，`python -m drumscribe.doctor` 会显示版本 |
 | 自检说 torch "没有 CUDA" | 装成了只有 CPU 的 torch：在项目目录重新 `uv sync`，别用 pip |
 | 自检说"这个 torch 没有为 sm_xx 编译" | 显卡比 torch 2.8 新（或很老）：把这段输出贴回来；临时用 `DRUMSCRIBE_DEVICE=cpu` |
 
