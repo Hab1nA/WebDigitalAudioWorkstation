@@ -22,9 +22,18 @@ uv sync
 .venv/bin/python -m drumscribe.doctor
 ```
 
-第一次处理歌曲时会自动下载分轨模型（约 1.1 GB，放在 `~/.cache/audio-separator`）。节拍模型 Beat This! 的官方
-下载服务器目前不可用，要手动放到 `~/.cache/torch/hub/checkpoints/`：从已经装好的人那里拷，或者按
-[docs/install-linux.md](docs/install-linux.md) 里「模型权重」一节从镜像下载（macOS 也一样）。自检会核对文件对不对。
+第一次处理歌曲时会自动下载分轨模型（约 1.1 GB，放在 `~/.cache/audio-separator`）。
+
+**节拍模型 Beat This! 要手动下载**：它的官方下载服务器目前不可用（2026-10-22 起），作者在
+https://github.com/CPJKU/beat_this/issues/20 里给了镜像。下载 `final0`（默认用的）和 `final2`（处理面板「高级」里的备选，
+可以不下），保存成：
+
+```
+~/.cache/torch/hub/checkpoints/beat_this-final0.ckpt
+~/.cache/torch/hub/checkpoints/beat_this-final2.ckpt
+```
+
+下完再跑一次自检，它会核对文件是否完整。
 
 ## 使用
 

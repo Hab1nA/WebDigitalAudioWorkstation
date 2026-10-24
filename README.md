@@ -21,7 +21,7 @@ uv run python -m drumscribe.dev.evaluate work/<song>/transcription.<tag>.json re
 uv run python -m drumscribe.dev.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
 uv run python -m drumscribe.parts.drums.timbre.fine train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
 uv run python -m drumscribe.parts.drums.timbre.fine loso    # 留一首验证细分效果
-.venv/bin/python scripts/export_release.py   # 给别人用的干净副本 -> python-export/<日期>/drumscribe（只含最后一次提交）
+.venv/bin/python scripts/export_release.py   # 给别人用的干净副本 -> python-export/<日期>/drumscribe（只含最后一次提交；docs/release/ 里的文件放到副本根目录）
 ```
 
 Linux / WSL2（NVIDIA GPU）上的安装见 [docs/install-linux.md](docs/install-linux.md)。模型默认用 cuda > mps > cpu，`DRUMSCRIBE_DEVICE=cpu` 可强制用 CPU。
