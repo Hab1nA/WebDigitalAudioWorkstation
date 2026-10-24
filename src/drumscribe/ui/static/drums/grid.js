@@ -134,7 +134,7 @@ export function gridSnap(t, alt = false) {
 export function drawSnapGrid(c, h, ta, tb) {
   if (!snapOn() || !S.song?.bars?.length) return;
   const pa = Math.floor(beatPos(ta)), pb = Math.ceil(beatPos(tb));
-  c.strokeStyle = "rgba(140,170,255,0.10)"; // bluish: tells grid lines from the (white) beat lines
+  c.strokeStyle = "rgba(140,170,255,0.07)"; // the faintest of the three levels (bar, beat, grid); bluish
   const fixed = STEP[gridValue()];
   for (let b = pa; b < pb; b++) {
     const st = stepAt(b + 0.5);

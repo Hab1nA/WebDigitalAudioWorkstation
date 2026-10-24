@@ -8,7 +8,7 @@ import { drawSnapGrid, gridSnap } from "./grid.js";
 import { toggleEditor } from "./editor.js";
 import { buildKit, kitButtons, setAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
-import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
+import { experimental, groupOf, groupOpen, ROW_COLOR, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
 import { buildTemplateLane } from "./templates.js";
 
 export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
@@ -178,12 +178,13 @@ export function editorLanes() {
   const rowAt = (y) => Math.max(0, Math.min(S.vrows.length - 1, Math.floor((y - 2) / rowH)));
   const rowLabels = document.createElement("div");
   rowLabels.className = "rowlabels";
+  const name = (r) => S.song.label_names[r] || r; // the server's names: the same in the roll, menus, list and samples
   rowLabels.innerHTML = S.vrows.map((r, i) => {
     const g = groupOf(r), multi = g && g.rows.length > 1;
     const first = multi && (i === 0 || groupOf(S.vrows[i - 1]) !== g);
     const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"}${g.name}（各种${g.name}分行显示）">${open ? "▾" : "▸"}</b>`;
     const text = r.startsWith("g:") ? `${tog(false)}${g.name} <small>${g.rows.length}</small>`
-      : first ? `${tog(true)}${ROW_LABEL[r]}` : `${multi ? '<b class="gtog blank"></b>' : ""}${ROW_LABEL[r]}`;
+      : first ? `${tog(true)}${name(r)}` : `${multi ? '<b class="gtog blank"></b>' : ""}${name(r)}`;
     return `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${rowColor(r)};cursor:pointer">${text}</span>`;
   }).join("");
   rowLabels.onclick = (e) => {

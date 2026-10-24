@@ -259,10 +259,10 @@ export function visibleBars(w) {
 export function drawGrid(c, w, h, { beats = true } = {}) {
   for (const bar of visibleBars(w)) {
     if (beats && S.pps * (bar.end - bar.start) > 60) {
-      c.strokeStyle = "rgba(255,255,255,0.07)";
+      c.strokeStyle = "rgba(255,255,255,0.12)"; // three levels: bar 0.32, beat 0.12, grid subdivision ~0.06 (grid.js)
       for (const t of bar.beats.slice(1)) line(c, xOf(t), 0, xOf(t), h);
     }
-    c.strokeStyle = "rgba(255,255,255,0.28)";
+    c.strokeStyle = "rgba(255,255,255,0.32)";
     line(c, xOf(bar.start), 0, xOf(bar.start), h);
   }
 }

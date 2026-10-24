@@ -1,11 +1,5 @@
 import { S } from "../core/state.js";
 
-export const ROW_LABEL = {
-  crash: "Crash", crash2: "Crash 2", china: "China", splash: "Splash", ride: "Ride", ride_bell: "Ride bell",
-  hh_open: "HH open", hh_closed: "HH closed", hh_pedal: "HH pedal",
-  tom_high: "Tom high", tom_mid: "Tom mid", tom_low: "Tom floor",
-  snare: "Snare", snare_ghost: "Ghost", cross_stick: "Cross stick", kick: "Kick",
-};
 export const ROW_COLOR = {
   crash: "#f5c542", crash2: "#ffd970", china: "#d9b02e", splash: "#fff09a", ride: "#e8a33d", ride_bell: "#ffbf66",
   hh_open: "#7fd1ff", hh_closed: "#4aa8e8", hh_pedal: "#3d7fb8",

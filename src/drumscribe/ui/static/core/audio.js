@@ -2,7 +2,7 @@ import { icon } from "./icons.js";
 import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { scoreBarAt } from "./score.js";
-import { $, api, fmtTime, redraw, S, setStatus, STEM_TRACKS, TRACK_NAME, viewSec } from "./state.js";
+import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, STEM_TRACKS, TRACK_NAME, viewSec } from "./state.js";
 import { barAt, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
@@ -93,7 +93,9 @@ export function renderMixer() {
   // compact strip for the track headers on the waveform lanes
   const compact = (c) => `<div class="strip ${audible(c.id) ? "" : "off"}" data-ch="${c.id}">${ms(c)}${fader(c, "hfader")}</div>`;
   // vertical console strip: meter + fader, dB, M/S, name
-  const vertical = (c) => `<div class="vstrip ${audible(c.id) ? "" : "off"} ${c.kind}" data-ch="${c.id}">
+  // each channel in its track's colour (the same as its waveform and, for kit pieces, its roll rows)
+  const color = (c) => SRC_COLOR[c.id] || (c.id === "synthHits" ? SRC_COLOR.drums : c.id === "click" ? "#8a90a0" : "#a8b3c4");
+  const vertical = (c) => `<div class="vstrip ${audible(c.id) ? "" : "off"} ${c.kind}" data-ch="${c.id}" style="--ch:${color(c)}">
       <div class="faderwrap"><div class="meter"><i></i></div>${fader(c, "vfader")}</div>
       <div class="db">${dbText(c.vol)}</div>
       <div class="ms">${ms(c)}</div>
