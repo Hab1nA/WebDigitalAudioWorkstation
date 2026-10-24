@@ -1,4 +1,7 @@
-"""Exporters: tempo-mapped MIDI, LilyPond drum score (-> PDF), MusicXML drum score (MuseScore / Guitar Pro / viewer)."""
+"""Exporters: tempo-mapped MIDI, LilyPond drum score (-> PDF), MusicXML drum score (MuseScore / Guitar Pro / viewer).
+
+Each takes the song's sections as `marks` ({bar index: name}, core/editlog.py markers()): MIDI marker events,
+rehearsal marks in the scores."""
 
 import subprocess
 from pathlib import Path
@@ -14,8 +17,10 @@ TPB = 480  # MIDI ticks per beat
 # ---------------------------------------------------------------- MIDI
 
 
-def write_midi(bars: list[Bar], path: Path) -> None:
-    """Quantized MIDI with a per-beat tempo map, so bars line up when imported into a DAW / GP."""
+def write_midi(bars: list[Bar], path: Path, marks: dict[int, str] | None = None) -> None:
+    """Quantized MIDI with a per-beat tempo map, so bars line up when imported into a DAW / GP; sections as marker
+    events (Logic / Studio One show them on their marker track)."""
+    marks = marks or {}
     mid = mido.MidiFile(ticks_per_beat=TPB)
     meta, drums = mido.MidiTrack(), mido.MidiTrack()
     mid.tracks += [meta, drums]
@@ -28,10 +33,12 @@ def write_midi(bars: list[Bar], path: Path) -> None:
     first = bars[0].beats[0] if bars else None
     tick = round(first.start / (first.end - first.start) * TPB) if first else 0
     prev_n = None
-    for bar in bars:
+    for k, bar in enumerate(bars):
         if len(bar.beats) != prev_n:
             meta_events.append((max(0, tick), mido.MetaMessage("time_signature", numerator=len(bar.beats), denominator=4)))
             prev_n = len(bar.beats)
+        if k in marks:
+            meta_events.append((max(0, tick), mido.MetaMessage("marker", text=marks[k])))
         for b in bar.beats:
             meta_events.append((max(0, tick), mido.MetaMessage("set_tempo", tempo=int((b.end - b.start) * 1e6))))
             for slot, cell in b.slots.items():
@@ -116,9 +123,10 @@ def _beat_voice(b: Beat, insts: list[str], rest: str) -> str:
     return f"\\tuplet {tup} {{ {body} }}" if tup else body
 
 
-def _voice(bars: list[Bar], insts: list[str], rest: str) -> str:
+def _voice(bars: list[Bar], insts: list[str], rest: str, marks: dict[int, str] | None = None) -> str:
     lines, prev_n = [], None
     for k, bar in enumerate(bars):
+        mark = f'\\mark \\markup \\box "{_ly_str(marks[k])}" ' if marks and k in marks else ""
         n = len(bar.beats)
         head = ""
         if k == 0 and len(bars) > 1 and n < len(bars[1].beats):
@@ -127,11 +135,15 @@ def _voice(bars: list[Bar], insts: list[str], rest: str) -> str:
         elif n != prev_n:
             head = f"\\time {n}/4 "
             prev_n = n
-        lines.append(head + " ".join(_beat_voice(b, insts, rest) for b in bar.beats) + " |")
+        lines.append(head + mark + " ".join(_beat_voice(b, insts, rest) for b in bar.beats) + " |")
     return "\n    ".join(lines)
 
 
-def write_lilypond(bars: list[Bar], path: Path, title: str) -> None:
+def _ly_str(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def write_lilypond(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None) -> None:
     beat_lens = [b.end - b.start for bar in bars for b in bar.beats]
     bpm = round(60 / float(np.median(beat_lens))) if beat_lens else 120
     ly = f"""\\version "2.24.0"
@@ -139,7 +151,7 @@ def write_lilypond(bars: list[Bar], path: Path, title: str) -> None:
 \\paper {{ #(set-paper-size "a4") }}
 up = \\drummode {{
     \\tempo 4 = {bpm}
-    {_voice(bars, UPPER, "r")}
+    {_voice(bars, UPPER, "r", marks)}
 }}
 down = \\drummode {{
     {_voice(bars, LOWER, "s")}
@@ -280,10 +292,12 @@ def _xml_voice_bar(bar: Bar, voice: int, beats_per_bar: int) -> list[str]:
     return out
 
 
-def write_musicxml(bars: list[Bar], path: Path, title: str) -> None:
-    """MusicXML 3.1 drum score: one percussion staff, hands in voice 1 (stems up), feet in voice 2 (stems down)."""
+def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None) -> None:
+    """MusicXML 3.1 drum score: one percussion staff, hands in voice 1 (stems up), feet in voice 2 (stems down);
+    sections as rehearsal marks."""
     from xml.sax.saxutils import escape
 
+    marks = marks or {}
     beat_lens = [b.end - b.start for bar in bars for b in bar.beats]
     bpm = round(60 / float(np.median(beat_lens))) if beat_lens else 120
     full = max((len(bar.beats) for bar in bars), default=4)
@@ -303,6 +317,9 @@ def write_musicxml(bars: list[Bar], path: Path, title: str) -> None:
                     f"<time><beats>{full}</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>"
                     f'<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>'
                     f"<per-minute>{bpm}</per-minute></metronome></direction-type><sound tempo=\"{bpm}\"/></direction>")
+        if k in marks:
+            head += (f'<direction placement="above"><direction-type><rehearsal>{escape(marks[k])}</rehearsal>'
+                     f"</direction-type></direction>")
         body = _xml_voice_bar(bar, 1, full) + [f"<backup><duration>{DIV * n}</duration></backup>"] + _xml_voice_bar(bar, 2, full)
         implicit = ' implicit="yes"' if pickup else ""
         measures.append(f'<measure number="{number}"{implicit}>{head}{"".join(body)}</measure>')

@@ -61,6 +61,7 @@ def song_payload(song_dir: Path) -> dict:
     # the tempo map's bars, with the drum quantizer's subdivisions where the drums reach (the drum bars are a prefix)
     bar_list = drum_bars + tm.bar_list()[len(drum_bars):]
     grid = {k: v for k, v in state.items() if k not in ("reviewed", "model")}
+    marks = editlog.markers(editlog.load_tempo(song_dir), [b["start"] for b in bar_list])
     return {
         "id": song_dir.name,
         "title": display_title(song_dir),
@@ -70,6 +71,8 @@ def song_payload(song_dir: Path) -> dict:
         "edits": revision.song_summary(song_dir),
         "versions": revision.versions(song_dir),
         "grid": {**grid, "bpm": tm.bpm, "mode": tm.mode, "hint": hint},
+        # sections (rehearsal marks): the bar each starts on (index into "bars") and its name
+        "markers": [{"bar": i, "t": bar_list[i]["start"], "name": name} for i, name in marks.items()],
         **drums,
     }
 

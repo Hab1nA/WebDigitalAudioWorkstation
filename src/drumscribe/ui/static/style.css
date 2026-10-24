@@ -46,6 +46,12 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .lane .label button.on { color: var(--accent); border-color: var(--accent); }
 .lane canvas { flex: 1; display: block; min-width: 0; }
 .lane.ruler canvas { cursor: pointer; }
+.lane.sections .label { background: #1b1d23; }
+.lane.sections canvas { cursor: pointer; }
+#overview { flex: 0 0 auto; }
+#overview .label { justify-content: center; padding: 0 8px; font-size: 11px; color: var(--muted); }
+#overview .label .name { color: var(--muted); }
+#overview canvas { height: 18px; cursor: grab; }
 .lane.section .label { justify-content: flex-start; padding-top: 6px; }
 .rowlabels { display: flex; flex-direction: column; font-size: 11px; }
 .rowlabels span { display: flex; align-items: center; color: var(--muted); }

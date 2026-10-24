@@ -4,6 +4,7 @@ import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } f
 import { PARTS } from "./parts.js";
 import { initProcess, refreshProcess } from "./process.js";
 import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
+import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
 import { buildLanes, render, resize } from "./timeline.js";
 
@@ -115,6 +116,7 @@ export function init() {
   $("#loop").onclick = () => toggleLoop();
   $("#console-toggle").onclick = () => toggleConsole();
   initScore();
+  initOverview();
   for (const p of PARTS) p.init?.(); // a part's own controls (drums: editor, to-confirm list)
   try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
   try { const v = Number(localStorage.getItem("drumscribe.master")); if (v >= 0 && v <= 1.2 && localStorage.getItem("drumscribe.master") !== null) S.masterVol = v; } catch {}

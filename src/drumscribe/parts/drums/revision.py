@@ -48,7 +48,7 @@ from pathlib import Path
 
 
 from ...core.editlog import (MAIN, BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid, backup_path, edits_path,  # noqa: F401
-                             grid_state, load, load_tempo, meter_of, push, redo, register_op, save, scaled_beats,
+                             grid_state, load, load_tempo, markers, meter_of, push, redo, register_op, save, scaled_beats,
                              song_summary, summary, undo, version_base, versions)
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, LEVEL_FAMILIES, current_label, family_of_label, classify, features_at, levels_at

@@ -3,7 +3,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from drumscribe.parts.drums.export import write_musicxml
+from drumscribe.parts.drums.export import TPB, write_lilypond, write_midi, write_musicxml
 from drumscribe.parts.drums.quantize import Bar, Beat
 
 
@@ -59,6 +59,42 @@ class MusicXMLTests(unittest.TestCase):
         feet = [n for n in export(bars).iter("note") if n.findtext("voice") == "2" and n.find("rest") is None]
         self.assertEqual(feet[0].findtext("type"), "quarter")
         self.assertIsNone(feet[0].find("time-modification"))
+
+
+class SectionMarkTests(unittest.TestCase):
+    """The song's sections (core/editlog.py markers) in the exports: rehearsal marks and MIDI markers."""
+
+    bars = [Bar([Beat(2 * k + .5 * i, 2 * k + .5 * (i + 1), 1, {0: {"kick": 90}}) for i in range(4)]) for k in range(4)]
+
+    def test_rehearsal_marks_on_their_bars(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.musicxml"
+            write_musicxml(self.bars, p, "test", {0: "A", 2: "B1 <&>"})
+            root = ET.parse(p).getroot()
+        got = {m.get("number"): m.findtext(".//rehearsal") for m in root.iter("measure")}
+        self.assertEqual(got, {"1": "A", "2": None, "3": "B1 <&>", "4": None})
+
+    def test_midi_markers_on_bar_lines(self):
+        import mido
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.mid"
+            write_midi(self.bars, p, {1: "A", 3: "B"})
+            mid = mido.MidiFile(p)
+        tick, marks = 0, []
+        for msg in mid.tracks[0]:
+            tick += msg.time
+            if msg.type == "marker":
+                marks.append((tick, msg.text))
+        self.assertEqual(marks, [(4 * TPB, "A"), (12 * TPB, "B")])
+
+    def test_lilypond_marks(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.ly"
+            write_lilypond(self.bars, p, "test", {2: 'C "2"'})
+            ly = p.read_text()
+        self.assertEqual(ly.count("\\mark "), 1)
+        self.assertIn('\\mark \\markup \\box "C \\"2\\""', ly)
 
 
 if __name__ == "__main__":

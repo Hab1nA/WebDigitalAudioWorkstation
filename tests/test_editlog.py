@@ -37,6 +37,40 @@ class EditLogTest(unittest.TestCase):
         self.assertEqual(editlog.song_summary(self.dir)["head"], 2)  # one history for both logs
 
 
+class MarkerTest(unittest.TestCase):
+    """Sections: "marker" ops in the tempo log, landing on the nearest bar line."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.starts = [0.0, 2.0, 4.0, 6.0, 8.0]
+
+    def marks(self, starts=None):
+        return editlog.markers(editlog.load_tempo(self.dir), starts or self.starts)
+
+    def test_set_rename_remove_and_undo(self):
+        editlog.push(self.dir, {"op": "marker", "t": 0.0, "name": "A"})
+        editlog.push(self.dir, {"op": "marker", "t": 4.1, "name": "B"})  # snaps to the bar at 4.0
+        editlog.push(self.dir, {"op": "marker", "t": 4.0, "name": "B1"})  # same bar: rename
+        self.assertEqual(self.marks(), {0: "A", 2: "B1"})
+        self.assertEqual(editlog.load(self.dir)["ops"], [])  # the song's, not the version's
+        editlog.push(self.dir, {"op": "marker", "t": 0.0, "name": None})
+        self.assertEqual(self.marks(), {2: "B1"})
+        editlog.undo(self.dir)
+        self.assertEqual(self.marks(), {0: "A", 2: "B1"})
+
+    def test_kept_by_time_through_grid_changes(self):
+        editlog.push(self.dir, {"op": "marker", "t": 4.0, "name": "B"})
+        self.assertEqual(self.marks([0.0, 1.0, 2.0, 3.0, 4.0, 5.0]), {4: "B"})  # tempo x2: more bars, same place
+        self.assertEqual(self.marks([0.0, 2.0]), {})  # past the last bar: not shown there
+
+    def test_bad_markers(self):
+        for op in ({"op": "marker", "name": "A"}, {"op": "marker", "t": 1.0, "name": " "},
+                   {"op": "marker", "t": 1.0, "name": "x" * (editlog.MARKER_NAME_MAX + 1)}):
+            with self.assertRaises(ValueError):
+                editlog.push(self.dir, op)
+
+
 class LegacyLogTest(unittest.TestCase):
     """A song from before versions: grid ops among the drum ops in edits.json."""
 

@@ -332,6 +332,7 @@ class Op(BaseModel):
     scale: float | None = None
     bar_shift: int | None = None
     meter: int | None = None  # grid: beats per bar set by hand (absent: detected)
+    name: str | None = None  # marker: the section's name (absent: remove the marker)
     snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
     items: list[dict] | None = None  # review decisions (see revision.py)
     at_once: bool | None = None  # batch: its items take effect at once (see revision.py)
@@ -339,9 +340,13 @@ class Op(BaseModel):
 
 @app.post("/api/songs/{song_id}/edits")
 def add_edit(song_id: str, req: Op):
-    """One op into the song's edit log: the tempo map's "grid" op here, a part's ops prepared by the part."""
+    """One op into the song's edit log: the song's own ("grid", "marker") here, a part's ops prepared by the part."""
     d = _song_dir(song_id)
-    if req.op == "grid":
+    if req.op == "marker":
+        if req.t is None:
+            raise HTTPException(400, "marker needs t")
+        op = {"op": "marker", "t": round(req.t, 4), "name": " ".join((req.name or "").split()) or None}
+    elif req.op == "grid":
         op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
         if req.meter:
             if not 2 <= req.meter <= 7:

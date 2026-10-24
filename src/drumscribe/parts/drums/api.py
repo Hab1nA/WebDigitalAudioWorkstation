@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from ...ui import data
 from ...ui.common import song_dir as _song_dir, stretched as _stretched
 from ...core import ingest
-from . import oneshots, review, revision, samples as smp, templates as tpl
+from . import oneshots, review, revision, samples as smp, templates as tpl, view
 from .events import Transcription
 
 router = APIRouter(prefix="/api/songs/{song_id}")
@@ -27,7 +27,7 @@ def drum_op(d: Path, req) -> dict:
     """A drum op of POST /api/songs/<id>/edits (add / delete / move / label / review / batch), ready for the edit log:
     added / moved hits snapped to the nearest onset in the drum stem, the label a deleted / relabelled hit had
     recorded (samebars.py), review and batch items checked."""
-    op = {k: v for k, v in req.model_dump().items() if v is not None and k not in ("snap", "scale", "bar_shift", "meter")}
+    op = {k: v for k, v in req.model_dump().items() if v is not None and k not in ("snap", "scale", "bar_shift", "meter", "name")}
     if req.op in ("add", "move") and req.snap:
         key = "t" if req.op == "add" else "to"
         op[key] = _snap_onset(d, op[key])
@@ -315,10 +315,11 @@ def export_revised(song_id: str):
     title = f"{data.display_title(d)} ({'revised' if v['id'] == revision.MAIN else v['name']})"
     tr.save(d / f"transcription.{tag}.json")
     bars = quantize(tr, grid["beats_per_bar"], grid_hits=data.detector_transcription(d).hits)
-    write_midi(bars, d / f"drums.{tag}.mid")
-    write_musicxml(bars, d / f"score.{tag}.musicxml", title=title)
+    marks = view.bar_marks(d, bars)
+    write_midi(bars, d / f"drums.{tag}.mid", marks)
+    write_musicxml(bars, d / f"score.{tag}.musicxml", title=title, marks=marks)
     ly = d / f"score.{tag}.ly"
-    write_lilypond(bars, ly, title=title)
+    write_lilypond(bars, ly, title=title, marks=marks)
     try:
         pdf = str(render_pdf(ly))
     except Exception as e:  # lilypond missing or failed: MIDI is still useful

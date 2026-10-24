@@ -204,6 +204,11 @@ def revised_bars(song_dir: Path):
     return quantize(tr, grid["beats_per_bar"], grid_hits=detector_transcription(song_dir).hits) if tr.hits else []
 
 
+def bar_marks(song_dir: Path, bars) -> dict[int, str]:
+    """The song's sections on these quantized bars: {bar index: name} (core/editlog.py markers())."""
+    return revision.markers(revision.load_tempo(song_dir), [bar.beats[0].start for bar in bars])
+
+
 def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:
     """MusicXML for the score panel: the user's MuseScore reference, or the revised transcription (written fresh
     from the edit log each time, to ui_cache/score.revised.musicxml)."""
@@ -217,7 +222,8 @@ def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:
 
     out = song_dir / "ui_cache" / "score.revised.musicxml"
     out.parent.mkdir(exist_ok=True)
-    write_musicxml(revised_bars(song_dir), out, f"{song_dir.name}（识别结果·修订版）")
+    bars = revised_bars(song_dir)
+    write_musicxml(bars, out, f"{song_dir.name}（识别结果·修订版）", bar_marks(song_dir, bars))
     return out
 
 

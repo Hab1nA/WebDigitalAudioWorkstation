@@ -24,6 +24,7 @@
   <section id="library" hidden></section>
   <div id="workspace">
     <div id="mainpane">
+      <div id="overview" class="lane overview" hidden><div class="label"><span class="name">全曲</span></div><canvas></canvas></div>
       <main id="lanes"></main>
       <section id="editor" hidden>
         <div id="editor-resize" title="拖动调整编辑器高度"></div>
@@ -64,6 +65,7 @@
       <dt>B</dt><dd>相似小节：刚才的增 / 删 / 改类别，在和这一小节很像的其他小节里也列出来（待确认清单「相似小节」），逐个试听，Y = 照样改；加花等有意的变化按 N 保留</dd>
       <dt>G</dt><dd>找漏检：悬停在一个音（通常是刚补上的漏检）上按 G，没识别出这类音、听起来像它的拍点列进待确认清单，Y = 添加；接受的越多排得越准</dd>
       <dt>A</dt><dd>A/B：鼓轨原声 ⇄ 用本曲采样播放的识别结果（先点鼓 MIDI 轨上的「取样」；两边音量已对齐，听到的差别就是谱的差别）</dd>
+      <dt>段落轨</dt><dd>右键某个小节：从这里开始一个段落（排练号）/ 改名 / 删除 · 点击跳到段落开头 · 双击循环这一段 · 段落所有版本共用，导出时写进谱子（排练号）和 MIDI（marker）</dd>
       <dt>速度轨</dt><dd>÷2 ×2 修正速度倍半 · ◀| |▶ 小节线移一拍 · 双击某一拍把它设为小节第一拍</dd>
       <dt>音轨头</dt><dd>M 静音 · S 独奏 · 推子音量（双击复位）· 「频谱」显示 / 隐藏这条音轨的频谱</dd>
     </dl>

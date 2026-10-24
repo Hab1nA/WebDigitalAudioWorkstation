@@ -1,7 +1,8 @@
 """The song's edit log: every manual change, in order, with undo / redo, like a DAW's (one undo history per song).
 
 Two logs, one history:
-- the tempo log (tempo_edits.json): the tempo map's "grid" op, shared by every version of the score
+- the tempo log (tempo_edits.json): the song's own ops, shared by every version of the score: the tempo map's "grid"
+  and the section markers ("marker")
 - the part log of the active version: the drum part's ops (parts/drums/revision.py: add / delete / move / label /
   batch / review; parts register their op kinds with register_op). Versions (versions.json): named copies of the
   part log that can each be edited on their own (a full transcription, a simplified one for practice …); the main
@@ -16,6 +17,9 @@ drops the redo history of both: exactly one undo stack across the two files.
 
     {"op": "grid", "scale": 1 | 2 | 0.5, "bar_shift": k,     tempo x2 / half, bar-line shift and beats per bar (absent:
      "meter": n | absent}                                    detected); absolute state, the last one in effect wins
+    {"op": "marker", "t": s, "name": "A" | null}             a section (rehearsal mark) starting at the bar line
+                                                             nearest t: set or rename it, null removes it. Kept as a
+                                                             time, so it stays on its bar through grid edits
 
 Songs from before versions kept everything in edits.json: reading splits it in memory (nothing is written by
 looking at a song); the first change writes the two logs, after copying edits.json to edits.json.pre-versions.
@@ -189,7 +193,7 @@ def _touch(log: dict) -> None:
     log.setdefault("touched", []).append(round(time.time(), 1))
 
 
-# op kind -> check (raises ValueError): this module's "grid"; parts register theirs (parts/drums/revision.py)
+# op kind -> check (raises ValueError): this module's "grid" and "marker"; parts register theirs (parts/drums/revision.py)
 VALIDATORS: dict[str, Callable[[dict], None]] = {}
 
 
@@ -206,13 +210,27 @@ def _validate_grid(op: dict) -> None:
 
 register_op("grid", _validate_grid)
 
+TEMPO_OPS = ("grid", "marker")  # the song's ops, in the tempo log; the rest are the active version's
+MARKER_NAME_MAX = 16
+
+
+def _validate_marker(op: dict) -> None:
+    if not isinstance(op.get("t"), (int, float)):
+        raise ValueError("marker needs t")
+    name = op.get("name")
+    if name is not None and (not isinstance(name, str) or not name.strip() or len(name) > MARKER_NAME_MAX):
+        raise ValueError(f"段落名要 1–{MARKER_NAME_MAX} 个字")
+
+
+register_op("marker", _validate_marker)
+
 
 def _both(song_dir: Path) -> tuple[dict, dict, Path, Path]:
     return load(song_dir), load_tempo(song_dir), edits_path(song_dir), tempo_path(song_dir)
 
 
 def push(song_dir: Path, op: dict) -> dict:
-    """Append an op at head of its log (the grid op: the tempo log; else the active version's), dropping the redo
+    """Append an op at head of its log (TEMPO_OPS: the tempo log; else the active version's), dropping the redo
     history of both. Returns the part log."""
     if op.get("op") not in VALIDATORS:
         raise ValueError(f"unknown op {op.get('op')}")
@@ -222,7 +240,7 @@ def push(song_dir: Path, op: dict) -> dict:
         part, tempo, pp, tp = _both(song_dir)
         for log in (part, tempo):
             log["ops"] = log["ops"][: log["head"]]
-        target = tempo if op["op"] == "grid" else part
+        target = tempo if op["op"] in TEMPO_OPS else part
         target["ops"].append({**op, "ts": round(time.time(), 3)})  # ms: undo / redo order the two logs by it
         target["head"] = len(target["ops"])
         _touch(part)
@@ -411,6 +429,27 @@ def meter_of(beats: list[float], downbeats: list[float], grid: dict) -> int:
 
     b = scaled_beats(beats, downbeats, grid.get("scale", 1))
     return detect_meter(smooth_grid(b), downbeats) if len(b) > 2 else BEATS_PER_BAR
+
+
+def markers(log: dict, bar_starts: list[float]) -> dict[int, str]:
+    """The sections in effect: {bar index: name}. Each marker op lands on the bar (of `bar_starts`) whose start is
+    nearest its time, within half that bar; later ops on the same bar win."""
+    starts = np.asarray(bar_starts, float)
+    out: dict[int, str] = {}
+    if len(starts) == 0:
+        return out
+    for op in log["ops"][: log["head"]]:
+        if op["op"] != "marker":
+            continue
+        i = int(np.argmin(np.abs(starts - op["t"])))
+        span = starts[i + 1] - starts[i] if i + 1 < len(starts) else starts[i] - starts[i - 1] if i else np.inf
+        if abs(starts[i] - op["t"]) > span / 2:
+            continue  # outside these bars (e.g. after the last drum bar of a score)
+        if op.get("name"):
+            out[i] = op["name"]
+        else:
+            out.pop(i, None)
+    return dict(sorted(out.items()))
 
 
 def grid_state(log: dict) -> dict:
