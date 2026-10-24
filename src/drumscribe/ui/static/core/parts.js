@@ -12,6 +12,7 @@
 //   statusText() -> string       the status line (first part that returns one)
 //   beforeEdit() / afterEdit(op) around an op of the song's edit log (core/edits.js)
 //   beforePayload() / afterPayload()   around replacing S.song after an edit
+//   preset(name)                 a workspace preset was chosen (core/presets.js): open / close the part's panes
 
 import { drumPart } from "../drums/part.js";
 

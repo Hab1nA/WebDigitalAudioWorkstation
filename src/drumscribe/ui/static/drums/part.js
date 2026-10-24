@@ -107,8 +107,20 @@ function statusText() {
   return `${S.song.hits.length} 个事件，${S.song.bars.length} 小节 · 版本「${v?.name}」${v?.base?.kind === "import" ? "（导入）" : ""}`;
 }
 
+// workspace presets (core/presets.js): proofreading = the editor, big, and the to-confirm list
+function preset(name) {
+  if (name === "proof" && S.song?.has_drums) {
+    toggleEditor(true);
+    $("#editor").style.height = `${Math.round(window.innerHeight * 0.55)}px`;
+    toggleReview(true);
+  } else {
+    toggleReview(false);
+    if (name === "arrange") toggleEditor(false);
+  }
+}
+
 export const drumPart = {
-  id: "drums", init, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
+  id: "drums", init, preset, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
   // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
   extraBuffers: () => (kitReady() && audible("synthHits") && S.mix.drums ? ["drums"] : []),
   beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => { reselect(); refreshKitLevels(); }, afterEdit: afterDrumEdit,

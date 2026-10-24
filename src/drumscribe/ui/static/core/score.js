@@ -1,4 +1,4 @@
-import { currentTime, seek, updateClock } from "./audio.js";
+import { currentTime, minusOne, seek, updateClock } from "./audio.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
 import { resize } from "./timeline.js";
@@ -61,6 +61,7 @@ export async function loadScore({ reload = false } = {}) {
   const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false,
                           keepScroll: reload ? { left: body.scrollLeft, top: body.scrollTop } : null });
   if (!reload) scorePlaceholder("加载谱面…");
+  $("#scorepanel [data-minus]").hidden = !S.song?.sources?.includes("drums");
   try {
     const q = want ? `?source=${want}` : "";
     const info = await getJSON(api(`/score${q}`));
@@ -477,4 +478,5 @@ export function initScore() {
     resizeTimer = setTimeout(async () => { if (S.scorePage && S.score?.ready) renderScore(await verovio()); }, 250);
   });
   registerPane("score", panel, panel.querySelector(".shead"), () => toggleScore(false));
+  panel.querySelector("[data-minus]").onclick = () => minusOne("drums");
 }

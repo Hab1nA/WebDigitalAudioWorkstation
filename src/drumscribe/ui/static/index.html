@@ -13,6 +13,7 @@
       <span id="songtitle"></span>
       <label class="verpick" title="谱子的版本：每个版本各自保存修改和撤销历史（比如完整版、给新人练的简化版、现场版）；速度、小节线、拍号所有版本共用。播放、谱面、导出都用当前版本。也可以从 MIDI / MuseScore 文件导入一个版本，照常修改"><select id="version"></select></label>
     </div>
+    <span class="seg" id="presets"></span>
     <div class="tgroup">
       <button id="undo" class="icon" title="撤销（⌘Z）">↶</button>
       <button id="redo" class="icon" title="重做（⇧⌘Z）">↷</button>
@@ -80,7 +81,8 @@
             <select id="scoresrc" title="显示哪份谱：当前版本按它的音符生成，改动后自动更新；导入自 MuseScore 的版本还可以看原始谱（只读）"><option value="transcription">当前版本</option><option value="original">原始 MuseScore 谱（只读）</option></select>
             <span id="scoreinfo" class="hint"></span>
             <span style="margin-left:auto"></span>
-            <button data-a="page" title="大谱面：盖住编排区和编辑器，按窗口宽度多行显示整首谱，播放时一行行往下跟（Shift+S；Esc 退出）">⤢ 大谱面</button>
+            <button data-minus="drums" title="去掉鼓轨，用其余分轨播放（跟着练）；再按一次回到原曲">去掉鼓</button>
+          <button data-a="page" title="大谱面：盖住编排区和编辑器，按窗口宽度多行显示整首谱，播放时一行行往下跟（Shift+S；Esc 退出）">⤢ 大谱面</button>
             <button data-a="paper" title="纸面：白纸黑字显示谱面（默认是和界面一致的暗色）">纸面</button>
             <button data-a="fit" title="适应高度：谱面自动缩放到刚好填满面板高度（拖上边缘调高度）">适应高度</button>
             <button data-a="zoom-out" class="icon" title="缩小谱面（关闭适应高度）">−</button><button data-a="zoom-in" class="icon" title="放大谱面（关闭适应高度）">+</button>

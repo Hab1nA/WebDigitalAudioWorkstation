@@ -3,6 +3,7 @@ import { redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { lowerPref, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
+import { initPresets } from "./presets.js";
 import { initProcess, refreshProcess } from "./process.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
 import { initOverview } from "./sections.js";
@@ -118,6 +119,7 @@ export function init() {
   $("#console-toggle").onclick = () => toggleConsole();
   initScore();
   initOverview();
+  initPresets();
   for (const p of PARTS) p.init?.(); // a part's own controls (drums: editor, to-confirm list)
   registerPane("console", $("#console"), $("#console .chead"), () => toggleConsole(false));
   // the lower zone's remembered pane (the editor opens with a song that has drums: drums/editor.js)

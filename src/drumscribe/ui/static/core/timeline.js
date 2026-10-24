@@ -50,6 +50,7 @@ export function folderOpen(id) {
   return !!S.folders[id];
 }
 const saveFolders = () => { try { localStorage.setItem("drumscribe.folders", JSON.stringify(S.folders)); } catch {} };
+export function setFolder(id, open) { folderOpen(id); S.folders[id] = open; saveFolders(); }
 
 export function folderLane(id, name, count, title) {
   const open = folderOpen(id);

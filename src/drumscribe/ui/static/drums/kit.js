@@ -79,7 +79,7 @@ export function kitButtons() {
   if (b) {
     b.disabled = false;
     const k = S.kit?.song === S.songId ? S.kit : null;
-    b.textContent = k?.meta ? "重新取样" : "取样";
+    b.textContent = "取样";
     b.classList.toggle("on", !!k?.meta && !k.meta.stale);
     b.classList.toggle("hint", !!k?.meta?.stale);
     const single = k?.meta?.method === "typical" ? "（当前：每层最典型的一下）" : k?.meta ? "（当前：每层几十下的中值）" : "";

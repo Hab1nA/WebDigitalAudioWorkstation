@@ -20,6 +20,7 @@ export function placeTabs(save = true) {
   (open ? open.head : $("#lzbar")).prepend($("#lztabs"));
   $("#lzbar").hidden = !!open;
   if (save) try { localStorage.setItem("drumscribe.lower", open?.id || ""); } catch {}
+  window.dispatchEvent(new Event("ds:layout"));
 }
 
 // the pane to open with a song: the last one (the editor the first time)
