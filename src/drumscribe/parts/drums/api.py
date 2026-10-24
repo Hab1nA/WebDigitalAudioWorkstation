@@ -3,20 +3,23 @@
 ops of the edit log (drum_op, used by POST /edits).
 """
 
+import shutil
 import threading
+import uuid
 from functools import lru_cache
 from pathlib import Path
 
 import librosa
 import numpy as np
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ...ui import data
 from ...ui.common import song_dir as _song_dir, stretched as _stretched
 from ...core import ingest
-from . import oneshots, review, revision, samples as smp, templates as tpl, view
+from . import importer, oneshots, review, revision, samples as smp, templates as tpl, view
 from .events import Transcription
 
 router = APIRouter(prefix="/api/songs/{song_id}")
@@ -297,6 +300,63 @@ def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
     return round((a + int(np.argmax(env[a:b]))) / fps, 3)
 
 
+@router.post("/versions/import")
+async def import_version(song_id: str, request: Request, file: str, name: str = ""):
+    """A MIDI / MuseScore file in the body (raw, like the library's audio import) becomes a new version whose base is
+    its notes (importer.py), and the active one. Its rehearsal marks become the song's sections when it has none
+    yet. Returns the song payload plus "import": what was done, for the status line."""
+    d = _song_dir(song_id)
+    fname = Path(file).name
+    if Path(fname).suffix.lower() not in importer.SUFFIXES:
+        raise HTTPException(400, "只能导入 MIDI（.mid）或 MuseScore（.mscz / .mscx）文件")
+    try:
+        vname = revision.check_version_name(d, name or Path(fname).stem)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    iid = uuid.uuid4().hex[:8]
+    out = d / "imports" / iid
+    out.mkdir(parents=True)
+    try:
+        src = out / f"source{Path(fname).suffix.lower()}"
+        with src.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        if src.stat().st_size == 0:
+            raise HTTPException(400, "文件是空的")
+        res = await run_in_threadpool(_import, d, src, fname, out)
+        revision.create_version(d, vname, {"kind": "import", "dir": f"imports/{iid}"})
+    except importer.ImportFailed as e:
+        shutil.rmtree(out, ignore_errors=True)
+        raise HTTPException(400, str(e))
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)
+        raise
+    msg = res.summary()
+    if res.marks and not data.song_payload(d)["markers"]:
+        for m in res.marks:
+            revision.push(d, {"op": "marker", "t": m["t"], "name": m["name"][:revision.MARKER_NAME_MAX]})
+        msg += f"；谱子里的 {len(res.marks)} 个排练号成了这首歌的段落"
+    elif res.marks:
+        msg += "；这首歌已经有段落，谱子里的排练号没有导入"
+    elif res.marks_skipped:
+        msg += f"；{res.marks_skipped}"
+    return {**data.song_payload(d), "import": {"version": vname, "message": msg}}
+
+
+def _import(d: Path, src: Path, fname: str, out: Path):
+    """importer.import_file on the song's beat grid (the tempo map's bars), aligned on the detector's hits."""
+    p = data.song_payload(d)
+    grid = [b for bar in p["bars"] for b in bar["beats"]] + ([p["bars"][-1]["end"]] if p["bars"] else [])
+    try:
+        from .samples import drum_stem
+
+        drum_stem(d)
+        snap = lambda t: _snap_onset(d, t)  # noqa: E731
+    except Exception:  # no drum stem yet: keep the grid times
+        snap = None
+    return importer.import_file(src, fname, out, grid, data.detector_transcription(d).hits, snap)
+
+
 @router.post("/export")
 def export_revised(song_id: str):
     """Write the revised transcription's MIDI, MusicXML and PDF next to the originals (*.revised.*)."""
@@ -305,9 +365,9 @@ def export_revised(song_id: str):
     from .quantize import quantize
 
     d = _song_dir(song_id)
-    if not data.has_transcription(d):
-        raise HTTPException(409, "这首歌还没有鼓谱")
     tr, _, grid = revision.apply(d, data.base_transcription(d))
+    if not tr.hits:
+        raise HTTPException(409, "这个版本还没有鼓谱")
     # the active version: the main one keeps the plain names, another adds its name ("score.revised.简化版.pdf")
     vs = revision.versions(d)
     v = next(x for x in vs["versions"] if x["id"] == vs["active"])

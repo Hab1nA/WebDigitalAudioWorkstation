@@ -12,6 +12,7 @@ import numpy as np
 from ...core import paths, song, tempo
 from . import review, revision, samples as smp, tempo_hint
 from .events import Transcription
+from .importer import GM_ROW  # noqa: F401  (reference overlay; ui/data.py re-exports it)
 from .quantize import quantize
 
 log_ = logging.getLogger(__name__)
@@ -34,15 +35,6 @@ LABEL_NAME = {"kick": "底鼓", "snare": "军鼓", "cross_stick": "Cross stick",
               "tom_mid": "中嗵", "tom_low": "落地嗵", "hh_closed": "闭镲", "hh_open": "开镲", "hh_pedal": "踩镲(脚)",
               "ride": "Ride", "ride_bell": "Ride bell", "crash": "Crash", "crash2": "Crash 2", "china": "China",
               "splash": "Splash"}
-# Reference GM pitch -> (row, fine name shown in the tooltip)
-GM_ROW = {
-    35: ("kick", "kick"), 36: ("kick", "kick"), 37: ("cross_stick", "cross stick"), 38: ("snare", "snare"), 40: ("snare", "snare"),
-    39: ("snare", "clap"), 42: ("hh_closed", "hh closed"), 44: ("hh_pedal", "hh pedal"), 46: ("hh_open", "hh open"),
-    49: ("crash", "crash"), 57: ("crash2", "crash 2"), 52: ("china", "china"), 55: ("splash", "splash"),
-    51: ("ride", "ride"), 59: ("ride", "ride 2"), 53: ("ride_bell", "ride bell"),
-    48: ("tom_high", "tom high"), 50: ("tom_high", "tom high"), 45: ("tom_mid", "tom mid"), 47: ("tom_mid", "tom mid"),
-    41: ("tom_low", "tom floor"), 43: ("tom_low", "tom floor"),
-}
 MATCH = 0.05
 
 
@@ -115,6 +107,7 @@ def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[d
     map (its bars cover the whole song; the drum notes fill the bars they reach); `detected`: the detector's
     transcription, whose hits the grid is fitted on whatever the version holds."""
     reviewed, model = state["reviewed"], state["model"]
+    imported = revision.version_base(song_dir)["kind"] == "import"
     # drums: "ok", "pending" (no transcription yet: still importing) or "none" (transcribed, nothing found)
     drum_status = "ok" if base.hits else "none" if song.has_transcription(song_dir) else "pending"
     bars = quantize(tr, tm.beats_per_bar, phase=tm.phase, grid_hits=detected.hits) if tr.hits else []
@@ -160,9 +153,11 @@ def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[d
         "reference": reference,
         "reference_title": entry["title"] if entry else None,
         "masks": masks,
+        # the to-confirm checks question the detector's output: an imported version has none
         "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed,
-                                    model, LABEL_NAME, drum_bars, log) if hits else
-                  {"items": [], "templates": None, "decided": {"accepted": 0, "rejected": 0}},
+                                    model, LABEL_NAME, drum_bars, log) if hits and not imported else
+                  {"items": [], "templates": None, "decided": {"accepted": 0, "rejected": 0},
+                   "note": "导入的版本没有待确认项（待确认是针对识别结果的检查）" if imported else None},
         "model_suggestions": len(model),
         "has_drums": drum_status == "ok",
         "drum_status": drum_status,

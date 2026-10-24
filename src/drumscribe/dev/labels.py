@@ -4,29 +4,12 @@ MuseScore files are exported to MIDI (and PDF / MusicXML, for viewing) with the 
 under work/_references/<folder>-<score name>/; the cache is refreshed whenever the score is newer.
 """
 
-import os
-import subprocess
 from pathlib import Path
 
 from ..core.paths import WORK
+from ..parts.drums.importer import MSCORE, ROLL_GAP, SCORE_SUFFIXES, mscore_export as _export  # noqa: F401
 
-MSCORE = Path(os.environ.get("DRUMSCRIBE_MSCORE", "/Applications/MuseScore 4.app/Contents/MacOS/mscore"))
-SCORE_SUFFIXES = (".mscz", ".mscx")
 CACHE = WORK / "_references"
-ROLL_GAP = 0.06  # same-pitch notes closer than this are one roll / tremolo (MuseScore expands them)
-
-
-def _export(score: Path, out: Path) -> Path:
-    if out.exists() and out.stat().st_mtime >= score.stat().st_mtime:
-        return out
-    if not MSCORE.exists():
-        raise FileNotFoundError(f"MuseScore CLI not found at {MSCORE} (set DRUMSCRIBE_MSCORE)")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # MuseScore 4 may crash while shutting down after a successful export, so judge by the output file.
-    subprocess.run([str(MSCORE), "-o", str(out), str(score)], capture_output=True, timeout=300)
-    if not out.exists() or out.stat().st_size == 0 or out.stat().st_mtime < score.stat().st_mtime:
-        raise RuntimeError(f"MuseScore failed to export {score} -> {out}")
-    return out
 
 
 def _cache_dir(ref: Path) -> Path:

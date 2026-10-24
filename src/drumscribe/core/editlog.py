@@ -283,21 +283,31 @@ def redo(song_dir: Path) -> dict:
     return part
 
 
-def create_version(song_dir: Path, name: str) -> str:
-    """A new version: a copy of the active version's ops in effect (its undo history starts empty) on the same
-    base. It becomes active. Returns its id."""
+def check_version_name(song_dir: Path, name: str) -> str:
+    """The name cleaned up; ValueError when it is empty or taken."""
     name = " ".join(name.split())[:60]
     if not name:
         raise ValueError("版本需要一个名字")
+    if any(v["name"] == name for v in versions(song_dir)["versions"]):
+        raise ValueError(f"已经有叫「{name}」的版本了")
+    return name
+
+
+def create_version(song_dir: Path, name: str, base: dict | None = None) -> str:
+    """A new version: a copy of the active version's ops in effect (its undo history starts empty) on the same
+    base, or, given a base, that base with no ops (an imported file). It becomes active. Returns its id."""
     with _lock(song_dir):
+        name = check_version_name(song_dir, name)
         _migrate(song_dir)
         d = versions(song_dir)
-        if any(v["name"] == name for v in d["versions"]):
-            raise ValueError(f"已经有叫「{name}」的版本了")
-        part = load(song_dir)
         vid = uuid.uuid4().hex[:6]
-        _write(edits_path(song_dir, vid), {"ops": part["ops"][: part["head"]], "head": part["head"], "touched": []})
-        base = next(v["base"] for v in d["versions"] if v["id"] == d["active"])
+        if base is None:
+            part = load(song_dir)
+            base = next(v["base"] for v in d["versions"] if v["id"] == d["active"])
+            log = {"ops": part["ops"][: part["head"]], "head": part["head"], "touched": []}
+        else:
+            log = {"ops": [], "head": 0, "touched": []}
+        _write(edits_path(song_dir, vid), log)
         d["versions"].append({"id": vid, "name": name, "created": round(time.time(), 1), "from": d["active"],
                               "base": base})
         d["active"] = vid

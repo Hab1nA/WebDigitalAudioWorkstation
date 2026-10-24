@@ -105,7 +105,7 @@ export function renderReview() {
         <span class="what"><span class="bar">小节 ${barAt(it.t)}</span><span class="kind" style="color:${rvKind(it).color}">${rvKind(it).label}</span><span class="sugg">${rvSuggestion(it)}</span></span>
         <span class="btns"><button data-a="play" title="试听（Enter）">▶</button><button class="acc" data-a="acc" title="接受建议（Y）">✓</button><button class="rej" data-a="rej" title="拒绝建议，保持原样（N）">✕</button></span>
         <span class="note">${fmtTime(it.t)} · ${it.note}</span>
-      </div>`).join("") : `<div class="rvempty">${items.length ? "这一组没有待确认的项目" : "没有待确认的项目"}</div>`}</div>
+      </div>`).join("") : `<div class="rvempty">${items.length ? "这一组没有待确认的项目" : r.note || "没有待确认的项目"}</div>`}</div>
     <div class="rvkeys">↑↓ 选择并试听 · Enter 再听 · Y 接受 · N 拒绝 · Shift+点击勾选一段 · ⌘Z 撤销（批量也是一步）</div>`;
   el.querySelector(".rvitem.sel")?.scrollIntoView({ block: "nearest" });
   redraw();

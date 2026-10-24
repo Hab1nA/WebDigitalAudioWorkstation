@@ -47,8 +47,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-from ...core.editlog import (MAIN, BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid, backup_path, edits_path,  # noqa: F401
-                             grid_state, load, load_tempo, markers, meter_of, push, redo, register_op, save, scaled_beats,
+from ...core.editlog import (MAIN, MARKER_NAME_MAX, BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid,  # noqa: F401
+                             backup_path, check_version_name, create_version, edits_path, grid_state, load, load_tempo, markers, meter_of, push, redo, register_op, save, scaled_beats,
                              song_summary, summary, undo, version_base, versions)
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, LEVEL_FAMILIES, current_label, family_of_label, classify, features_at, levels_at
@@ -234,7 +234,8 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
             _relabel(items[i], op["label"], bool(op.get("teach")))
     items.sort(key=lambda w: w.time)
 
-    taught = {i: w.label for i, w in enumerate(items) if w.taught}
+    # an imported version gets no song-model suggestions: its labels are the file's, not the detector's guesses
+    taught = {i: w.label for i, w in enumerate(items) if w.taught} if not imported else {}
     locked = {i for i, w in enumerate(items) if w.locked}
     F = features_at(song_dir, [w.time for w in items]) if taught else None
     # loudness only matters where a taught label differs from its family's others by it (ghost notes)
