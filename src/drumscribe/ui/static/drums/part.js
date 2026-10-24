@@ -4,8 +4,10 @@
 import { audible } from "../core/audio.js";
 import { $, redraw, S } from "../core/state.js";
 import { buildLanes } from "../core/timeline.js";
+import { copySelection, deleteSelection, duplicate, nudge, paste, reselect, selectAllInView, shiftRows } from "./clip.js";
 import { afterDrumEdit, batchKeys, beforeDrumEdit, beforeDrumPayload, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, setLabel, showSameBars } from "./edit.js";
-import { editorAvailable, initEditor, toggleEditor } from "./editor.js";
+import { editorAvailable, editorOpen, initEditor, toggleEditor } from "./editor.js";
+import { cycleGrid, initGrid } from "./grid.js";
 import { drumChannels, kitReady, loadKit, refreshKitLevels, scheduleNotes, toggleAB } from "./kit.js";
 import { arrangeLanes, editorLanes } from "./lanes.js";
 import { initReview, onReviewKey, renderReview, rvInitState, toggleReview } from "./review.js";
@@ -25,8 +27,7 @@ function init() {
   $("#teach").onchange = (e) => e.target.blur();
   $("#experimental").checked = experimental();
   $("#experimental").onchange = (e) => { e.target.blur(); setExperimental(e.target.checked); if (S.song) { buildLanes(); renderReview(); } };
-  try { $("#snap").checked = localStorage.getItem("drumscribe.snap") !== "0"; } catch {}
-  $("#snap").onchange = (e) => { e.target.blur(); try { localStorage.setItem("drumscribe.snap", e.target.checked ? "1" : "0"); } catch {} };
+  initGrid();
 
   // colours of the reference overlay (only meaningful while it is shown)
   $("#legend").innerHTML = [
@@ -57,17 +58,39 @@ async function onLoad() {
 function onKey(e) {
   const digit = e.code.startsWith("Digit") ? e.code.slice(5) : null;
   if (e.key === "Enter" && S.pendingBatch) { e.preventDefault(); S.pendingBatch(); return true; }
-  if (S.sel.size) { // a selection takes the editing keys: numbers relabel it, Delete removes it (both ask first)
-    if (digit && digit !== "0") {
+  const editing = S.song?.has_drums && editorOpen();
+  const k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey;
+  if (editing && cmd && !e.altKey) { // the editor's clipboard and select-all (the browser's own do nothing here)
+    const act = { a: selectAllInView, c: () => copySelection(), x: () => copySelection(true), d: duplicate,
+                  v: () => paste(S.mouseT ?? S.pos, e.shiftKey) }[k];
+    if (act) { e.preventDefault(); closeLabelMenu(); act(); return true; }
+  }
+  if (editing && !cmd && k === "q") { e.preventDefault(); cycleGrid(e.shiftKey); return true; }
+  if (editing && S.sel.size) { // a selection takes the editing keys
+    if (digit && digit !== "0") { // one hit (clicked): at once; several: say what happens first, Enter applies
       e.preventDefault();
-      const pair = batchKeys().find(([k]) => k === digit);
-      if (pair) confirmBatch(pair[1]);
+      const one = S.sel.size === 1 ? [...S.sel][0] : null;
+      const pair = (one ? labelKeys(one) : batchKeys()).find(([key]) => key === digit);
+      if (pair && one) setLabel(one, pair[1], e.shiftKey);
+      else if (pair) confirmBatch(pair[1]);
       return true;
     }
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); confirmBatch(null); return true; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); closeLabelMenu(); deleteSelection(); return true; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      closeLabelMenu();
+      nudge(e.key === "ArrowRight" ? 1 : -1, { bar: e.shiftKey, fine: e.altKey });
+      return true;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); closeLabelMenu(); shiftRows(e.key === "ArrowDown" ? 1 : -1); return true; }
     if (e.key === "Escape") { e.preventDefault(); if ($("#labelmenu")) closeLabelMenu(); else clearSelection(); return true; }
   }
   if (onReviewKey(e)) { e.preventDefault(); return true; }
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && S.hoverHit && editing) {
+    e.preventDefault();
+    shiftRows(e.key === "ArrowDown" ? 1 : -1, [S.hoverHit]);
+    return true;
+  }
   if (digit && digit !== "0" && S.hoverHit) {
     e.preventDefault();
     const pair = labelKeys(S.hoverHit).find(([k]) => k === digit);
@@ -79,7 +102,6 @@ function onKey(e) {
   if ((e.key === "g" || e.key === "G") && S.hoverHit && experimental()) { e.preventDefault(); findGaps(S.hoverHit); return true; }
   if (e.key === "Escape" && $("#labelmenu")) { closeLabelMenu(); return true; }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
-  const k = e.key.toLowerCase();
   if (k === "r") { toggleReview(); return true; }
   if (k === "b" && experimental()) { showSameBars(); return true; }
   if (k === "a") { toggleAB(); return true; }
@@ -103,5 +125,5 @@ export const drumPart = {
   id: "drums", init, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
   // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
   extraBuffers: () => (kitReady() && audible("synthHits") && S.mix.drums ? ["drums"] : []),
-  beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => refreshKitLevels(), afterEdit: afterDrumEdit,
+  beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => { reselect(); refreshKitLevels(); }, afterEdit: afterDrumEdit,
 };

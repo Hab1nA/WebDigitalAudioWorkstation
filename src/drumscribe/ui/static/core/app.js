@@ -162,7 +162,8 @@ export function init() {
 
   window.addEventListener("keydown", (e) => {
     if (libraryOpen() || e.target.matches?.("input[type=search], input[type=text]")) return;
-    if (e.target.tagName === "SELECT" && e.code !== "Space") return;
+    // a dropdown keeps the focus after it closes: its own keys stay with it, every other key goes to the page
+    if (e.target.tagName === "SELECT" && ["ArrowUp", "ArrowDown", "Enter", "Tab"].includes(e.key)) return;
     if (e.target.tagName === "SELECT") e.target.blur();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redoEdit() : undoEdit(); return; }
     if (PARTS.some((p) => p.onKey?.(e))) return; // a part's keys (drums: relabel, delete, review …)
