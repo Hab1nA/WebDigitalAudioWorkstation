@@ -448,6 +448,9 @@ body.view-library #library { display: block; }
 .rowlabels .gtog { display: inline-block; width: 12px; color: #8a90a0; font-weight: normal; cursor: pointer; }
 .rowlabels .gtog:hover { color: #e6e9f0; }
 .rowlabels .gtog.blank { cursor: inherit; }
+/* a collapsed group: how many kit pieces it holds, as a small badge before the name */
+.rowlabels .gcount { display: inline-block; min-width: 16px; margin-right: 5px; padding: 0 3px; border-radius: var(--r-s); background: #ffffff12;
+  color: var(--muted); font-size: 10px; line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* narrower windows (last in the file, so it wins): button texts go first, then the song title (tooltips still name
    things) */

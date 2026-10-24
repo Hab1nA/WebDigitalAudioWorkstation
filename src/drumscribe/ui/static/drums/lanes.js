@@ -176,7 +176,7 @@ export function editorLanes() {
     const g = groupOf(r), multi = g && g.rows.length > 1;
     const first = multi && (i === 0 || groupOf(S.vrows[i - 1]) !== g);
     const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"} ${groupName(g)}（每种分行显示）">${open ? "▾" : "▸"}</b>`;
-    const text = r.startsWith("g:") ? `${tog(false)}${groupName(g)} <small>${g.rows.length}</small>`
+    const text = r.startsWith("g:") ? `${tog(false)}<small class="gcount" title="这一组有 ${g.rows.length} 种鼓件">${g.rows.length}</small>${groupName(g)}`
       : first ? `${tog(true)}${name(r)}` : `${multi ? '<b class="gtog blank"></b>' : ""}${name(r)}`;
     return `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${rowColor(r)};cursor:pointer">${text}</span>`;
   }).join("");
