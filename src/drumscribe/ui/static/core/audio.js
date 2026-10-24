@@ -17,8 +17,6 @@ export function ensureChannels() {
   const song = S.song;
   // audio tracks start un-muted: route() plays the mix until something inside it is changed
   for (const src of song.sources) channel(src, TRACK_NAME[src] || src, "buffer", { mute: false });
-  if (TRACK_TREE.band.some((s) => song.sources.includes(s))) channel("band", TRACK_NAME.band, "folder", { mute: false });
-  else delete S.mix.band;
   for (const p of PARTS) p.channels?.(channel); // synth playback of each part's MIDI
   channel("click", "节拍器", "click", { vol: 0.5 });
   for (const id of Object.keys(S.mix)) {

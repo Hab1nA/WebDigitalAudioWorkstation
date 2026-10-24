@@ -140,27 +140,24 @@ function buildTempoLane() {
   lane.canvas.addEventListener("mouseleave", () => ($("#tooltip").hidden = true));
 }
 
-// one track of the tree: indented by its depth, with ▸ / ▾ when it is a folder (the mix, the drum stem, "band"). A
-// folder without audio of its own (band) shows its tracks' waveforms on top of each other.
+// One track of the tree, indented by its depth; a folder (the mix, the drum stem) has ▸ / ▾. Open, it shows its own
+// waveform with its tracks below; closed, as in Logic / Studio One, its tracks' waveforms in thin rows stacked in
+// the folder's lane.
+const STACK_ROW = 11; // px per track in a closed folder
 function treeTrack(id, depth = 0) {
-  const kidsHere = (TRACK_TREE[id] || []).filter((k) => S.song.sources.includes(k) || TRACK_TREE[k]?.some((g) => S.song.sources.includes(g)));
-  const own = S.song.sources.includes(id);
-  if (!own && !kidsHere.length) return;
+  if (!S.song.sources.includes(id)) return;
+  const kidsHere = (TRACK_TREE[id] || []).filter((k) => S.song.sources.includes(k));
   const open = kidsHere.length ? treeOpen(id) : null;
-  const height = depth === 0 || id === "drums" ? 56 : depth >= 2 ? 40 : 44;
-  audioTrack(id, height, { depth, open, sum: own ? null : kidsHere });
+  const height = open === false ? Math.max(44, kidsHere.length * STACK_ROW + 6) : depth === 0 ? 56 : depth === 1 ? 40 : 36;
+  audioTrack(id, height, { depth, open, stack: open === false ? kidsHere : null });
   if (open) for (const k of kidsHere) treeTrack(k, depth + 1);
 }
 
-export function audioTrack(src, height, { depth = 0, open = null, sum = null } = {}) {
+export function audioTrack(src, height, { depth = 0, open = null, stack = null } = {}) {
   const fold = open === null ? "" : `<button class="fold" data-fold title="${open ? "收起" : "展开"}：${(TRACK_TREE[src] || []).map((k) => TRACK_NAME[k] || k).join("、")}">${open ? "▾" : "▸"}</button>`;
   const lane = makeLane(`wave d${depth}${open === null ? "" : " folder-track"}`, `<div class="trk">${fold}<span class="name" style="color:${SRC_COLOR[src] || "#d8dbe3"}">${TRACK_NAME[src] || src}</span>
-      ${sum ? "" : `<button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button>`}</div>`,
-    height, (c, w, h) => {
-      if (!sum) { drawWave(c, w, h, src); return; }
-      drawGrid(c, w, h, { beats: false });
-      for (const k of sum) drawWave(c, w, h, k, 0.55);
-    });
+      ${stack ? `<small class="nkids">${stack.length} 轨</small>` : `<button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button>`}</div>`,
+    height, (c, w, h) => (stack ? drawStack(c, w, h, stack) : drawWave(c, w, h, src)));
   lane.label.style.paddingLeft = `${8 + depth * 14}px`;
   const head = document.createElement("div");
   head.className = "trackhead";
@@ -168,8 +165,8 @@ export function audioTrack(src, height, { depth = 0, open = null, sum = null } =
   lane.label.append(head);
   lane.label.querySelector("[data-spec]")?.addEventListener("click", () => toggleSpec(src));
   lane.label.querySelector("[data-fold]")?.addEventListener("click", () => { setFolder(src, !open); buildLanes(); });
-  for (const k of sum || [src]) loadPeaks(k);
-  if (sum) return;
+  for (const k of stack || [src]) loadPeaks(k);
+  if (stack) return;
   if (specShown(src)) {
     makeLane("spec", `<span class="sub">频谱 · ${TRACK_NAME[src] || src}</span>`, src === "mix" || src === "drums" ? 150 : 110,
       (c, w, h) => drawSpec(c, w, h, src));
@@ -188,7 +185,7 @@ export function buildLanes() {
   buildSectionLane();
   buildTempoLane();
   if (song.sources.includes("mix")) treeTrack("mix");
-  else for (const id of ["drums", "band"]) treeTrack(id);
+  else for (const id of TRACK_TREE.mix) treeTrack(id); // no mix: its stems at the top
   for (const p of PARTS) p.arrangeLanes?.(); // MIDI tracks
 
   // ---- MIDI editor
@@ -315,13 +312,38 @@ export function drawRuler(c, w, h) {
   }
 }
 
-export function drawWave(c, w, h, src, alpha = 1) {
-  if (alpha === 1) drawGrid(c, w, h, { beats: false }); // overlaid waveforms (a folder's sum): the caller draws it once
+// a closed folder: each of its tracks' waveform in a thin row, top to bottom in arrange order; every row is scaled
+// to its own loud parts (the peaks are already normalized to the track's single loudest one, which leaves the hats
+// or the toms a hairline at this height)
+export function drawStack(c, w, h, ids) {
+  drawGrid(c, w, h, { beats: false });
+  const rh = (h - 4) / ids.length;
+  ids.forEach((k, i) => {
+    c.save();
+    c.translate(0, 2 + i * rh);
+    if (i) { c.fillStyle = "rgba(255,255,255,0.04)"; c.fillRect(0, 0, w, 1); }
+    drawWave(c, w, rh, k, { grid: false, norm: true });
+    c.restore();
+  });
+}
+
+// a track's loud level (99th percentile of its peaks, 1–127), for drawing it normalized (louder parts clip)
+function peakMax(src) {
+  S.peakMax ||= {};
+  if (!S.peakMax[src]) {
+    const a = Int8Array.from(S.peaks[src], Math.abs).sort();
+    S.peakMax[src] = Math.max(8, a[Math.floor(a.length * 0.99)] || 127);
+  }
+  return S.peakMax[src];
+}
+
+export function drawWave(c, w, h, src, { grid = true, norm = false } = {}) {
+  if (grid) drawGrid(c, w, h, { beats: false });
   const pk = S.peaks[src];
   if (!pk) return;
-  c.globalAlpha = alpha;
+  const full = norm ? peakMax(src) : 127;
   const pps = S.cfg.peaks_per_sec;
-  const mid = h / 2, amp = h / 2 - 2;
+  const mid = h / 2, amp = Math.max(1, h / 2 - (h > 20 ? 2 : 0.5));
   c.fillStyle = SRC_COLOR[src] || "#8fa3c8";
   for (let x = 0; x < w; x++) {
     const a = Math.floor(tOf(x) * pps), b = Math.max(a + 1, Math.floor(tOf(x + 1) * pps));
@@ -332,9 +354,9 @@ export function drawWave(c, w, h, src, alpha = 1) {
       if (pk[i * 2 + 1] > hi) hi = pk[i * 2 + 1];
     }
     if (hi < lo) continue;
-    c.fillRect(x, mid - (hi / 127) * amp, 1, Math.max(1, ((hi - lo) / 127) * amp));
+    const top = Math.min(1, hi / full), bot = Math.max(-1, lo / full);
+    c.fillRect(x, mid - top * amp, 1, Math.max(1, (top - bot) * amp));
   }
-  c.globalAlpha = 1;
 }
 
 export function drawSpec(c, w, h, src) {

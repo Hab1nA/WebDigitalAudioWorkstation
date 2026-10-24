@@ -30,6 +30,7 @@ export async function loadSong(id, { keepView = false } = {}) {
   stop();
   S.songId = id;
   S.peaks = {};
+  S.peakMax = {};
   S.tiles = {};
   S.audio.buffers = {};
   S.audio.loading = {};

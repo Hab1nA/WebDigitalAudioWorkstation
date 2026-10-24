@@ -392,6 +392,7 @@ body.view-library #library { display: block; }
 /* the track tree: tracks inside a folder are indented (label padding) on a slightly darker header */
 .lane.wave.d1 .label { background: #1b1d22; }
 .lane.wave.d2 .label { background: #18191e; }
+.lane.wave .label .nkids { color: var(--muted); font-size: var(--fs-xs); }
 .lane.wave .label .fold { background: none; border: 0; color: var(--muted); padding: 0 2px 0 0; font-size: var(--fs-s); cursor: pointer; }
 .lane.midi .label { background: #1d2230; }
 .abseg { display: inline-flex; }
