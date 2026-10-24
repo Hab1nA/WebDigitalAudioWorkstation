@@ -44,7 +44,8 @@ def _check_tools() -> None:
         raise IngestError(f"服务器缺少 {' / '.join(missing)}，无法读取音频（{INSTALL_FFMPEG}）")
 
 
-def check_disk(path: Path = WORK) -> None:
+def check_disk(path: Path | None = None) -> None:
+    path = WORK if path is None else path  # WORK read at call time (tests point it at a sandbox)
     path.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(path).free / 1e9
     if free < MIN_FREE_GB:

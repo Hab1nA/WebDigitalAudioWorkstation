@@ -23,6 +23,7 @@ KEEP = [
     "docs/viewer.md", "docs/processing.md", "docs/tempo-map.md", "docs/import-risks.md", "docs/install-linux.md",
     "docs/architecture.md",
 ]
+SKIP = ["tests/test_joint.py"]  # tests an experiment (experiments/oneshots/joint.py)
 README = "release/README.md"
 
 
@@ -31,7 +32,7 @@ def git(*args: str, cwd: Path = CHECKOUT) -> str:
 
 
 def kept(name: str) -> bool:
-    return any(name == k or k.endswith("/") and name.startswith(k) for k in KEEP)
+    return name not in SKIP and any(name == k or k.endswith("/") and name.startswith(k) for k in KEEP)
 
 
 def destination() -> Path:
