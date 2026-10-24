@@ -1,9 +1,10 @@
-import { currentTime, minusOne, seek, updateClock } from "./audio.js";
+import { currentTime, minusOne, renderTransport, restart, seek, toggleLoop, updateClock } from "./audio.js";
 import { icon } from "./icons.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, TRACK_NAME, viewSec } from "./state.js";
-import { barIndexAt, barNo, resize } from "./timeline.js";
+import { loopSection, sectionColor, sections } from "./sections.js";
+import { barAt, barIndexAt, barNo, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
 // The active version's score as MusicXML (or, for a version imported from MuseScore, the original score, read-only),
@@ -188,6 +189,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
   sc.noteQ = noteQ;
   sc.noteLoc = new Map();
   sc.ready = true;
+  renderScoreSections();
   sc.lastT0 = S.t0;
   markScoreNotes(sc.marked || []);
   sc.lastPos = null;
@@ -230,6 +232,31 @@ export function markScoreNotes(notes) {
     if (Math.abs(near - q) > 0.13) continue; // not in the score (e.g. quantized away)
     for (const id of byQ.get(near)) if (noteLoc(id) === n.loc) document.getElementById(id)?.classList.add("selnote");
   }
+}
+
+// the loop over the whole bars from quarter qa to quarter qb (either order), shown at once
+function loopBars(qa, qb) {
+  const ms = S.score.measures;
+  const a = measureAtQ(Math.min(qa, qb)), b = measureAtQ(Math.max(qa, qb));
+  const end = ms[ms.indexOf(b) + 1]?.q ?? b.q + 4;
+  S.loop.a = scoreT(a.q);
+  S.loop.b = scoreT(end);
+  S.loop.on = true;
+  renderTransport();
+  redraw();
+  updateScore(true);
+}
+
+// the score head: the loop range (✕ clears it) and the song's sections (click: go there, double-click: loop it)
+function renderLoopInfo() {
+  const el = $("#scoreloopinfo");
+  if (S.loop.a === null) { el.innerHTML = `<span class="hint">拖选小节 = 循环</span>`; return; }
+  el.innerHTML = `<button data-loop="toggle" class="${S.loop.on ? "on" : ""}" title="循环开关（L）；在谱面上拖选另设，Shift+点击伸长">循环 ${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}</button><button data-loop="clear" class="icon" title="清除循环范围">${icon("close")}</button>`;
+}
+
+export function renderScoreSections() {
+  const secs = sections(), cur = secs.find((s) => s.start <= S.pos + 1e-3 && S.pos < s.end);
+  $("#scoresecs").innerHTML = secs.map((s, i) => `<button data-sec="${i}" class="${s === cur ? "cur" : ""}" style="--sec:${sectionColor(s.name)}" title="${s.name}：第 ${barNo(s.bar)} 小节起 · 双击循环这一段">${s.name}</button>`).join("");
 }
 
 function measureAtQ(q) {
@@ -357,6 +384,9 @@ export function updateScore(force = false) {
   sc.lastLoopA = S.loop.a; sc.lastLoopB = S.loop.b; sc.lastLoopOn = S.loop.on;
   if (!sc.measures.length) return;
   const q = scoreQ(pos), { m, x } = scorePos(q);
+  // the current section's button lights up as playback moves through the song
+  const sec = sections().findIndex((s) => s.start <= pos + 1e-3 && pos < s.end);
+  if (sec !== sc.lastSec) { sc.lastSec = sec; for (const b of document.querySelectorAll("#scoresecs [data-sec]")) b.classList.toggle("cur", Number(b.dataset.sec) === sec); }
   const cur = $("#scorecursor"), bar = $("#scorebar"), loop = $("#scoreloop");
   const row = { top: `${m.top}px`, height: `${m.bottom - m.top}px` };
   Object.assign(cur.style, { display: "block", left: `${x - 1}px`, ...row });
@@ -364,6 +394,7 @@ export function updateScore(force = false) {
   const loopKey = S.loop.a === null ? "" : `${S.loop.a}|${S.loop.b}|${S.loop.on}`;
   if (loopKey !== sc.loopKey) {
     sc.loopKey = loopKey;
+    renderLoopInfo();
     loop.innerHTML = S.loop.a === null ? "" : loopBoxes(scoreQ(S.loop.a), scoreQ(S.loop.b));
     Object.assign(loop.style, { display: S.loop.a === null ? "none" : "block", opacity: S.loop.on ? 1 : 0.4 });
   }
@@ -498,8 +529,39 @@ export function initScore() {
     } else if (a === "follow" && S.score?.ready) updateScore(true);
   });
   // click a spot in the score: the playhead jumps there
+  // drag across bars: they become the loop (whole bars, as on the ruler); Shift+click a bar: stretch the loop to it
+  $("#scoreinner").addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || !S.score?.ready || !S.score.measures.length) return;
+    const r0 = $("#scoreinner").getBoundingClientRect();
+    const qOf = (ev) => qAtPoint(ev.clientX - r0.left, ev.clientY - r0.top);
+    const x0 = e.clientX, y0 = e.clientY, q0 = qOf(e);
+    let dragging = false;
+    const move = (ev) => {
+      if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      dragging = true;
+      loopBars(q0, qOf(ev));
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      if (!dragging) return;
+      S.score.dragged = true; // the click that follows is not a seek
+      if (S.playing) seek(S.loop.a);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
   $("#scoreinner").addEventListener("click", (e) => {
     if (!S.score?.ready || !S.score.measures.length) return;
+    if (S.score.dragged) { S.score.dragged = false; return; }
+    if (e.shiftKey) { // stretch the loop (or start one at the playhead's bar) to the clicked bar
+      const r0 = $("#scoreinner").getBoundingClientRect();
+      const q = qAtPoint(e.clientX - r0.left, e.clientY - r0.top);
+      const from = S.loop.a !== null ? (q < scoreQ(S.loop.a) ? scoreQ(S.loop.b) - 1e-3 : scoreQ(S.loop.a)) : scoreQ(S.pos);
+      loopBars(from, q);
+      return;
+    }
     const r = $("#scoreinner").getBoundingClientRect();
     const t = scoreT(qAtPoint(e.clientX - r.left, e.clientY - r.top));
     seek(t);
@@ -528,6 +590,22 @@ export function initScore() {
     resizeTimer = setTimeout(async () => { if (S.scorePage && S.score?.ready) renderScore(await verovio()); }, 250);
   });
   registerPane("score", panel, panel.querySelector(".shead"), () => toggleScore(false));
+  $("#scoreloopinfo").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-loop]")?.dataset.loop;
+    if (a === "toggle") toggleLoop();
+    if (a === "clear") { S.loop = { on: false, a: null, b: null }; if (S.playing) restart(); renderTransport(); redraw(); }
+    updateScore(true);
+  });
+  // sections: click = go there (the score follows), double-click = loop the section
+  $("#scoresecs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sec]");
+    if (!b) return;
+    const s = sections()[Number(b.dataset.sec)];
+    if (e.detail === 2) loopSection(s);
+    else seek(s.start);
+    if (S.score) S.score.manualUntil = 0;
+    updateScore(true);
+  });
   // "去掉…": the stem of the (first) part the score belongs to, muted so one can play along
   const minus = panel.querySelector("[data-minus]");
   minus.dataset.minus = practiceStem();

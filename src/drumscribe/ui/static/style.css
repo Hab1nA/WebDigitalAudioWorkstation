@@ -255,6 +255,15 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #scoreloop, #scorebar, #scorecursor { position: absolute; top: 0; bottom: 0; pointer-events: none; display: none; }
 #scoreloop { left: 0; right: 0; }
 #scoreloop .lp { position: absolute; background: rgba(106, 168, 255, 0.10); border-left: 1px solid rgba(106,168,255,.5); border-right: 1px solid rgba(106,168,255,.5); }
+/* score head: the song's sections (go there / loop them) and the loop range */
+#scoresecs { display: flex; gap: 3px; margin-left: auto; overflow-x: auto; min-width: 0; flex: 0 1 auto; scrollbar-width: none; }
+#scoresecs button { height: 22px !important; padding: 0 8px !important; border-color: transparent !important; background: #ffffff0a !important;
+  color: var(--text) !important; box-shadow: inset 3px 0 0 var(--sec); font-size: var(--fs-xs) !important; flex: 0 0 auto; }
+#scoresecs button.cur { background: color-mix(in srgb, var(--sec) 30%, transparent) !important; }
+#scoresecs button:hover { box-shadow: inset 3px 0 0 var(--sec), 0 0 0 1px var(--sec); }
+#scoreloopinfo { display: inline-flex; gap: 2px; align-items: center; flex: 0 0 auto; }
+#scoreloopinfo button { height: 22px !important; font-size: var(--fs-xs) !important; }
+#scoreinner { user-select: none; }
 #scorepanel.page { position: fixed; left: 0; right: 0; z-index: 40; box-shadow: 0 -4px 24px #0008; }
 #scorepanel.page #scorebody { height: auto !important; flex: 1; min-height: 0; overflow-x: hidden; }
 #scorepanel.page #scoreinner { width: 100%; }

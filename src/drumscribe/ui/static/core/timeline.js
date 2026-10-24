@@ -2,7 +2,7 @@ import { loadPeaks } from "./app.js";
 import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
 import { setGrid } from "./edits.js";
 import { PARTS } from "./parts.js";
-import { placeScorePage, updateScore } from "./score.js";
+import { placeScorePage, renderScoreSections, updateScore } from "./score.js";
 import { buildSectionLane, drawOverview, sizeOverview, updateOverview } from "./sections.js";
 import { $, api, DPR, fmtTime, redraw, S, setStatus, SRC_COLOR, tOf, TRACK_NAME, TRACK_TREE, treeParent, viewSec, xOf } from "./state.js";
 
@@ -199,6 +199,7 @@ export function buildLanes() {
   $("#redo").disabled = !song.edits?.can_redo;
   for (const p of PARTS) p.afterLanes?.();
   updateOverview();
+  if (S.score?.ready) renderScoreSections(); // sections may have changed (they are edit-log ops)
   resize();
 }
 
