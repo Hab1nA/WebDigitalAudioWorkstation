@@ -10,7 +10,7 @@ import { resize } from "./timeline.js";
 // import's alignment). The cursor moves between note onsets within each bar, so it follows the notation rather than
 // a linear time scale.
 
-export const VEROVIO_URL = "https://cdn.jsdelivr.net/npm/verovio@5.2.0/dist/verovio-toolkit-wasm.js";
+export const VEROVIO_URL = "vendor/verovio-toolkit-wasm.js"; // shipped with the app (vendor/README.md): works offline
 export let verovioTk = null;
 
 export function scoreOpen() { return !$("#scorepanel").hidden; }
@@ -22,7 +22,7 @@ export async function verovio() {
       const s = document.createElement("script");
       s.src = VEROVIO_URL;
       s.onload = res;
-      s.onerror = () => rej(new Error("Verovio 加载失败（需要联网一次）"));
+      s.onerror = () => { s.remove(); rej(new Error("Verovio 加载失败")); };
       document.head.append(s);
     });
   }
@@ -76,7 +76,10 @@ export async function loadScore({ reload = false } = {}) {
     $("#scoreinfo").textContent = scoreInfoText(info);
     renderScore(tk);
   } catch (err) {
-    if (S.songId === id) scorePlaceholder(`谱面加载失败：${err.message}`);
+    if (S.songId === id) {
+      scorePlaceholder(`谱面加载失败：${err.message} <button class="retry">重试</button>`);
+      $("#scoresvg .retry").onclick = (e) => { e.stopPropagation(); S.score = null; loadScore(); };
+    }
   }
 }
 
@@ -260,7 +263,8 @@ export function drawNoteheadMarks() {
     use.parentNode.append(el);
   };
   // half / whole notes with an x head: Verovio draws an oval with an x inside (noteheadHalfWithX / WholeWithX), which
-  // reads as a plain half note; MuseScore draws an outlined x. Use the x glyph and hollow it out with a thin white x.
+  // reads as a plain half note; MuseScore draws an outlined x. Use the x glyph and hollow it out with a thin x in the
+  // background colour.
   const xGlyph = document.querySelector('#scoresvg defs symbol[id^="E0A9"]')?.id;
   if (xGlyph) {
     for (const use of document.querySelectorAll('#scoresvg g.notehead use[*|href^="#E0B6"], #scoresvg g.notehead use[*|href^="#E0B5"]')) {
@@ -268,7 +272,7 @@ export function drawNoteheadMarks() {
       use.setAttribute("href", `#${xGlyph}`);
       const b = use.getBBox(), w = b.width, h = b.height, ix = w * 0.2, iy = h * 0.2;
       mark(use, "path", { d: `M${b.x + ix},${b.y + iy}L${b.x + w - ix},${b.y + h - iy}M${b.x + ix},${b.y + h - iy}L${b.x + w - ix},${b.y + iy}`,
-                          stroke: "#fbfaf6", "stroke-width": w * 0.07, "stroke-linecap": "round" });
+                          class: "hollow", "stroke-width": w * 0.07, "stroke-linecap": "round" }); // stroke: the background (style.css)
     }
   }
   for (const use of document.querySelectorAll("#scoresvg g.note.circlex g.notehead use, #scoresvg g.note.slashed g.notehead use, #scoresvg g.note.chinahat g.notehead use")) {
@@ -379,6 +383,13 @@ export async function setScorePage(on) {
   }
 }
 
+// dark score (light notes, the UI's colours) by default; "纸面" shows it black on paper
+function setPaper(on) {
+  $("#scorepanel").classList.toggle("paper", on);
+  $("#scorepanel [data-a=paper]").classList.toggle("on", on);
+  try { localStorage.setItem("drumscribe.scorepaper", on ? "1" : "0"); } catch {}
+}
+
 function setFit(on) {
   S.scoreFit = on;
   $("#scorepanel [data-a=fit]").classList.toggle("on", on);
@@ -394,6 +405,7 @@ export function initScore() {
     const h = Number(localStorage.getItem("drumscribe.scoreh"));
     if (h) setScoreHeight(h);
     setFit(localStorage.getItem("drumscribe.scorefit") !== "0"); // fit to height by default
+    setPaper(localStorage.getItem("drumscribe.scorepaper") === "1");
   } catch { S.scoreScale = 36; S.pageScale = 45; setFit(true); }
   // drag the top edge to change the height; with fit-to-height the score is re-engraved when you let go
   $("#score-resize").addEventListener("mousedown", (e) => {
@@ -429,6 +441,8 @@ export function initScore() {
       if (S.score?.ready) renderScore(await verovio());
     } else if (a === "page") {
       setScorePage(!S.scorePage);
+    } else if (a === "paper") {
+      setPaper(!$("#scorepanel").classList.contains("paper"));
     } else if (a === "fit") {
       setFit(!S.scoreFit);
       if (S.score?.ready) renderScore(await verovio());

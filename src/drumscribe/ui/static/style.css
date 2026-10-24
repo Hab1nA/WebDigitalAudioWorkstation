@@ -190,7 +190,15 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #scorepanel .stitle { color: var(--text); }
 #scorepanel button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px;
   padding: 0 8px; font: inherit; cursor: pointer; }
-#scorebody { overflow-x: auto; overflow-y: auto; background: #fbfaf6; height: 170px; }
+/* dark score by default: Verovio draws in "currentColor" / the inherited fill, so the ink colour is set on the svg;
+   "纸面" (.paper) is black on paper. The hollow x noteheads are cut out in the background colour. */
+#scorepanel { --score-bg: #1f2126; --score-ink: #c9cdd6; }
+#scorepanel.paper { --score-bg: #fbfaf6; --score-ink: #000; }
+#scorebody { overflow-x: auto; overflow-y: auto; background: var(--score-bg); height: 170px; }
+#scoresvg svg { color: var(--score-ink); fill: var(--score-ink); }
+#scoresvg .hollow { stroke: var(--score-bg); }
+#scorepanel:not(.paper) #scorenums span { color: #7d8394; }
+#scorepanel:not(.paper) #scoresvg .placeholder { color: var(--muted); }
 #score-resize { height: 5px; margin-top: -3px; cursor: ns-resize; }
 #score-resize:hover { background: var(--accent); }
 #scorepanel .shead button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
