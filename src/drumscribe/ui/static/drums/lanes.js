@@ -8,7 +8,7 @@ import { drawSnapGrid, gridSnap } from "./grid.js";
 import { toggleEditor } from "./editor.js";
 import { buildKit, kitButtons, setAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
-import { experimental, groupOf, groupOpen, ROW_COLOR, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
+import { experimental, groupName, groupOf, groupOpen, labelName, ROW_COLOR, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
 import { buildTemplateLane } from "./templates.js";
 
 export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
@@ -140,11 +140,11 @@ export function hoverRoll(lane, e) {
   if (S.hoverHit !== h) { S.hoverHit = h || null; redraw(); }
   const lines = [];
   if (h) {
-    const name = S.song.label_names[h.label] || h.label;
+    const name = labelName(h.label);
     const src = { taught: "你改的（作为样本）", set: "你改的（只改这一下）", added: "你添加的", moved: "你移动过",
                   model: "本曲模型改判", base: "识别结果", imported: "导入的" }[h.source];
     lines.push(`${h.source === "imported" ? "导入" : "识别"}  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}`);
-    lines.push(`      单击选中 · 右键改类别 · 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除${canFindSimilar(h) ? " · F 找相似" : ""} · G 找漏检`);
+    lines.push(`      单击选中 · 右键改类别 · 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${labelName(l)}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除${canFindSimilar(h) ? " · F 找相似" : ""} · G 找漏检`);
   }
   const rv = rvOpen() ? rvItems().find((it) => visRow(rvRow(it)) === row && Math.abs(it.t - t) < tol) : null;
   if (rv) lines.push(`待确认  ${(RV_KIND[rv.kind]?.label || rv.kind)}：${rvSuggestion(rv)} · ${rv.note}`);
@@ -178,12 +178,12 @@ export function editorLanes() {
   const rowAt = (y) => Math.max(0, Math.min(S.vrows.length - 1, Math.floor((y - 2) / rowH)));
   const rowLabels = document.createElement("div");
   rowLabels.className = "rowlabels";
-  const name = (r) => S.song.label_names[r] || r; // the server's names: the same in the roll, menus, list and samples
+  const name = labelName; // the same names in the roll, menus, list and samples
   rowLabels.innerHTML = S.vrows.map((r, i) => {
     const g = groupOf(r), multi = g && g.rows.length > 1;
     const first = multi && (i === 0 || groupOf(S.vrows[i - 1]) !== g);
-    const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"}${g.name}（各种${g.name}分行显示）">${open ? "▾" : "▸"}</b>`;
-    const text = r.startsWith("g:") ? `${tog(false)}${g.name} <small>${g.rows.length}</small>`
+    const tog = (open) => `<b class="gtog" data-toggle="${g.id}" title="${open ? "收起" : "展开"} ${groupName(g)}（每种分行显示）">${open ? "▾" : "▸"}</b>`;
+    const text = r.startsWith("g:") ? `${tog(false)}${groupName(g)} <small>${g.rows.length}</small>`
       : first ? `${tog(true)}${name(r)}` : `${multi ? '<b class="gtog blank"></b>' : ""}${name(r)}`;
     return `<span data-row="${r}" title="点击：选中这一行在视图里的所有音（Shift 加选）" style="height:${rowH}px;color:${rowColor(r)};cursor:pointer">${text}</span>`;
   }).join("");

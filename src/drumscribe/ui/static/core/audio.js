@@ -274,8 +274,7 @@ export function updateClock() {
   $("#lcdtempo").textContent = `${bpm ? Math.round(bpm) : "–"} BPM · ${S.song.grid.beats_per_bar}/4`;
   // the printed score may number bars differently (e.g. a bar before the audio starts): say so
   const sb = S.score?.ready ? scoreBarAt(S.pos) : null;
-  $("#lcd").classList.toggle("other", !!sb && sb !== n);
-  $("#lcd").dataset.score = sb && sb !== n ? `谱面第 ${sb} 小节` : "";
+  $("#lcdscore").textContent = sb && sb !== n ? `谱 ${sb}` : "";
 }
 
 export function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }

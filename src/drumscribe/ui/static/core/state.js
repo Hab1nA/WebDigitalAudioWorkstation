@@ -11,7 +11,7 @@ export const LABEL_W = 150;
 export const INSTR = ["vocals", "guitar", "bass", "piano", "other"];
 export const STEM_TRACKS = [...INSTR, "drums"]; // together they add up to the mix: "minus one" plays all but one
 export const TRACK_NAME = { mix: "原曲", vocals: "人声", guitar: "吉他", bass: "贝斯", piano: "键盘", other: "其他", drums: "鼓轨",
-  kick: "底鼓", snare: "军鼓", toms: "嗵鼓", hh: "踩镲", ride: "Ride", crash: "Crash" };
+  kick: "Kick", snare: "Snare", toms: "Toms", hh: "Hi-Hat", ride: "Ride", crash: "Crash" }; // kit pieces: English, as in the editor
 export const SRC_COLOR = { mix: "#8fa3c8", vocals: "#e58fd0", guitar: "#f0a35e", bass: "#7fd6a8", piano: "#b9a6ff",
   other: "#a8b3c4", drums: "#6aa8ff", kick: "#ff5f8f", snare: "#ff8a65", toms: "#a070f0",
   hh: "#4aa8e8", ride: "#e8a33d", crash: "#f5c542" };

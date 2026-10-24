@@ -5,7 +5,7 @@ import { barAt, resize } from "../core/timeline.js";
 import { toggleEditor } from "./editor.js";
 import { icon } from "../core/icons.js";
 import { playSnippets, sampleTimes, samplesHTML } from "./edit.js";
-import { experimental, EXPERIMENTAL_KINDS, setTeach, teachOn } from "./rows.js";
+import { experimental, EXPERIMENTAL_KINDS, labelName, setTeach, teachOn } from "./rows.js";
 import { onTemplateButton } from "./templates.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
@@ -65,8 +65,8 @@ export function toggleReview(force) {
 }
 
 export function rvSuggestion(it) {
-  const name = S.song.label_names[it.label] || it.label;
-  if (it.action === "relabel") return `${S.song.label_names[it.from] || it.from} → ${name}`;
+  const name = labelName(it.label);
+  if (it.action === "relabel") return `${labelName(it.from)} → ${name}`;
   return it.action === "add" ? `加一个 ${name}？` : `删掉这个 ${name}？`;
 }
 

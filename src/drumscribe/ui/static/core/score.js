@@ -439,7 +439,9 @@ export async function setScorePage(on) {
 // dark score (light notes, the UI's colours) by default; "纸面" shows it black on paper
 function setPaper(on) {
   $("#scorepanel").classList.toggle("paper", on);
-  $("#scorepanel [data-a=paper]").classList.toggle("on", on);
+  const b = $("#scorepanel [data-a=paper]");
+  b.innerHTML = icon(on ? "sun" : "moon");
+  b.title = on ? "谱面：亮色（白纸黑字）· 点击切到暗色" : "谱面：暗色（和界面一致）· 点击切到亮色";
   try { localStorage.setItem("drumscribe.scorepaper", on ? "1" : "0"); } catch {}
 }
 

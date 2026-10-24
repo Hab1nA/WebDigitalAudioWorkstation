@@ -7,11 +7,11 @@ import { editOp } from "../core/edits.js";
 import { $, S, setStatus, tOf } from "../core/state.js";
 import { setSelection } from "./edit.js";
 import { barOfBeat, barStartBeat, beatPos, gridLabel, gridSnap, snapOn, stepAt, timeAt } from "./grid.js";
-import { teachOn, visRow } from "./rows.js";
+import { labelName, teachOn, visRow } from "./rows.js";
 
 const SAME = 0.025; // s: two strokes of one kit piece this close are one stroke detected twice
 const r4 = (t) => Math.round(t * 10000) / 10000;
-const names = (l) => S.song.label_names[l] || l;
+const names = labelName;
 let clip = null; // {hits: [{label, db, u}], bars}: bar offset from the first bar, beats from that bar's line
 
 export const selectedHits = () => [...S.sel].sort((a, b) => a.t - b.t);

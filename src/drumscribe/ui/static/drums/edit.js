@@ -5,7 +5,7 @@ import { markScoreNotes } from "../core/score.js";
 import { $, fmtTime, postJSON, redraw, S, setStatus, viewSec } from "../core/state.js";
 import { toggleEditor } from "./editor.js";
 import { showSimilarGroup } from "./review.js";
-import { experimental, STAFF_LOC, teachOn } from "./rows.js";
+import { experimental, familyName, groupName, labelName, STAFF_LOC, teachOn } from "./rows.js";
 
 // ------------------------------------------------------------------ sound samples
 
@@ -19,12 +19,12 @@ export function labelKeys(hit) {
 
 // the menu's "any other kit piece" part: every label not listed above it, one line per family (data-l buttons)
 function otherLabels(listed, cur = null, count = null) {
-  const fams = S.song.groups.map((g) => [g.name, g.rows.filter((l) => !listed.includes(l))]).filter(([, ls]) => ls.length);
+  const fams = S.song.groups.map((g) => [groupName(g), g.rows.filter((l) => !listed.includes(l))]).filter(([, ls]) => ls.length);
   if (!fams.length) return "";
   return `<div class="msub">改成其他鼓件（也可以 ↑ ↓ 换行）</div>` + fams.map(([name, ls]) => `<div class="mfam"><span>${name}</span>` +
     ls.map((l) => {
       const n = count ? count(l) : 1;
-      return `<button data-l="${l}" class="${l === cur ? "cur" : ""}" ${n ? "" : "disabled"} title="${count ? `改 ${n} 个` : ""}">${S.song.label_names[l]}</button>`;
+      return `<button data-l="${l}" class="${l === cur ? "cur" : ""}" ${n ? "" : "disabled"} title="${count ? `改 ${n} 个` : ""}">${labelName(l)}</button>`;
     }).join("") + `</div>`).join("");
 }
 
@@ -54,12 +54,12 @@ export function setLabel(hit, label, invertTeach = false) {
   const teach = teachOn() !== invertTeach;
   if (S.sel.has(hit)) { S.reselect = [{ t: hit.t, label }]; S.reselectSoft = S.softSel; } // it stays selected
   editOp({ op: "label", t: hit.t, family: hit.family, label, teach },
-    `${S.song.label_names[label]}${teach ? "（作为样本）" : "（只改这一下）"}`);
+    `${labelName(label)}${teach ? "（作为样本）" : "（只改这一下）"}`);
 }
 
 export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family }, "已删除"); }
 // add a kit piece at t: on the grid (or free) as it is, else the server snaps it to the nearest onset
-export function addHit(label, t, grid) { editOp({ op: "add", t, label, snap: !grid }, `已添加 ${S.song.label_names[label]}`); }
+export function addHit(label, t, grid) { editOp({ op: "add", t, label, snap: !grid }, `已添加 ${labelName(label)}`); }
 export function openLabelMenu(hit, x, y) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
@@ -68,7 +68,7 @@ export function openLabelMenu(hit, x, y) {
   m.id = "labelmenu";
   m.innerHTML = `<div class="mhead">${fmtTime(hit.t)} · ${teach ? "作为样本" : "只改这一下"}（Shift+点击反转）</div>` +
     labelKeys(hit).map(([k, l]) =>
-      `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
+      `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${labelName(l)}</button>`).join("") +
     otherLabels(labelKeys(hit).map(([, l]) => l)) +
     `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">${icon("speaker")}试听这一下</button>` +
     (experimental() && canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>找相似</button>` : "") +
@@ -130,7 +130,7 @@ function selectionStatus() {
   setStatus(S.sel.size ? `已选 ${S.sel.size} 个音（${selBreakdown()}）· ← → 按网格移动（⇧ 一小节）· ↑ ↓ 换行 · 数字键改类别 · ⌘C ⌘D 复制 · Delete 删除 · Esc 取消选择` : "");
 }
 
-const names = (l) => S.song.label_names[l] || l;
+const names = labelName;
 
 function selBreakdown() {
   const c = {};
@@ -208,8 +208,8 @@ export const canFindSimilar = (hit) => ["cymbal", "hihat", "tom"].includes(hit.f
 export async function findSimilar(hit) {
   if (!canFindSimilar(hit)) { setStatus("找相似只支持镲片 / 开镲和嗵鼓"); return; }
   closeLabelMenu();
-  setStatus(`找和 ${S.song.label_names[hit.label]}（${fmtTime(hit.t)}）相似的音…（第一次要算几秒）`);
-  await applyPayload(() => postJSON("/similar", { t: hit.t, family: hit.family }), `已列出和 ${S.song.label_names[hit.label]} 最像的音`);
+  setStatus(`找和 ${labelName(hit.label)}（${fmtTime(hit.t)}）相似的音…（第一次要算几秒）`);
+  await applyPayload(() => postJSON("/similar", { t: hit.t, family: hit.family }), `已列出和 ${labelName(hit.label)} 最像的音`);
   showSimilarGroup();
 }
 
@@ -217,8 +217,8 @@ export async function findSimilar(hit) {
 // user just added) go into the to-confirm list; accepted ones join the search, so the list re-ranks as you confirm
 export async function findGaps(hit) {
   closeLabelMenu();
-  setStatus(`找像 ${S.song.label_names[hit.label]}（${fmtTime(hit.t)}）的漏检…（第一次要算几秒）`);
-  await applyPayload(() => postJSON("/gaps", { t: hit.t, label: hit.label }), `已列出可能漏掉的 ${S.song.label_names[hit.label]}`);
+  setStatus(`找像 ${labelName(hit.label)}（${fmtTime(hit.t)}）的漏检…（第一次要算几秒）`);
+  await applyPayload(() => postJSON("/gaps", { t: hit.t, label: hit.label }), `已列出可能漏掉的 ${labelName(hit.label)}`);
   showSimilarGroup("gap");
 }
 
@@ -234,9 +234,9 @@ export function openAddMenu(row, t, x, y, grid = false) {
   const m = document.createElement("div");
   m.id = "labelmenu";
   m.innerHTML = `<div class="mhead">${fmtTime(t)} · 在这里添加一个音（${grid ? "在网格上" : "会吸附到最近的起音"}）</div>` +
-    labels.map((l) => `<button data-l="${l}" class="${l === label ? "cur" : ""}">＋ ${S.song.label_names[l]}</button>`).join("") +
+    labels.map((l) => `<button data-l="${l}" class="${l === label ? "cur" : ""}">＋ ${labelName(l)}</button>`).join("") +
     `<div class="msub">其他鼓件</div><div class="mfam">` +
-    others.map((l) => `<button data-l="${l}">＋ ${S.song.label_names[l]}</button>`).join("") + `</div>` +
+    others.map((l) => `<button data-l="${l}">＋ ${labelName(l)}</button>`).join("") + `</div>` +
     `<button data-play="1">${icon("speaker")}试听这里</button>`;
   placeMenu(m, x, y);
   m.onclick = (e) => {
@@ -279,10 +279,10 @@ export function samplesHTML() {
   const song = S.song;
   const by = sampleTimes();
   const chips = Object.entries(song.vocab).filter(([f]) => f !== "kick").map(([fam, labels]) =>
-    `<div class="sfam"><span class="fam">${{ snare: "军鼓", tom: "嗵鼓", hihat: "踩镲", cymbal: "镲片" }[fam]}</span>` +
+    `<div class="sfam"><span class="fam">${familyName(fam)}</span>` +
     labels.map((l) => {
       const n = (by[l] || []).length;
-      return `<button class="chip ${n ? "has" : ""}" data-samples="${l}" ${n ? "" : "disabled"} title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${song.label_names[l]} <b>${n}</b></button>`;
+      return `<button class="chip ${n ? "has" : ""}" data-samples="${l}" ${n ? "" : "disabled"} title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${labelName(l)} <b>${n}</b></button>`;
     }).join("") + `</div>`).join("");
   const total = Object.values(by).reduce((a, x) => a + x.length, 0);
   return { total, html: `<label class="rvnote" title="开：改一个音的类别时，它也成为本曲模型的样本；模型据此重判同一类的其他音，结果只作为建议列在这里，不会自己改。关：只改这一下。数字键 / 菜单加 Shift 临时反转"><input type="checkbox" data-a="teach" ${teachOn() ? "checked" : ""}> 改类别时让本曲模型学习</label>${chips}

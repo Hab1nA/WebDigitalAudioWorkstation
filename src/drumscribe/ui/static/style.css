@@ -60,7 +60,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #barclock { font: 600 19px ui-monospace, "SF Mono", Menlo, monospace; color: #e8ecf4; min-width: 64px; }
 #lcd .lcdsub { display: flex; flex-direction: column; font-size: var(--fs-xs); line-height: 1.25; color: var(--muted); }
 #clock { color: var(--text); }
-#lcd.other::after { content: attr(data-score); position: absolute; left: 12px; bottom: -15px; font-size: var(--fs-xs); color: #f0b43c; }
+#lcdscore { font-size: var(--fs-xs); color: #f0b43c; border: 1px solid #f0b43c55; border-radius: var(--r-s); padding: 0 4px; margin-left: -4px; }
+#lcdscore:empty { display: none; }
 #loopinfo { color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-s); min-width: 0; }
 #loopinfo:empty { display: none; }
 
@@ -136,7 +137,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #labelmenu button:disabled { opacity: 0.4; cursor: default; }
 #labelmenu .msub { color: var(--muted); font-size: var(--fs-xs); padding: 4px 8px 2px; border-top: 1px solid var(--line); margin-top: 2px; }
 #labelmenu .mfam { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; padding: 0 4px; max-width: 300px; }
-#labelmenu .mfam span { color: var(--muted); font-size: var(--fs-xs); width: 30px; }
+#labelmenu .mfam span { color: var(--muted); font-size: var(--fs-xs); width: 54px; }
 #labelmenu .mfam button { padding: 2px 6px; font-size: var(--fs-s); }
 kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-s); padding: 0 4px; }
 .lane.samples .label { padding: 5px 8px; }
@@ -217,7 +218,7 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #review .rvsamples summary { color: var(--muted); font-size: var(--fs-xs); cursor: pointer; }
 #review .rvsamples[open] { display: flex; flex-direction: column; gap: 4px; }
 #review .rvsamples .sfam { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-#review .rvsamples .fam { width: 30px; margin: 0; }
+#review .rvsamples .fam { width: 54px; margin: 0; }
 #review .rvsamples .chip { border-radius: 10px; }
 #review .rvitem { display: grid; grid-template-columns: 18px 1fr auto; gap: 2px 6px; padding: 5px 10px; border-bottom: 1px solid #ffffff0a;
   cursor: pointer; align-items: center; }
@@ -258,7 +259,9 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #scorepanel.page #score-resize, #scorepanel.page [data-a=fit] { display: none; }
 #scorepanel.page #scoresvg g.mNum { display: none; }
 #scorepanel.page #scorenums span.rownum { width: 40px; text-align: right; font-size: var(--fs-s); }
-#scorebar { background: rgba(255, 196, 0, 0.16); }
+/* the current bar: soft edges, and it glides to the next bar instead of jumping */
+#scorebar { background: linear-gradient(90deg, rgba(255, 196, 0, 0) 0, rgba(255, 196, 0, 0.14) 14px, rgba(255, 196, 0, 0.14) calc(100% - 14px), rgba(255, 196, 0, 0) 100%);
+  transition: left 0.18s ease-out, width 0.18s ease-out, top 0.25s ease-out, height 0.25s ease-out; }
 #scorecursor { width: 2px; background: #e5484d; }
 #scorenums { position: absolute; top: 2px; left: 0; pointer-events: none; }
 #scorenums span { position: absolute; font: var(--fs-xs) -apple-system, sans-serif; color: #8a8270; }
@@ -292,7 +295,12 @@ body.view-library #library { display: block; }
 .libcard .cbadges { display: flex; gap: 6px; min-height: 0; }
 .libcard .badge { font-size: var(--fs-xs); border-radius: var(--r-s); padding: 0 6px; border: 1px solid; }
 .libcard .badge.warn { color: #f0b43c; border-color: #f0b43c66; }
-.libcard .cfacts { color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.libcard .cfacts { color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; display: flex; gap: 0; }
+.libcard .cfacts .bpm:not(:empty)::before { content: "·"; margin: 0 6px; }
+/* list view: duration and tempo in their own right-aligned columns */
+.libgrid.list .cfacts { display: grid; grid-template-columns: 52px 72px; column-gap: 12px; }
+.libgrid.list .cfacts span { text-align: right; }
+.libgrid.list .cfacts .bpm::before { content: none !important; }
 .libcard .cchips { display: flex; gap: 4px; flex-wrap: wrap; }
 .libcard .chip { cursor: default; }
 .libcard .chip.on { color: var(--text); border-color: #6aa8ff88; }
@@ -312,7 +320,7 @@ body.view-library #library { display: block; }
 .libgrid.list { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .libgrid.list .libhdr, .libgrid.list .libcard {
   display: grid; column-gap: 16px; align-items: center; padding: 8px 14px;
-  grid-template-columns: minmax(220px, 2.4fr) 170px 200px minmax(170px, 1.6fr) 120px;
+  grid-template-columns: minmax(220px, 2.4fr) 140px 200px minmax(170px, 1.6fr) 120px;
   grid-template-areas: "title facts chips prog date" "cid facts chips prog date" "badges facts chips prog date"; }
 .libgrid.list .libhdr { color: var(--muted); font-size: var(--fs-xs); background: var(--panel-2); border-bottom: 1px solid var(--line);
   grid-template-areas: "title facts chips prog date"; }

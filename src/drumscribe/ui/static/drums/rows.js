@@ -6,6 +6,19 @@ export const ROW_COLOR = {
   tom_high: "#c58cff", tom_mid: "#a070f0", tom_low: "#7a55d6",
   snare: "#ff8a65", snare_ghost: "#c9806a", cross_stick: "#ffb38a", kick: "#ff5f8f",
 };
+// Kit-piece and group names: English everywhere in the interface (as on a DAW's drum map), whatever the server's
+// label_names say
+export const LABEL_EN = {
+  kick: "Kick", snare: "Snare", snare_ghost: "Ghost", cross_stick: "Cross Stick",
+  tom_high: "High Tom", tom_mid: "Mid Tom", tom_low: "Floor Tom",
+  hh_closed: "Closed HH", hh_open: "Open HH", hh_pedal: "Pedal HH",
+  ride: "Ride", ride_bell: "Ride Bell", crash: "Crash", crash2: "Crash 2", china: "China", splash: "Splash",
+};
+export const GROUP_EN = { cymbal: "Cymbals", hihat: "Hi-Hat", tom: "Toms", snare: "Snare", kick: "Kick" };
+export const labelName = (l) => LABEL_EN[l] || S.song?.label_names?.[l] || l;
+export const groupName = (g) => GROUP_EN[g.id] || g.name;
+export const familyName = (fam) => GROUP_EN[fam] || fam;
+
 // where each label sits on the drum staff (Verovio's @loc: 0 = bottom line, E4), as the MusicXML export writes it
 // (export.py XML_NOTE): ties a notehead in the score to the label(s) it can be
 export const STAFF_LOC = {

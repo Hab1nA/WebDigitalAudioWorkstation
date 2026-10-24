@@ -1,5 +1,6 @@
 import { applyMixer, audible, ensureCtx, gainNode, renderMixer } from "../core/audio.js";
 import { api, getJSON, S, setStatus } from "../core/state.js";
+import { labelName } from "./rows.js";
 
 export const kitReady = () => !!(S.kit && S.kit.song === S.songId && S.kit.meta && S.kit.decoded);
 
@@ -50,7 +51,7 @@ export async function buildKit(single = false) {
     S.kit = null;
     await loadKit(k);
     const labs = Object.keys(k.kit.labels);
-    setStatus(`本曲采样完成（${single ? "每层取最典型的一下" : "每层取几十下的中值"}）：${labs.length} 种鼓（${labs.map((l) => S.song.label_names[l] || l).join("、")}），"鼓 MIDI" 现在用这些声音播放`);
+    setStatus(`本曲采样完成（${single ? "每层取最典型的一下" : "每层取几十下的中值"}）：${labs.length} 种鼓（${labs.map((l) => labelName(l)).join("、")}），"鼓 MIDI" 现在用这些声音播放`);
     const c = S.mix.synthHits;
     if (c && c.mute) { c.mute = false; applyMixer(); }
   } catch (e) { setStatus(`取样失败：${e.message}`); }
