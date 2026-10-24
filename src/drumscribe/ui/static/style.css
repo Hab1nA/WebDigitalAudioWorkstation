@@ -298,6 +298,11 @@ body.view-library #library { display: block; }
 .libcard .chip.on { color: var(--text); border-color: #6aa8ff88; }
 .libcard .cprog { color: var(--muted); font-size: var(--fs-s); margin-top: auto; }
 .libcard .cprog .pending { color: #f0b43c; white-space: nowrap; }
+.libcard .cprog { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.state { font-size: var(--fs-xs); border-radius: 10px; padding: 0 8px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.state.ok { color: var(--ok); border-color: #4fd08a66; }
+.state.busy { color: var(--accent); border-color: #6aa8ff66; }
+.state.bad { color: #ff8a8a; border-color: #ff8a8a66; }
 .libcard .cdate { display: none; color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
 .libview { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .libview button { background: var(--panel-2); color: var(--muted); border: none; padding: 3px 10px; font: inherit; font-size: var(--fs-s); cursor: pointer; }

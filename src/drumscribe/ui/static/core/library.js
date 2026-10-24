@@ -40,14 +40,13 @@ export function initLibrary({ onOpen }) {
       <label class="libsort">排序 <select id="libsort">${Object.entries(SORTS).map(([k, [n]]) =>
         `<option value="${k}" ${k === L.sort ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <span class="libview" role="group" aria-label="显示方式">
-        <button data-view="grid" title="网格">▦ 网格</button><button data-view="list" title="列表">☰ 列表</button>
+        <button data-view="grid" title="网格">网格</button><button data-view="list" title="列表">列表</button>
       </span>
       <span style="flex:1"></span>
       <label class="libadv" title="显示每一步用的算法；在工作区的「处理」面板里可以换算法重跑"><input id="libadv" type="checkbox"> 高级</label>
-      <label class="libimport">＋ 导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aac,.ogg,.opus,.aiff,.aif" multiple hidden></label>
+      <label class="libimport">导入音频<input id="libfile" type="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aac,.ogg,.opus,.aiff,.aif" multiple hidden></label>
     </div>
-    <p class="libhint">把音频文件拖到这里也可以导入（mp3 / m4a / flac / wav / ogg / aiff，单曲最长 12 分钟）。导入后在后台依次处理：
-      节拍几十秒就好，之后就可以打开练习；分轨约为歌曲时长的 1.2 倍，鼓谱细节再差不多同样长，处理好的部分会自动加进来。</p>
+    <p class="libhint" title="mp3 / m4a / flac / wav / ogg / aiff，单曲最长 12 分钟。导入后在后台依次处理：节拍几十秒就好，之后就可以打开练习；分轨约为歌曲时长的 1.2 倍，鼓谱细节再差不多同样长，处理好的部分会自动加进来">导入一首歌（或把音频文件拖进来），几十秒后就能打开练习，分轨和鼓谱在后台处理好后自动加进来。</p>
     <p class="libloc" id="libloc"></p>
     <div id="libnotice"></div>
     <div id="libqueue"></div>
@@ -182,9 +181,11 @@ function cardHTML(s) {
     : failed ? `<span class="pending">导入没有完成${list.find((x) => x.task?.error) ? `：${esc(list.find((x) => x.task?.error).task.error)}` : ""}</span>` : null;
   const tools = `${failed && !s.broken ? `<button class="crename" data-process="${esc(s.id)}" title="重新处理这首歌">${icon("retry")}</button>` : ""}
     ${!busy ? `<button class="crename" data-delete="${esc(s.id)}" title="删除这首歌（移到回收站）">${icon("trash")}</button>` : ""}`;
-  const chips = chipsHTML(list);
+  // the processing steps only while they matter (running, failed) or with 「高级」; otherwise the card says what
+  // the song is ready for
+  const chips = advanced() || busy || failed ? chipsHTML(list) : "";
   const facts = [fmtDur(s.duration), st?.bpm ? `${st.bpm} BPM` : null, st ? `${st.bars} 小节` : null].filter(Boolean).join(" · ");
-  const progress = "";
+  const progress = readiness(s, st, busy);
   return `<div class="libcard ${busy && !openable ? "busy" : ""} ${failed ? "failed" : ""}" data-song="${esc(s.id)}" tabindex="0">
     <div class="ctitle"><span>${esc(titleOf(s))}</span>${openable && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">${icon("rename")}</button>` : ""}${tools}</div>
     ${titleOf(s) !== s.id && !s.imported ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
@@ -192,8 +193,17 @@ function cardHTML(s) {
     <div class="cfacts">${facts || "&nbsp;"}</div>
     <div class="cchips">${chips}</div>
     <div class="cdate" title="${L.sort === "created" ? "导入时间" : "最近修改"}">${fmtDate(L.sort === "created" ? s.created : s.touched)}</div>
-    <div class="cprog">${prog ?? progress}${!prog && st?.review ? `<span class="pending">待确认 ${st.review}</span>` : ""}&nbsp;</div>
+    <div class="cprog">${prog ? `<span class="state ${busy ? "busy" : "bad"}">${busy ? "处理中" : "失败"}</span>${prog}` : progress}</div>
   </div>`;
+}
+
+// what a finished (or partly finished) song can be used for, as a status pill and the next step
+function readiness(s, st, busy) {
+  const drums = s.stages?.transcription;
+  if (busy) return `<span class="state busy">可播放</span>${drums ? "鼓谱更新中" : "鼓谱生成中…"}`;
+  if (!drums) return `<span class="state">可播放</span>${s.settings?.drums === false ? "没有做鼓谱" : "没有鼓谱"}`;
+  if (st?.review) return `<span class="state ok">可校对</span><span class="pending">待确认 ${st.review}</span>`;
+  return `<span class="state ok">可校对</span>${s.edits?.ops ? `改过 ${s.edits.ops} 处` : ""}`;
 }
 
 function renderSongs() {
@@ -203,7 +213,7 @@ function renderSongs() {
   $("#libsongs").className = list ? "libgrid list" : "libgrid";
   for (const b of document.querySelectorAll("#library [data-view]")) b.classList.toggle("on", b.dataset.view === L.view);
   const head = list ? `<div class="libhdr"><span class="h-title">名称</span><span class="h-facts">时长 · 速度 · 小节</span>
-    <span class="h-chips">处理</span><span class="h-prog">待确认</span><span class="h-date">${L.sort === "created" ? "导入时间" : "最近修改"}</span></div>` : "";
+    <span class="h-chips">处理</span><span class="h-prog">状态</span><span class="h-date">${L.sort === "created" ? "导入时间" : "最近修改"}</span></div>` : "";
   $("#libsongs").innerHTML = songs.length ? head + songs.map(cardHTML).join("")
     : `<p class="libhint">${L.songs.length ? "没有匹配的曲目" : "还没有曲目：导入一个音频文件开始"}</p>`;
 }
