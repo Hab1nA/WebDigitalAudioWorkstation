@@ -1,7 +1,7 @@
 import { seek } from "../core/audio.js";
 import { editOp } from "../core/edits.js";
 import { $, fmtTime, redraw, S, tOf, xOf } from "../core/state.js";
-import { audioTrack, barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
+import { audioTrack, barAt, buildLanes, drawGrid, folderLane, folderOpen, makeLane } from "../core/timeline.js";
 import { dragSelection, ghostsOf, moveOne, rowLabel } from "./clip.js";
 import { buildSampleLane, canFindSimilar, clearSelection, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
 import { drawSnapGrid, gridSnap } from "./grid.js";
@@ -150,10 +150,8 @@ export function arrangeLanes() {
   if (song.has_drums) midiTrack();
   const stems = STEMS.filter((s) => song.sources.includes(s));
   if (stems.length) {
-    const folder = makeLane("folder", `<button class="fold" title="展开 / 收起鼓内部分离出的子轨">${S.showStems ? "▾" : "▸"} 鼓内子轨 <small>${stems.length}</small></button>`, 0, () => {});
-    folder.canvas.remove();
-    folder.label.querySelector(".fold").onclick = () => { S.showStems = !S.showStems; buildLanes(); };
-    if (S.showStems) for (const src of stems) audioTrack(src, 40);
+    folderLane("stems", "鼓内子轨", stems.length, "底鼓、军鼓、嗵鼓、踩镲、Ride、Crash 分开的子轨：展开 / 收起");
+    if (folderOpen("stems")) for (const src of stems) audioTrack(src, 40);
   }
 }
 

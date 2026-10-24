@@ -324,9 +324,12 @@ body.view-library #library { display: block; }
   border: 1px solid var(--line); border-radius: 3px; }
 .lane.tempo .label .tbtns button.hint { border-color: #f0b43c; color: #f0b43c; box-shadow: 0 0 0 1px #f0b43c66; }
 .lane.tempo canvas { cursor: pointer; }
+.lane.tempo .label .fold { background: none; border: 0; color: var(--muted); padding: 0; font-size: 12px; cursor: pointer; }
+.lane.tempo.closed .label { padding: 0 8px; }
+.lane.tempo.closed .label .name { font-weight: 500; }
 .lane.spec .label { justify-content: flex-start; padding-top: 4px; }
 .lane.spec .label .sub { color: var(--muted); font-size: 11px; }
-.lane.folder .label { flex: 1; padding: 2px 8px; flex-direction: row; background: #1b1d23; }
+.lane.folder .label { flex: 1; padding: 2px 8px; flex-direction: row; justify-content: flex-start; background: #1b1d23; }
 .lane.folder .fold { background: none !important; border: 0 !important; color: var(--muted) !important; font-size: 12px !important; padding: 0 !important; cursor: pointer; }
 .lane.folder .fold small { color: var(--muted); }
 .lane.midi .label { background: #1d2230; }

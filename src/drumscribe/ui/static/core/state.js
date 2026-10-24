@@ -18,7 +18,7 @@ export const SRC_COLOR = { mix: "#8fa3c8", vocals: "#e58fd0", guitar: "#f0a35e",
 export const S = {
   cfg: null, song: null, songId: null, dirty: true,
   t0: 0, pps: 120,
-  pos: 0, playing: false, follow: true, showStems: false,
+  pos: 0, playing: false, follow: true,
   peaks: {}, tiles: {}, lanes: [],
   sel: new Set(),      // selected hits in the MIDI editor (box-select)
   box: null,           // box being dragged: {x0, y0, x1, y1, add}

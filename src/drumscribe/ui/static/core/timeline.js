@@ -41,6 +41,24 @@ function toggleSpec(src) {
   buildLanes();
 }
 
+// folder tracks in the arrange view (a header row; its tracks follow it while open), open / closed remembered
+export function folderOpen(id) {
+  if (!S.folders) {
+    try { S.folders = JSON.parse(localStorage.getItem("drumscribe.folders") || "null"); } catch {}
+    S.folders ||= {};
+  }
+  return !!S.folders[id];
+}
+const saveFolders = () => { try { localStorage.setItem("drumscribe.folders", JSON.stringify(S.folders)); } catch {} };
+
+export function folderLane(id, name, count, title) {
+  const open = folderOpen(id);
+  const lane = makeLane("folder", `<button class="fold" title="${title}">${open ? "▾" : "▸"} ${name} <small>${count}</small></button>`, 0, () => {});
+  lane.canvas.remove();
+  lane.label.querySelector(".fold").onclick = () => { S.folders[id] = !open; saveFolders(); buildLanes(); };
+  return lane;
+}
+
 function makeRuler() {
   const ruler = makeLane("ruler", `<span class="name">小节</span>`, 26, drawRuler);
   // click = seek; drag = loop region. Tracked on the window so the pointer may leave the ruler while dragging.
@@ -75,9 +93,18 @@ function tempoButton(key, text, title, hinted) {
   return `<button data-g="${key}" class="${hinted ? "hint" : ""}" title="${tip}">${text}</button>`;
 }
 
+// The tempo track (a global track, as in a DAW): one thin row with the tempo and meter; opened, the corrections
+// (÷2 ×2, bar line ±1 beat, meter). A suggested ×2 / ÷2 shows on the closed row too.
 function buildTempoLane() {
-  const g = S.song.grid;
-  const lane = makeLane("tempo", `<div class="trk"><span class="name">速度</span><span class="bpm">${g.bpm ?? "–"}</span></div>
+  const g = S.song.grid, open = folderOpen("tempo");
+  const head = `<button class="fold" data-fold title="${open ? "收起" : "展开"}速度轨：修正速度倍半、小节线、拍号">${open ? "▾" : "▸"}</button>
+    <span class="name">速度</span><span class="bpm">${g.bpm ?? "–"} · ${g.beats_per_bar}/4</span>${!open && g.hint ? `<button class="tbtn hint" data-fold title="${g.hint.why}">可能是 ${g.hint.bpm}?</button>` : ""}`;
+  if (!open) {
+    const lane = makeLane("tempo closed", `<div class="trk">${head}</div>`, 22, drawTempo);
+    lane.label.onclick = (e) => { if (e.target.closest("[data-fold]")) { S.folders.tempo = true; saveFolders(); buildLanes(); } };
+    return;
+  }
+  const lane = makeLane("tempo", `<div class="trk">${head}</div>
     <div class="tbtns">
       ${tempoButton("half", "÷2", "速度减半（把识别出的拍子两拍并一拍）", g.hint?.factor === 0.5)}${tempoButton("double", "×2", "速度加倍（每拍中间插一拍）", g.hint?.factor === 2)}
       <button data-g="left" title="小节线左移一拍">◀|</button><button data-g="right" title="小节线右移一拍">|▶</button>
@@ -86,6 +113,7 @@ function buildTempoLane() {
       </select>
     </div>`, 50, drawTempo);
   lane.label.onclick = (e) => {
+    if (e.target.closest("[data-fold]")) { S.folders.tempo = false; saveFolders(); buildLanes(); return; }
     const a = e.target.closest("[data-g]")?.dataset.g;
     if (!a) return;
     const scale = g.scale || 1, shift = g.bar_shift || 0, n = g.beats_per_bar || 4;
@@ -139,15 +167,20 @@ export function buildLanes() {
   S.lanes = [];
   const song = S.song;
 
-  // ---- arrange view
+  // ---- arrange view: the mix and the drums first; the other stems in a folder, closed by default
   S.laneParent = $("#lanes");
   makeRuler();
   buildSectionLane();
   buildTempoLane();
   if (song.sources.includes("mix")) audioTrack("mix", 56);
-  for (const src of INSTR.filter((s) => song.sources.includes(s))) audioTrack(src, 44);
   if (song.sources.includes("drums")) audioTrack("drums", 56);
   for (const p of PARTS) p.arrangeLanes?.(); // MIDI tracks, kit-piece stems …
+  const instr = INSTR.filter((s) => song.sources.includes(s));
+  if (instr.length) {
+    const open = folderOpen("instr");
+    folderLane("instr", "伴奏分轨", instr.length, "人声、吉他、贝斯、键盘、其他：展开 / 收起");
+    if (open) for (const src of instr) audioTrack(src, 44);
+  }
 
   // ---- MIDI editor
   S.laneParent = $("#editorlanes");
