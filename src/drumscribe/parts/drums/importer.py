@@ -9,8 +9,10 @@ quarter notes (from the file's ticks, so its tempo map does not matter) becomes 
     beat = quarter * ratio + offset          ratio 1, 2 or 1/2 (the file's tempo is the grid's, double or half)
 
 and that beat's time on the grid (interpolated between beats) is the note's audio time. ratio and the whole-beat
-offset are searched: the pair under which most notes land on a detected hit of their family. Each note is then
-snapped to the nearest onset in the drum stem (the grid is smooth, the playing is not).
+offset are searched: the pair under which most notes land on a detected hit of their family. The notes stay on the
+grid: a score is notation, and the grid is within a few ms of the playing (median 4-7 ms on the dev data set, ~13 ms
+on a loosely played song). Snapping each note to the strongest onset nearby was worse: a quiet hi-hat went to a
+louder neighbour, 20-37 ms off.
 
 The import folder (imports/<id>/ in the song):
     source.<ext>        the file as uploaded
@@ -25,8 +27,6 @@ import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable
-
 import numpy as np
 
 from .events import Hit, Transcription
@@ -209,11 +209,10 @@ class Result:
         return "；".join(parts)
 
 
-def import_file(src: Path, name: str, out: Path, grid_beats: list[float], detected: list[Hit],
-                snap: Callable[[float], float] | None = None) -> Result:
+def import_file(src: Path, name: str, out: Path, grid_beats: list[float], detected: list[Hit]) -> Result:
     """Read `src` (saved in the import folder `out`; `name`: the uploaded file name), put its notes on the song
-    (`grid_beats`: the song's beat times; `detected`: the detector's hits, to align on; `snap`: onset snapping) and
-    write the import folder. Raises ImportFailed for a file we cannot use."""
+    (`grid_beats`: the song's beat times; `detected`: the detector's hits, to align on) and write the import
+    folder. Raises ImportFailed for a file we cannot use."""
     suffix = Path(name).suffix.lower()
     if suffix not in SUFFIXES:
         raise ImportFailed(f"只能导入 MIDI（.mid）或 MuseScore（.mscz / .mscx）文件")
@@ -248,8 +247,7 @@ def import_file(src: Path, name: str, out: Path, grid_beats: list[float], detect
     times = beat_time(grid, quarters * a.ratio + a.offset)
     hits = []
     for t, (q, lab, v) in zip(times, kept):
-        t = float(snap(float(t)) if snap else t)
-        hits.append(Hit(round(t, 4), COARSE_OF_LABEL[lab], int(v), 1.0, fine=lab))
+        hits.append(Hit(round(float(t), 4), COARSE_OF_LABEL[lab], int(v), 1.0, fine=lab))
     hits.sort(key=lambda h: h.time)
     qt = beat_time(grid, np.arange(int(np.ceil(end_q)) + 65) * a.ratio + a.offset)
     res = Result(name, kind, len(hits), unmapped, a, marks_skipped=why, quarter_times=[round(float(t), 4) for t in qt],

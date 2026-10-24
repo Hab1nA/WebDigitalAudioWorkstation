@@ -342,14 +342,7 @@ def import_as_version(d: Path, file: Path, fname: str, vname: str) -> str:
         shutil.copyfile(file, src)
         p = data.song_payload(d)
         grid = [b for bar in p["bars"] for b in bar["beats"]] + ([p["bars"][-1]["end"]] if p["bars"] else [])
-        try:
-            from .samples import drum_stem
-
-            drum_stem(d)
-            snap = lambda t: _snap_onset(d, t)  # noqa: E731
-        except Exception:  # no drum stem yet: keep the grid times
-            snap = None
-        res = importer.import_file(src, fname, out, grid, data.detector_transcription(d).hits, snap)
+        res = importer.import_file(src, fname, out, grid, data.detector_transcription(d).hits)
         revision.create_version(d, vname, {"kind": "import", "dir": f"imports/{iid}"})
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)
