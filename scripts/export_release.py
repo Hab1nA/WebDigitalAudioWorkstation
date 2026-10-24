@@ -1,0 +1,72 @@
+"""Export a clean copy of the program for other people: python-export/<date>/drumscribe (python-export/ is git-ignored).
+
+    python scripts/export_release.py            # the last commit (uncommitted changes are not exported)
+
+What goes in is a list (KEEP), not "everything but": the dev data set, experiments, notes to ourselves and the
+experiment write-ups stay here. The copy gets its own git repository with one commit, and the README of release/.
+Each export is a new folder (a second one the same day: <date>-2), so older ones stay as they were.
+"""
+
+import datetime
+import io
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+CHECKOUT = Path(__file__).resolve().parents[1]
+OUT = CHECKOUT / "python-export"
+
+KEEP = [
+    "src/", "tests/", "pyproject.toml", "uv.lock", ".python-version", ".gitignore",
+    "data/cymbal_clf.joblib",  # the fine step's model (2 KB); the other data/ files are experiments
+    "docs/viewer.md", "docs/processing.md", "docs/tempo-map.md", "docs/import-risks.md", "docs/install-linux.md",
+    "docs/architecture.md",
+]
+README = "release/README.md"
+
+
+def git(*args: str, cwd: Path = CHECKOUT) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def kept(name: str) -> bool:
+    return any(name == k or k.endswith("/") and name.startswith(k) for k in KEEP)
+
+
+def destination() -> Path:
+    day = datetime.date.today().isoformat()
+    n, d = 1, OUT / day
+    while d.exists():
+        n += 1
+        d = OUT / f"{day}-{n}"
+    return d / "drumscribe"
+
+
+def main() -> None:
+    commit = git("rev-parse", "--short", "HEAD").strip()
+    if git("status", "--porcelain", "--untracked-files=no").strip():
+        print("注意：有没提交的改动，导出的是最后一次提交", commit, file=sys.stderr)
+    dest = destination()
+    dest.mkdir(parents=True)
+    archive = subprocess.run(["git", "archive", "HEAD"], cwd=CHECKOUT, check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        members = [m for m in tar.getmembers() if m.isfile() and kept(m.name)]
+        missing = [k for k in KEEP if not any(kept(m.name) and m.name.startswith(k) for m in members)]
+        if missing:
+            sys.exit(f"这些文件不在最后一次提交里：{missing}")
+        tar.extractall(dest, members=members, filter="data")
+        readme = tar.extractfile(README).read().decode()
+    date = git("log", "-1", "--format=%cs").strip()
+    (dest / "README.md").write_text(readme + f"\n---\n导出自开发仓库的提交 `{commit}`（{date}）。\n")
+
+    git("init", "-q", "-b", "main", cwd=dest)
+    git("add", "-A", cwd=dest)
+    git("add", "-f", "data/cymbal_clf.joblib", cwd=dest)  # data/ is git-ignored (models downloaded by hand go there)
+    git("commit", "-q", "-m", f"drumscribe（导出自 {commit}）", cwd=dest)
+    n = len(git("ls-files", cwd=dest).splitlines())
+    print(f"{dest}\n{n} 个文件，导出自 {commit}")
+
+
+if __name__ == "__main__":
+    main()

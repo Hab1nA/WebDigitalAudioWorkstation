@@ -8,7 +8,9 @@ Two places:
     $DRUMSCRIBE_LIBRARY                  (the server's --library sets it, ui/__main__.py)
     $DRUMSCRIBE_ROOT                     older setting: its work/ folder
     ~/.config/drumscribe/config.json     {"library": ...}: the last --library given
-    <checkout>/work                      default
+    default (default_library)            <checkout>/work when it exists (the dev checkout), else ~/Music/drumscribe
+                                         (~/drumscribe without a ~/Music): an exported copy keeps no songs, so a
+                                         newer copy finds the same library
 
 The values are read once, at import: set the environment before importing anything of drumscribe (ui/__main__.py
 does for --library); the import jobs inherit it.
@@ -50,7 +52,14 @@ def _library(checkout: Path) -> tuple[Path, str]:
     lib = read_config().get("library")
     if lib:
         return Path(lib).expanduser().resolve(), str(CONFIG)
-    return checkout / "work", "default"
+    return default_library(checkout), "default"
+
+
+def default_library(checkout: Path) -> Path:
+    if (checkout / "work").is_dir():
+        return checkout / "work"
+    music = Path.home() / "Music"
+    return music / "drumscribe" if music.is_dir() else Path.home() / "drumscribe"
 
 
 CHECKOUT = _checkout()

@@ -39,7 +39,14 @@ class PathsTest(unittest.TestCase):
 
     def test_default(self):
         work, src, _ = where(XDG_CONFIG_HOME=str(self.cfg))
-        self.assertEqual((work, src), (str(paths.CHECKOUT / "work"), "default"))
+        self.assertEqual((work, src), (str(paths.default_library(paths.CHECKOUT)), "default"))
+
+    def test_default_without_work_folder(self):
+        # an exported copy has no work/: the library goes to the home folder, outside the program
+        lib = paths.default_library(self.tmp)
+        self.assertIn(lib, (Path.home() / "Music" / "drumscribe", Path.home() / "drumscribe"))
+        (self.tmp / "work").mkdir()
+        self.assertEqual(paths.default_library(self.tmp), self.tmp / "work")
 
     def test_check_library(self):
         self.assertIsNone(paths.check_library(self.tmp / "new"))  # created: its parent exists
