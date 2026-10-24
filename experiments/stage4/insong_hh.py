@@ -35,6 +35,7 @@ with contextlib.redirect_stdout(io.StringIO()):
 from drumscribe.dev.analyze import load_reference, unmasked
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.parts.drums.substems import load_substems, split_drums
+from drumscribe.dev import fine_train
 from drumscribe.parts.drums.timbre import fine
 from drumscribe.parts.drums.timbre.features import hit_features, snippet
 
@@ -63,7 +64,7 @@ def song_data(song):
     y = np.array([ref_fine(ref, rt, h.time, HH) for h in ev], dtype=object)
     paths = split_drums(work / "drums.BS-Roformer-SW.wav", work / "drumsep")
     Fc = fine.cymbal_features(ev, load_substems(paths, fine.SR))
-    Xtr, ytr, _, _ = fine._training_rows(song, Transcription.load(work / "transcription.BS-Roformer-SW.json"), paths)
+    Xtr, ytr, _, _ = fine_train._training_rows(song, Transcription.load(work / "transcription.BS-Roformer-SW.json"), paths)
     return dict(X=X, y=y, decay=decay, gap=gap[sel], Fc=Fc, train=(Xtr, ytr))
 
 

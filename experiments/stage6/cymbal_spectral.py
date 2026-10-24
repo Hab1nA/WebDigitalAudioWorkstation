@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from drumscribe.dev.analyze import load_reference, unmasked  # noqa: E402
 from drumscribe.parts.drums.events import Transcription  # noqa: E402
 from drumscribe.parts.drums.substems import load_substems, split_drums  # noqa: E402
-from drumscribe.parts.drums.timbre.fine import GM_CYMBAL, SR, _ref_label, cymbal_features, make_cymbal_model  # noqa: E402
+from drumscribe.dev.fine_train import _ref_label  # noqa: E402
+from drumscribe.parts.drums.timbre.fine import GM_CYMBAL, SR, cymbal_features, make_cymbal_model  # noqa: E402
 
 HOP = 110  # 5 ms at 22050
 CACHE = Path("experiments/stage6/cache")

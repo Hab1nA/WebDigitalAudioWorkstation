@@ -715,7 +715,6 @@ dependencies = [
     { name = "fastapi" },
     { name = "librosa", version = "0.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "librosa", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "mir-eval" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pillow" },
@@ -729,6 +728,11 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "mir-eval" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "adtof-pytorch", git = "https://github.com/xavriley/ADTOF-pytorch?rev=85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9" },
@@ -737,7 +741,7 @@ requires-dist = [
     { name = "demucs", specifier = ">=4.0.1" },
     { name = "fastapi", specifier = ">=0.143.0" },
     { name = "librosa", specifier = ">=0.11.0" },
-    { name = "mir-eval", specifier = ">=0.8.2" },
+    { name = "mir-eval", marker = "extra == 'dev'", specifier = ">=0.8.2" },
     { name = "numpy", specifier = ">=2.4.6" },
     { name = "pillow", specifier = ">=12.3.0" },
     { name = "pretty-midi", specifier = ">=0.2.11.post0" },
@@ -748,6 +752,7 @@ requires-dist = [
     { name = "torchaudio", specifier = ">=2.4,<2.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
+provides-extras = ["dev"]
 
 [[package]]
 name = "einops"

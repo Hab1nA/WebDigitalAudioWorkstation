@@ -35,7 +35,7 @@ cd /Users/andy/dev/python/drum-transcriber
 .venv/bin/python -m drumscribe.ui --library /Volumes/硬盘/曲目库   # 曲目库换位置（会被记住；--library default 回到 work/）
 DRUMSCRIBE_LIBRARY=/某目录 XDG_CONFIG_HOME=/临时目录 .venv/bin/python -m drumscribe.ui --port 8767   # 沙盒：不记住、不碰用户的配置
 .venv/bin/python -m drumscribe.dev.benchmark             # 9 首评测 → docs/benchmark-report.md
-.venv/bin/python -m drumscribe.parts.drums.timbre.fine loso      # 镲片 / 嗵鼓细分留一首验证
+.venv/bin/python -m drumscribe.dev.fine_train loso      # 镲片 / 嗵鼓细分留一首验证
 .venv/bin/python experiments/labels/compare_versions.py <id> <旧谱> <新谱>   # 标注版本对比
 ```
 

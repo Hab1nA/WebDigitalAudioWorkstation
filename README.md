@@ -9,7 +9,7 @@
 
 ## 用法
 ```bash
-uv sync                      # 依赖；另需 `brew install ffmpeg rubberband lilypond`（lilypond 只用于 PDF）
+uv sync --extra dev          # 依赖（--extra dev：评测 / 实验用的 mir_eval；只用程序本身就 uv sync）；另需 `brew install ffmpeg rubberband lilypond`（lilypond 只用于 PDF）
 .venv/bin/python -m drumscribe.doctor                              # 环境自检：GPU、模型权重、外部命令、曲目库
 .venv/bin/python -m drumscribe.ui                                  # 网页界面 http://127.0.0.1:8765
 .venv/bin/python -m drumscribe.ui --library /Volumes/硬盘/曲目库     # 曲目库放到别处（会被记住；--library default 回到 work/）
@@ -17,10 +17,10 @@ uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<so
 uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（~1 分钟，镲片较差）
 uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使用外部分好的鼓轨
 uv run drumscribe "song.flac" --adt-input mix   # 用原曲而不是鼓 stem 做转录（对比用）
-uv run python -m drumscribe.dev.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
-uv run python -m drumscribe.dev.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
-uv run python -m drumscribe.parts.drums.timbre.fine train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
-uv run python -m drumscribe.parts.drums.timbre.fine loso    # 留一首验证细分效果
+uv run --extra dev python -m drumscribe.dev.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
+uv run --extra dev python -m drumscribe.dev.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
+uv run --extra dev python -m drumscribe.dev.fine_train train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
+uv run --extra dev python -m drumscribe.dev.fine_train loso    # 留一首验证细分效果
 .venv/bin/python scripts/export_release.py   # 给别人用的干净副本 -> python-export/<日期>/drumscribe（只含最后一次提交；docs/release/ 里的文件放到副本根目录）
 ```
 

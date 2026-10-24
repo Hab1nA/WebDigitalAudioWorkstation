@@ -5,7 +5,7 @@ uv run python -m drumscribe.ui          # http://127.0.0.1:8765
 ```
 
 读取 `work/` 下已经跑过流水线的歌曲（不会重新跑模型）。开发数据集的参考谱（`benchmark/songs.json`）不在界面里：
-评测用 `python -m drumscribe.dev.reference`；要在界面里看某份谱，就在那首歌里「导入 MIDI / MuseScore」。
+评测在开发仓库里做（`python -m drumscribe.dev.reference`，要先 `uv sync --extra dev`）；要在界面里看某份谱，就在那首歌里「导入 MIDI / MuseScore」。
 
 ## 曲目库（首页）
 

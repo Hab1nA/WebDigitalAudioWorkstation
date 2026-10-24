@@ -23,9 +23,11 @@ parts/drums/   鼓声部
   revision.py    鼓的编辑操作（注册进 editlog）和重放
   quantize.py export.py               量化、MIDI / MusicXML / LilyPond
   samples.py review.py templates.py gaps.py samebars.py similar.py oneshots.py tempo_hint.py
-  view.py        给前端的鼓数据（编辑器行、击打、音符、待确认、参考谱、谱面）
+  view.py        给前端的鼓数据（编辑器行、击打、音符、待确认、谱面）
+  importer.py    导入 MIDI / MuseScore 作为版本（按拍对齐）
   api.py         鼓的接口（APIRouter，挂在 /api/songs/<id>/ 下）+ drum_op（/edits 里鼓的操作）
-dev/           评测与数据集工具（参考谱、benchmark、音色库训练），运行时只在有参考谱时懒加载
+dev/           评测与数据集工具（参考谱、benchmark、音色库训练），只在开发仓库里：程序本身不 import 它，导出的副本里没有；
+               依赖是可选安装项 dev（uv sync --extra dev）
 ui/
   server.py      核心接口：曲目库、导入、任务、处理步骤、歌曲、音频 / 变速 / 波形 / 频谱、编辑日志
   data.py        拼装：歌曲（core）+ 各声部（parts/*/view.py）；旧名字原样重新导出给实验脚本

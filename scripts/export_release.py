@@ -3,7 +3,8 @@
     python scripts/export_release.py            # the last commit (uncommitted changes are not exported)
 
 What goes in is a list (KEEP), not "everything but": the dev data set, experiments, notes to ourselves and the
-experiment write-ups stay here. The copy gets its own git repository with one commit. Documents written for the
+experiment write-ups stay here, and so do the development tools (src/drumscribe/dev/: benchmark, evaluation; their
+dependencies are the "dev" extra, uv sync --extra dev). Nothing outside dev/ imports it. The copy gets its own git repository with one commit. Documents written for the
 people using the copy (its README …) live in docs/release/ here and go to the copy's top folder.
 Each export is a new folder (a second one the same day: <date>-2), so older ones stay as they were.
 """
@@ -24,7 +25,10 @@ KEEP = [
     "docs/viewer.md", "docs/processing.md", "docs/tempo-map.md", "docs/import-risks.md", "docs/install-linux.md",
     "docs/architecture.md",
 ]
-SKIP = ["tests/test_joint.py"]  # tests an experiment (experiments/oneshots/joint.py)
+SKIP = [
+    "tests/test_joint.py",  # tests an experiment (experiments/oneshots/joint.py)
+    "src/drumscribe/dev/",  # development tools, see the docstring
+]
 RELEASE_DOCS = "docs/release/"  # -> the copy's top folder: docs/release/README.md -> README.md
 
 
@@ -32,8 +36,12 @@ def git(*args: str, cwd: Path = CHECKOUT) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
+def listed(name: str, paths: list[str]) -> bool:
+    return any(name == k or k.endswith("/") and name.startswith(k) for k in paths)
+
+
 def kept(name: str) -> bool:
-    return name not in SKIP and any(name == k or k.endswith("/") and name.startswith(k) for k in KEEP)
+    return listed(name, KEEP) and not listed(name, SKIP)
 
 
 def destination() -> Path:

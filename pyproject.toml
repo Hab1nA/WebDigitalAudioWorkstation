@@ -11,7 +11,6 @@ dependencies = [
     "demucs>=4.0.1",
     "fastapi>=0.143.0",
     "librosa>=0.11.0",
-    "mir-eval>=0.8.2",
     "numpy>=2.4.6",
     "pillow>=12.3.0",
     "pretty-midi>=0.2.11.post0",
@@ -22,6 +21,11 @@ dependencies = [
     "torchaudio>=2.4,<2.9",
     "uvicorn[standard]>=0.54.0",
 ]
+
+[project.optional-dependencies]
+# the development tools (src/drumscribe/dev/: benchmark, evaluation against reference scores) and experiments/;
+# the program itself does not need them: uv sync --extra dev (pip install -e ".[dev]")
+dev = ["mir-eval>=0.8.2"]
 
 [project.scripts]
 drumscribe = "drumscribe.cli:main"

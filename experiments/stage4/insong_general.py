@@ -31,6 +31,7 @@ with contextlib.redirect_stdout(io.StringIO()):
 from drumscribe.dev.analyze import load_reference, unmasked
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.parts.drums.substems import load_substems, split_drums
+from drumscribe.dev import fine_train
 from drumscribe.parts.drums.timbre import fine
 from drumscribe.parts.drums.timbre.features import SR, hit_features, snippet
 
@@ -139,7 +140,7 @@ def main():
     for s in songs:
         work = Path("work") / Path(s["audio"]).stem
         tr = Transcription.load(work / "transcription.BS-Roformer-SW.json")
-        X, y, _, _ = fine._training_rows(s, tr, split_drums(work / "drums.BS-Roformer-SW.wav", work / "drumsep"))
+        X, y, _, _ = fine_train._training_rows(s, tr, split_drums(work / "drums.BS-Roformer-SW.wav", work / "drumsep"))
         cymbal_rows[s["title"]] = (X, y)
     cols = ["prior", "random-5", "random-10", "active-10", "active-20", "combo-10", "combo-20"]
     for fam in FAMILIES:

@@ -142,5 +142,5 @@ final2  8f810c0a44d3a979b0372b00fa61b4e3f83a8f2a6d963c7791b9d4852cdd1abc
 | `core/song.py` `st_birthtime` | 已经有 `getattr` 兜底：Linux 上退回到最早的转录文件时间 / mtime（新导入的歌都有 `song.json` 的 `created`，不受影响） |
 | `core/paths.py` `/Volumes` 检查 | 只在路径以 `/Volumes/` 开头时生效，Linux 上不触发 |
 | `core/steps.py` `fcntl.flock` | Linux 可用（WSL 下曲目库别放 `/mnt/c`） |
-| `dev/labels.py` MuseScore 路径 | 只有开发评测用；可以用 `DRUMSCRIBE_MSCORE` 覆盖 |
+| `parts/drums/importer.py` MuseScore 路径 | 导入 `.mscz` 时用（macOS 默认路径）；Linux 上用 `DRUMSCRIBE_MSCORE` 指定，没有就先在 MuseScore 里导出 MIDI 再导入 |
 | ffmpeg | 导入、变速编码要用，audio-separator 启动时也检查；缺失时的提示按平台写 brew / apt |
