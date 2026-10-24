@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -30,6 +31,9 @@ SOURCE = "source.flac"
 SONG_JSON = "song.json"
 
 
+INSTALL_FFMPEG = "brew install ffmpeg" if sys.platform == "darwin" else "sudo apt install ffmpeg"
+
+
 class IngestError(ValueError):
     """A file we cannot use; the message is shown to the user as is."""
 
@@ -37,7 +41,7 @@ class IngestError(ValueError):
 def _check_tools() -> None:
     missing = [t for t in ("ffmpeg", "ffprobe") if shutil.which(t) is None]
     if missing:
-        raise IngestError(f"服务器缺少 {' / '.join(missing)}，无法读取音频（brew install ffmpeg）")
+        raise IngestError(f"服务器缺少 {' / '.join(missing)}，无法读取音频（{INSTALL_FFMPEG}）")
 
 
 def check_disk(path: Path = WORK) -> None:

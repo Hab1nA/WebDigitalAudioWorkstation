@@ -8,11 +8,7 @@ import torch
 from demucs.apply import apply_model
 from demucs.pretrained import get_model
 
-
-def _device() -> str:
-    if torch.backends.mps.is_available():
-        return "mps"
-    return "cuda" if torch.cuda.is_available() else "cpu"
+from .device import apply_to_separator, device
 
 
 MODEL_DIR = Path.home() / ".cache" / "audio-separator"
@@ -24,6 +20,7 @@ def _separate_uvr(audio_path: Path, out_path: Path, model_file: str) -> Path:
     # Keep all stems next to the output (multi-stem models ignore output_single_stem).
     stem_dir = out_path.parent / f"stems.{Path(model_file).stem}"
     sep = Separator(output_dir=str(stem_dir), model_file_dir=str(MODEL_DIR), output_format="WAV", output_single_stem="drums")
+    apply_to_separator(sep)
     sep.load_model(model_filename=model_file)
     files = [stem_dir / Path(f).name for f in sep.separate(str(audio_path))]
     (drums,) = [f for f in files if "drums" in f.name.lower() and "no drums" not in f.name.lower()]
@@ -62,7 +59,7 @@ def _separate_demucs(audio_path: Path, out_path: Path, model_name: str) -> Path:
     ref = wav.mean(0)
     wav = (wav - ref.mean()) / ref.std()
     with torch.no_grad():
-        sources = apply_model(model, wav[None], device=_device(), split=True, overlap=0.25, progress=True)[0]
+        sources = apply_model(model, wav[None], device=device(), split=True, overlap=0.25, progress=True)[0]
     sources = (sources * ref.std() + ref.mean()).cpu().numpy()
     # every stem, named like audio-separator's ("<song>_(bass)_<model>.wav"), in a folder renamed into place when
     # complete; the drum stem goes to out_path last

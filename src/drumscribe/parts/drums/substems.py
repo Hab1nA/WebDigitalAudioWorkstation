@@ -6,6 +6,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 
+from ...core.device import apply_to_separator
 from ...core.separate import MODEL_DIR
 
 MODEL = "MDX23C-DrumSep-aufr33-jarredou.ckpt"
@@ -24,6 +25,7 @@ def split_drums(drum_stem: Path, out_dir: Path, force: bool = False) -> dict[str
         tmp = out_dir.with_name(out_dir.name + ".part")
         shutil.rmtree(tmp, ignore_errors=True)
         sep = Separator(output_dir=str(tmp), model_file_dir=str(MODEL_DIR), output_format="WAV")
+        apply_to_separator(sep)
         sep.load_model(model_filename=MODEL)
         sep.separate(str(drum_stem))
         if out_dir.exists():

@@ -14,6 +14,7 @@ from adtof_pytorch import (
 )
 from adtof_pytorch.post_processing import NotePeakPickingProcessor
 
+from ...core.device import light_device
 from .events import INSTRUMENTS, Hit
 
 FPS = 100
@@ -22,10 +23,11 @@ FPS = 100
 def activations(audio_path: Path) -> np.ndarray:
     """Per-frame onset probabilities, shape [frames, 5] in INSTRUMENTS order."""
     model = create_frame_rnn_model(calculate_n_bins())
-    model = load_pytorch_weights(model, get_default_weights_path(), strict=False).eval()
-    x = load_audio_for_model(str(audio_path))
+    dev = light_device()
+    model = load_pytorch_weights(model, get_default_weights_path(), strict=False).eval().to(dev)
+    x = load_audio_for_model(str(audio_path)).to(dev)
     with torch.no_grad():
-        return model(x)[0].numpy()
+        return model(x)[0].cpu().numpy()
 
 
 def pick_hits(act: np.ndarray, thresholds=FRAME_RNN_THRESHOLDS) -> list[Hit]:
