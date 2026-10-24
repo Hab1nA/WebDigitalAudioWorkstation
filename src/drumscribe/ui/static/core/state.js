@@ -7,19 +7,16 @@ export const $ = (sel) => document.querySelector(sel);
 export const DPR = window.devicePixelRatio || 1;
 export const LABEL_W = 150;
 
-// audio tracks: the separator's stems (arrange order; drums last, next to the drum MIDI) and the drum sub-stems
-export const INSTR = ["vocals", "guitar", "bass", "piano", "other"];
-export const STEM_TRACKS = [...INSTR, "drums"]; // together they add up to the mix: "minus one" plays all but one
-// The audio tracks form a tree, like folder tracks in a DAW: the mix is the sum of the instrument stems (drums
-// first), the drum stem the sum of the kit-piece stems. M / S / volume on a folder act on everything inside it;
-// core/audio.js route() decides what actually plays.
-export const TRACK_TREE = { mix: ["drums", ...INSTR], drums: ["kick", "snare", "toms", "hh", "ride", "crash"] };
+// Audio tracks: the separator's stems, one per instrument (they add up to the mix).
+export const STEMS = ["drums", "vocals", "guitar", "bass", "piano", "other"];
+// The audio tracks form a tree, like folder tracks in a DAW: the mix is the sum of the stems, and a part can split
+// its instrument's stem further (drums: the kit-piece stems), which core/parts.js adds here, putting the parts' own
+// stems first. M / S / volume on a folder act on everything inside it; core/audio.js route() decides what plays.
+export const TRACK_TREE = { mix: [...STEMS] };
 export const treeParent = (id) => Object.keys(TRACK_TREE).find((p) => TRACK_TREE[p].includes(id)) || null;
-export const TRACK_NAME = { mix: "原曲", vocals: "人声", guitar: "吉他", bass: "贝斯", piano: "键盘", other: "其他", drums: "鼓轨",
-  kick: "Kick", snare: "Snare", toms: "Toms", hh: "Hi-Hat", ride: "Ride", crash: "Crash" }; // kit pieces: English, as in the editor
+export const TRACK_NAME = { mix: "原曲", vocals: "人声", guitar: "吉他", bass: "贝斯", piano: "键盘", other: "其他", drums: "鼓轨" };
 export const SRC_COLOR = { mix: "#8fa3c8", vocals: "#e58fd0", guitar: "#f0a35e", bass: "#7fd6a8", piano: "#b9a6ff",
-  other: "#a8b3c4", drums: "#6aa8ff", kick: "#ff5f8f", snare: "#ff8a65", toms: "#a070f0",
-  hh: "#4aa8e8", ride: "#e8a33d", crash: "#f5c542" };
+  other: "#a8b3c4", drums: "#6aa8ff" };
 export const S = {
   cfg: null, song: null, songId: null, dirty: true,
   t0: 0, pps: 120,

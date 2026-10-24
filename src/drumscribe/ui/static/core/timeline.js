@@ -51,7 +51,7 @@ export function folderOpen(id, def = false) {
 }
 const saveFolders = () => { try { localStorage.setItem("drumscribe.folders", JSON.stringify(S.folders)); } catch {} };
 export function setFolder(id, open) { folderOpen(id); S.folders[id] = open; saveFolders(); }
-// a track folder of the tree (state.js TRACK_TREE): the mix starts open, the drum stem and the band closed
+// a track folder of the tree (state.js TRACK_TREE): the mix starts open, the parts' stems (the drum stem) closed
 const treeOpen = (id) => folderOpen(id, id === "mix");
 
 
@@ -168,7 +168,7 @@ export function audioTrack(src, height, { depth = 0, open = null, stack = null }
   for (const k of stack || [src]) loadPeaks(k);
   if (stack) return;
   if (specShown(src)) {
-    makeLane("spec", `<span class="sub">频谱 · ${TRACK_NAME[src] || src}</span>`, src === "mix" || src === "drums" ? 150 : 110,
+    makeLane("spec", `<span class="sub">频谱 · ${TRACK_NAME[src] || src}</span>`, TRACK_TREE[src] ? 150 : 110,
       (c, w, h) => drawSpec(c, w, h, src));
   }
 }

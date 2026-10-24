@@ -2,7 +2,7 @@ import { currentTime, minusOne, seek, updateClock } from "./audio.js";
 import { icon } from "./icons.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
-import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
+import { $, api, getJSON, redraw, S, TRACK_NAME, viewSec } from "./state.js";
 import { barIndexAt, barNo, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
@@ -15,6 +15,8 @@ import { barIndexAt, barNo, resize } from "./timeline.js";
 
 export const VEROVIO_URL = "vendor/verovio-toolkit-wasm.js"; // shipped with the app (vendor/README.md): works offline
 export let verovioTk = null;
+
+const practiceStem = () => PARTS.find((p) => p.tracks)?.tracks.stem;
 
 export function scoreOpen() { return !$("#scorepanel").hidden; }
 
@@ -63,7 +65,7 @@ export async function loadScore({ reload = false } = {}) {
   const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false,
                           keepScroll: reload ? { left: body.scrollLeft, top: body.scrollTop } : null });
   if (!reload) scorePlaceholder("加载谱面…");
-  $("#scorepanel [data-minus]").hidden = !S.song?.sources?.includes("drums");
+  $("#scorepanel [data-minus]").hidden = !S.song?.sources?.includes(practiceStem());
   try {
     const q = want ? `?source=${want}` : "";
     const info = await getJSON(api(`/score${q}`));
@@ -526,5 +528,9 @@ export function initScore() {
     resizeTimer = setTimeout(async () => { if (S.scorePage && S.score?.ready) renderScore(await verovio()); }, 250);
   });
   registerPane("score", panel, panel.querySelector(".shead"), () => toggleScore(false));
-  panel.querySelector("[data-minus]").onclick = () => minusOne("drums");
+  // "去掉…": the stem of the (first) part the score belongs to, muted so one can play along
+  const minus = panel.querySelector("[data-minus]");
+  minus.dataset.minus = practiceStem();
+  minus.textContent = `去掉${TRACK_NAME[practiceStem()] || practiceStem()}`;
+  minus.onclick = () => minusOne(practiceStem());
 }

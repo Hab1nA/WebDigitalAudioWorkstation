@@ -10,7 +10,7 @@ import { cycleGrid, initGrid } from "./grid.js";
 import { abBuffers, drumChannels, loadKit, refreshKitLevels, scheduleNotes, toggleAB } from "./kit.js";
 import { arrangeLanes, editorLanes } from "./lanes.js";
 import { initReview, onReviewKey, renderReview, rvInitState, toggleReview } from "./review.js";
-import { experimental, groupsInit, saveGroups, setExperimental } from "./rows.js";
+import { experimental, groupsInit, ROW_COLOR, saveGroups, setExperimental } from "./rows.js";
 import { loadTemplates } from "./templates.js";
 import { initVersions, renderVersions } from "./versions.js";
 
@@ -118,8 +118,17 @@ function preset(name) {
   }
 }
 
+// the drum stem and the kit-piece stems drumsep splits it into (core/parts.js tracks), named and coloured as the
+// editor's rows
+const tracks = {
+  stem: "drums",
+  children: ["kick", "snare", "toms", "hh", "ride", "crash"],
+  names: { kick: "Kick", snare: "Snare", toms: "Toms", hh: "Hi-Hat", ride: "Ride", crash: "Crash" },
+  colors: { kick: ROW_COLOR.kick, snare: ROW_COLOR.snare, toms: ROW_COLOR.tom_mid, hh: ROW_COLOR.hh_closed, ride: ROW_COLOR.ride, crash: ROW_COLOR.crash },
+};
+
 export const drumPart = {
-  id: "drums", init, preset, onScoreNote, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
+  id: "drums", tracks, init, preset, onScoreNote, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
   // A/B partners: what either side plays is loaded and started (silent where not heard), so switching is seamless
   extraBuffers: abBuffers,
   beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => { reselect(); refreshKitLevels(); }, afterEdit: afterDrumEdit,

@@ -1,5 +1,5 @@
 import { applyMixer, audible, ensureCtx, gainNode, renderMixer, route } from "../core/audio.js";
-import { api, getJSON, S, setStatus } from "../core/state.js";
+import { api, getJSON, S, setStatus, SRC_COLOR } from "../core/state.js";
 import { labelName } from "./rows.js";
 
 export const kitReady = () => !!(S.kit && S.kit.song === S.songId && S.kit.meta && S.kit.decoded);
@@ -206,7 +206,7 @@ export function voice(row, when, n, ch) {
 // mixer channel of the drum part: the active version's MIDI, played with the song's own samples or synth
 export function drumChannels(channel) {
   const how = kitReady() ? "本曲采样" : "合成";
-  channel("synthHits", `鼓 MIDI(${how})`, "synth");
+  channel("synthHits", `鼓 MIDI(${how})`, "synth", { color: SRC_COLOR.drums });
   delete S.mix.synthRef; // the reference score's channel, before references moved to dev/
 }
 

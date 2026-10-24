@@ -3,7 +3,7 @@ import { redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { renderIcons } from "./icons.js";
 import { lowerPref, placeTabs, registerPane } from "./lower.js";
-import { PARTS } from "./parts.js";
+import { installPartTracks, PARTS } from "./parts.js";
 import { initPresets } from "./presets.js";
 import { initProcess, refreshProcess } from "./process.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
@@ -115,6 +115,7 @@ export function zoom(factor, anchorX) {
 }
 
 export function init() {
+  installPartTracks();
   renderIcons();
   $("#play").onclick = () => togglePlay();
   $("#stop").onclick = () => { stop(); seek(S.playFrom); };

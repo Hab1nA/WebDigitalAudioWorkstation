@@ -138,7 +138,7 @@ export function renderMixer() {
   const compact = (c) => `<div class="strip ${sounding(c.id, r) ? "" : "off"}" data-ch="${c.id}">${ms(c)}${fader(c, "hfader")}</div>`;
   // vertical console strip: meter + fader, dB, M/S, name
   // each channel in its track's colour (the same as its waveform and, for kit pieces, its roll rows)
-  const color = (c) => SRC_COLOR[c.id] || (c.id === "synthHits" ? SRC_COLOR.drums : c.id === "click" ? "#8a90a0" : "#a8b3c4");
+  const color = (c) => SRC_COLOR[c.id] || c.color || (c.id === "click" ? "#8a90a0" : "#a8b3c4"); // c.color: a part's own channel
   const vertical = (c) => `<div class="vstrip ${sounding(c.id, r) ? "" : "off"} ${c.kind} ${inTree(c.id) ? `d${treeDepth(c.id)}` : ""}" data-ch="${c.id}" style="--ch:${color(c)}">
       <div class="faderwrap"><div class="meter"><i></i></div>${fader(c, "vfader")}</div>
       <div class="db">${dbText(c.vol)}</div>
