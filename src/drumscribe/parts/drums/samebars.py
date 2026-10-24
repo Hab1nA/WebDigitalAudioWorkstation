@@ -77,6 +77,8 @@ def items(hits: list[dict], bars: list[dict], log: dict) -> list[dict]:
         where.setdefault(loc, []).append(h)
         patterns[loc[0]].add((loc[1], simple(h["label"])))
     out = []
+    # bar numbers as the score prints them: a partial first bar is the pickup, bar 0 (ui/static/core/timeline.js barNo)
+    first = 0 if len(bars) > 1 and len(bars[0]["beats"]) < max(len(b["beats"]) for b in bars) else 1
     for fx in fixes:
         loc = locate(bars, fx["t"])
         if loc is None:
@@ -118,8 +120,8 @@ def items(hits: list[dict], bars: list[dict], log: dict) -> list[dict]:
             label = b if kind != "delete" else a
             item = {"kind": "same_bar", "t": round(target["t"] if target else time_at(bars[y], p), 3),
                     "family": target["family"] if target else family_of_label(label), "label": label, "action": kind,
-                    "level": "high" if sim >= HIGH else "low", "sim": round(sim, 2), "bar_from": x + 1,
-                    "note": f"和第 {x + 1} 小节刚才的改法一样（两小节相似度 {sim:.2f}）"}
+                    "level": "high" if sim >= HIGH else "low", "sim": round(sim, 2), "bar_from": x + first,
+                    "note": f"和第 {x + first} 小节刚才的改法一样（两小节相似度 {sim:.2f}）"}
             if kind == "relabel":
                 item["from"] = a
                 item["teach"] = bool(fx.get("teach"))

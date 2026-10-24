@@ -261,7 +261,7 @@ export function drawAll() {
 
 export function visibleBars(w) {
   const a = S.t0, b = tOf(w);
-  return S.song.bars.map((bar, i) => ({ ...bar, n: i + 1 })).filter((bar) => bar.end >= a && bar.start <= b);
+  return S.song.bars.map((bar, i) => ({ ...bar, i, n: barNo(i) })).filter((bar) => bar.end >= a && bar.start <= b);
 }
 
 export function drawGrid(c, w, h, { beats = true } = {}) {
@@ -405,9 +405,26 @@ export function tile(src, i) {
   return S.tiles[key];
 }
 
-export function barAt(t) {
+// ---- bar numbers: one rule for everything the interface shows (ruler, LCD, loop, sections, lists, score)
+// The beat grid often starts mid-bar; that partial first bar is a pickup and numbered 0, as in the exported
+// MusicXML / PDF and in MuseScore (an imported score's first full bar then lines up). Otherwise the first bar is 1.
+let pickupCache = { bars: null, on: false };
+export function hasPickup() {
+  const bars = S.song?.bars || [];
+  if (pickupCache.bars !== bars) {
+    const full = Math.max(0, ...bars.map((b) => b.beats.length));
+    pickupCache = { bars, on: bars.length > 1 && bars[0].beats.length < full };
+  }
+  return pickupCache.on;
+}
+export const barNo = (i) => i + (hasPickup() ? 0 : 1);
+
+// the index of the bar at t (the first bar before the song's first bar line, the last after its end)
+export function barIndexAt(t) {
   const bars = S.song.bars;
   let i = bars.findIndex((b) => b.start > t);
   if (i === -1) i = bars.length;
-  return Math.max(1, i);
+  return Math.max(0, i - 1);
 }
+// the bar number at t, as shown
+export const barAt = (t) => barNo(barIndexAt(t));

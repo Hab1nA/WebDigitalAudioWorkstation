@@ -60,8 +60,6 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #barclock { font: 600 19px ui-monospace, "SF Mono", Menlo, monospace; color: #e8ecf4; min-width: 64px; }
 #lcd .lcdsub { display: flex; flex-direction: column; font-size: var(--fs-xs); line-height: 1.25; color: var(--muted); }
 #clock { color: var(--text); }
-#lcdscore { font-size: var(--fs-xs); color: #f0b43c; border: 1px solid #f0b43c55; border-radius: var(--r-s); padding: 0 4px; margin-left: -4px; }
-#lcdscore:empty { display: none; }
 #loopinfo { color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-s); min-width: 0; }
 #loopinfo:empty { display: none; }
 

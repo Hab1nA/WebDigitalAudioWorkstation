@@ -1,9 +1,8 @@
 import { icon } from "./icons.js";
 import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
-import { scoreBarAt } from "./score.js";
 import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, TRACK_NAME, TRACK_TREE, treeParent, viewSec } from "./state.js";
-import { barAt, resize } from "./timeline.js";
+import { barAt, barIndexAt, resize } from "./timeline.js";
 import { tourStep } from "./tour.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
@@ -288,7 +287,7 @@ export function showPrep(rate, ids, job) {
 export function toggleLoop() {
   if (S.loop.a === null) {
     // default loop: the 4 bars around the playhead
-    const i = Math.max(0, barAt(S.pos) - 1);
+    const i = barIndexAt(S.pos);
     const bars = S.song.bars;
     S.loop.a = bars[i]?.start ?? 0;
     S.loop.b = bars[Math.min(bars.length - 1, i + 3)]?.end ?? S.loop.a + 4;
@@ -313,14 +312,11 @@ export function updateClock() {
   $("#clock").textContent = fmtTime(S.pos);
   if (!S.song) return;
   // the LCD: bar.beat, then the tempo and meter of that bar
-  const n = barAt(S.pos), bar = S.song.bars[n - 1];
+  const bar = S.song.bars[barIndexAt(S.pos)];
   const beat = bar ? Math.max(1, bar.beats.filter((t) => t <= S.pos + 1e-3).length) : 1;
-  $("#barclock").textContent = `${n}.${beat}`;
+  $("#barclock").textContent = `${barAt(S.pos)}.${beat}`;
   const bpm = bar ? 60 / ((bar.end - bar.start) / bar.beats.length) : S.song.grid.bpm;
   $("#lcdtempo").textContent = `${bpm ? Math.round(bpm) : "–"} BPM · ${S.song.grid.beats_per_bar}/4`;
-  // the printed score may number bars differently (e.g. a bar before the audio starts): say so
-  const sb = S.score?.ready ? scoreBarAt(S.pos) : null;
-  $("#lcdscore").textContent = sb && sb !== n ? `谱 ${sb}` : "";
 }
 
 export function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }

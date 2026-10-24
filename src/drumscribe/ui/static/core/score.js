@@ -3,7 +3,7 @@ import { icon } from "./icons.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
-import { resize } from "./timeline.js";
+import { barIndexAt, barNo, resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
 // The active version's score as MusicXML (or, for a version imported from MuseScore, the original score, read-only),
@@ -140,6 +140,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
   // positions in pixels, relative to the scrolling content
   const ir = $("#scoreinner").getBoundingClientRect(), x0 = ir.left, y0 = ir.top;
   const rect = (id) => document.getElementById(id)?.getBoundingClientRect();
+  sc.qIdx = sc.info.quarter_times.map((_, i) => i); // scoreT / scoreQ
   const measures = [], byQ = new Map(), noteQ = new Map(); // noteQ: notehead id -> its quarter
   for (const e of tm) {
     if (e.measureOn) {
@@ -148,9 +149,10 @@ export function renderScore(tk, retried = false, fitPass = 0) {
       // its row (system), so the highlight and the cursor cover the row's notes above and below the staff
       const r = el?.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
       const sys = el?.closest("g.system")?.getBoundingClientRect() || r;
-      // bar number: the score's own (a multi-bar rest is one measure element spanning several numbers);
-      // the transcription export numbers a pickup 0, while the timeline calls it bar 1, so count from 1 there
-      const n = sc.source === "transcription" ? measures.length + 1 : Number(tk.getElementAttr(e.measureOn).n) || measures.length + 1;
+      // bar number: the timeline's (barNo), for both scores. The transcription has one measure per grid bar; an
+      // imported score's measure is numbered by the grid bar its first beat falls in (the import aligned it beat by
+      // beat), so a score that starts a bar later or earlier than the grid still shows the same numbers
+      const n = sc.source === "transcription" ? barNo(measures.length) : barNo(barIndexAt(scoreT(e.qstamp) + 0.05));
       if (r) measures.push({ q: e.qstamp, n, left: r.left - x0, right: r.right - x0, staffTop: r.top - y0,
                              top: Math.min(sys.top, r.top - 24) - y0, bottom: Math.max(sys.bottom, r.bottom + 24) - y0 });
     }
@@ -179,7 +181,6 @@ export function renderScore(tk, retried = false, fitPass = 0) {
     .map((mm) => page
       ? `<span class="rownum" style="left:${mm.left - 46}px;top:${mm.staffTop + 2}px">${mm.n}</span>` // left margin: rehearsal marks sit above
       : `<span style="left:${mm.left + 2}px">${mm.n}</span>`).join("");
-  sc.qIdx = sc.info.quarter_times.map((_, i) => i);
   sc.measures = measures;
   sc.page = page;
   sc.noteQ = noteQ;
@@ -244,15 +245,6 @@ function qAtPoint(x, y) {
   return interp(m.px, m.pq, x);
 }
 
-export function scoreBarAt(t) {
-  const q = scoreQ(t), ms = S.score.measures;
-  let i = ms.length - 1;
-  while (i > 0 && ms[i].q > q + 1e-6) i--;
-  if (!ms.length || q < ms[0].q) return null;
-  // inside a multi-bar rest: count whole bars (all scores here are 4/4)
-  const n = ms[i].n + Math.floor((q - ms[i].q + 1e-6) / 4);
-  return ms[i + 1] ? Math.min(n, ms[i + 1].n - 1) : n;
-}
 
 // MusicXML as Verovio should see it for a one-line, follow-along score:
 //  - measure repeats (%) and multi-bar rests are written out: on one scrolling line the repeated bars are usually

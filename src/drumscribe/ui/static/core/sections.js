@@ -1,6 +1,6 @@
 import { renderTransport, seek } from "./audio.js";
 import { editOp } from "./edits.js";
-import { line, makeLane } from "./timeline.js";
+import { barIndexAt, barNo, line, makeLane } from "./timeline.js";
 import { $, DPR, fmtTime, redraw, S, tOf, viewSec, xOf } from "./state.js";
 
 // ------------------------------------------------------------------ sections (rehearsal marks)
@@ -28,10 +28,6 @@ export function sections() {
 }
 
 const sectionAt = (t) => sections().find((s) => s.start <= t && t < s.end);
-const barIndexAt = (t) => {
-  const i = S.song.bars.findIndex((b) => b.start <= t && t < b.end);
-  return i === -1 ? (t < (S.song.bars[0]?.start ?? 0) ? 0 : S.song.bars.length - 1) : i;
-};
 
 // the next letter after the section before this bar (A -> B), else A
 function suggestName(i) {
@@ -45,14 +41,14 @@ export function editSectionAt(t) {
   if (!S.song?.bars.length) return;
   const i = barIndexAt(t), bar = S.song.bars[i];
   const cur = (S.song.markers || []).find((m) => m.bar === i);
-  const name = prompt(cur ? `第 ${i + 1} 小节的段落「${cur.name}」：改名（清空 = 删除）` : `从第 ${i + 1} 小节开始一个新段落（排练号，如 A、B1、副歌）：`,
+  const name = prompt(cur ? `第 ${barNo(i)} 小节的段落「${cur.name}」：改名（清空 = 删除）` : `从第 ${barNo(i)} 小节开始一个新段落（排练号，如 A、B1、副歌）：`,
     cur ? cur.name : suggestName(i));
   if (name === null) return;
   const v = name.trim();
   if (!v && !cur) return;
   if (cur && v === cur.name) return;
   editOp({ op: "marker", t: bar.start, name: v || null },
-    !v ? `已删除段落「${cur.name}」` : cur ? `段落「${cur.name}」改名为「${v}」` : `第 ${i + 1} 小节开始段落「${v}」`);
+    !v ? `已删除段落「${cur.name}」` : cur ? `段落「${cur.name}」改名为「${v}」` : `第 ${barNo(i)} 小节开始段落「${v}」`);
 }
 
 export function loopSection(s) {
@@ -70,7 +66,7 @@ function showTip(e, text) {
 }
 
 function sectionTip(s) {
-  return `${s.name} · 第 ${s.bar + 1}–${s.bar + s.bars} 小节（${s.bars} 小节，${fmtTime(s.end - s.start).replace(/\.\d+$/, "")}）`;
+  return `${s.name} · 第 ${barNo(s.bar)}–${barNo(s.bar + s.bars - 1)} 小节（${s.bars} 小节，${fmtTime(s.end - s.start).replace(/\.\d+$/, "")}）`;
 }
 
 // ---- the lane under the ruler
