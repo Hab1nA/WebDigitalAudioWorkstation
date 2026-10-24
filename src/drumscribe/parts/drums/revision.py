@@ -158,12 +158,13 @@ def _move(w: Work, op: dict) -> None:
         _relabel(w, op["label"], bool(op.get("teach")))
 
 
-def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict], dict]:
-    """(revised transcription, per-hit info, state) for the ops in effect; state = grid + stale op count +
-    the review decisions in effect."""
-    log = load(song_dir)  # the active version's drum ops
+def apply(song_dir: Path, base: Transcription, version: str | None = None) -> tuple[Transcription, list[dict], dict]:
+    """(revised transcription, per-hit info, state) for the ops in effect of a version (default: the active one;
+    `base`: that version's, view.base_transcription); state = grid + stale op count + the review decisions in
+    effect."""
+    log = load(song_dir, version)  # the version's drum ops
     # imported notes are the user's own: locked, so the song model takes them as set, never as the detector's guess
-    imported = version_base(song_dir)["kind"] == "import"
+    imported = version_base(song_dir, version)["kind"] == "import"
     items = [Work(h.time, current_label(h), h.velocity, h.confidence, source="imported" if imported else "base",
                   locked=imported) for h in base.hits]
     grid = grid_state(load_tempo(song_dir))  # tempo x2 / half, bar lines, meter: shared by all versions

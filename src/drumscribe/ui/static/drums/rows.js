@@ -39,7 +39,7 @@ export const groupOpen = (g) => S.groupOpen[g.id] !== false || g.rows.length ===
 export const groupOf = (row) => S.song.groups.find((g) => g.rows.includes(row) || `g:${g.id}` === row);
 export const rowColor = (row) => ROW_COLOR[row] || GROUP_COLOR[row.slice(2)] || "#8a90a0";
 export function visRows() {
-  const used = new Set([...S.song.hits.map((h) => h.row), ...(S.song.reference || []).map((r) => r.row),
+  const used = new Set([...S.song.hits.map((h) => h.row), 
     ...(S.song.review?.items || []).map((it) => it.from || it.label)]);
   const out = [];
   for (const g of S.song.groups) {
@@ -54,4 +54,3 @@ export function visRow(row) {
   const g = groupOf(row);
   return !g || groupOpen(g) ? row : `g:${g.id}`;
 }
-export const STATUS_COLOR = { ok: "#4fd08a", wrong: "#f0b43c", fp: "#ff5c6c", masked: "#8a90a0" };

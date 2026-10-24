@@ -140,5 +140,29 @@ class ImportedVersionTests(unittest.TestCase):
         self.assertEqual(json.loads((d / editlog.VERSIONS_JSON).read_text())["versions"][1]["base"]["dir"], "imports/x")
 
 
+class OriginalScoreTests(unittest.TestCase):
+    """The score panel: an imported MuseScore version also offers its original score, read-only."""
+
+    def test_original_while_unedited(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        imp = d / "imports" / "x"
+        imp.mkdir(parents=True)
+        Transcription("", [Hit(0.5, "kick", 90, 1.0, fine="kick")]).save(imp / view.IMPORT_NOTES)
+        (imp / "score.musicxml").write_text("<score-partwise/>")
+        (imp / importer.IMPORT_JSON).write_text(json.dumps({"source": "score.mscz", "quarter_times": [0.5, 1.0]}))
+        self.assertEqual(view.score_info(d)["sources"], ["transcription"])  # main version: nothing else
+        revision.create_version(d, "MuseScore 谱", {"kind": "import", "dir": "imports/x"})
+        info = view.score_info(d)
+        self.assertEqual((info["source"], info["sources"], info["edited"]), ("original", ["transcription", "original"], False))
+        self.assertEqual(info["quarter_times"], [0.5, 1.0])
+        self.assertEqual(view.score_musicxml(d, "original"), imp / "score.musicxml")
+        revision.push(d, {"op": "delete", "t": 0.5, "family": "kick"})
+        self.assertEqual(view.score_info(d)["source"], "transcription")  # edited: its own score first
+        self.assertTrue(view.score_info(d, "original")["edited"])
+        editlog.switch_version(d, editlog.MAIN)
+        self.assertIsNone(view.score_musicxml(d, "original"))
+
+
 if __name__ == "__main__":
     unittest.main()

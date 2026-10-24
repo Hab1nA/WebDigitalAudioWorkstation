@@ -1,5 +1,5 @@
-"""What the viewer shows of the drum part: editor rows, the revised hits, quantized notes, to-confirm items, the
-reference score overlay (dev data set), drum kit-piece audio and the transcription score. ui/data.py puts it together
+"""What the viewer shows of the drum part: editor rows, the revised hits, quantized notes, to-confirm items, drum
+kit-piece audio and the score panel (the active version's score; an imported MuseScore file's own score). ui/data.py puts it together
 with the song's own data (core/song.py, the tempo map).
 """
 
@@ -7,17 +7,14 @@ import json
 import logging
 from pathlib import Path
 
-import numpy as np
-
-from ...core import paths, song, tempo
+from ...core import song, tempo
 from . import review, revision, samples as smp, tempo_hint
 from .events import Transcription
-from .importer import GM_ROW  # noqa: F401  (reference overlay; ui/data.py re-exports it)
+from .importer import IMPORT_JSON
 from .quantize import quantize
 
 log_ = logging.getLogger(__name__)
 
-SONGS_JSON = paths.BENCHMARK / "songs.json"
 
 # Editor rows: one per label, in groups the viewer can collapse into one row (or expand) per kit piece family.
 GROUPS = [
@@ -35,7 +32,6 @@ LABEL_NAME = {"kick": "底鼓", "snare": "军鼓", "cross_stick": "Cross stick",
               "tom_mid": "中嗵", "tom_low": "落地嗵", "hh_closed": "闭镲", "hh_open": "开镲", "hh_pedal": "踩镲(脚)",
               "ride": "Ride", "ride_bell": "Ride bell", "crash": "Crash", "crash2": "Crash 2", "china": "China",
               "splash": "Splash"}
-MATCH = 0.05
 
 
 def _row(key: str) -> str:
@@ -81,22 +77,6 @@ def audio_sources(song_dir: Path) -> dict[str, Path]:
     return src
 
 
-def _benchmark_entry(song_dir: Path) -> dict | None:
-    """The dev data set's entry for this song (benchmark/songs.json): its reference score, if any."""
-    if not SONGS_JSON.exists():
-        return None
-    for s in json.loads(SONGS_JSON.read_text()):
-        for key in ("audio", "audio_inst"):
-            if key in s and Path(s[key]).stem == song_dir.name:
-                return {**s, "reference": str(paths.resolve(s["reference"]))} if "reference" in s else s
-    return None
-
-
-def has_reference_score(song_dir: Path) -> bool:
-    entry = _benchmark_entry(song_dir)
-    return bool(entry) and str(entry["reference"]).endswith((".mscz", ".mscx"))
-
-
 def _grid_touched(song_dir: Path) -> bool:
     return any(o["op"] == "grid" for o in revision.load_tempo(song_dir)["ops"])
 
@@ -128,20 +108,6 @@ def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[d
     drum_bars = [{"start": bar.beats[0].start, "end": bar.beats[-1].end, "beats": [b.start for b in bar.beats],
                   "subdivs": [b.subdiv for b in bar.beats]} for bar in bars]
 
-    reference = None
-    masks: list[list[float]] = []
-    entry = _benchmark_entry(song_dir)
-    if entry:
-        from ...dev.analyze import load_reference
-
-        ref = load_reference(Path(entry["reference"]), tr, entry.get("mask"))
-        masks = [[a, min(b, 1e6)] for a, b in ref.masks]
-        reference = [{"t": t, "row": GM_ROW[p][0], "name": GM_ROW[p][1], "pitch": p} for t, p in ref.notes if p in GM_ROW]
-        _mark_status(hits, reference)
-        for h in hits:
-            if ref.masked(h["t"]):
-                h["status"] = "masked"
-
     log = revision.load(song_dir)
     return {
         "rows": ROWS,
@@ -150,9 +116,6 @@ def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[d
         "notes": notes,
         "drum_bars": drum_bars,  # ui/data.py lays them over the tempo map's bars
         "drum_end": max([h.time for h in tr.hits], default=0.0),
-        "reference": reference,
-        "reference_title": entry["title"] if entry else None,
-        "masks": masks,
         # the to-confirm checks question the detector's output: an imported version has none
         "review": review.candidates(song_dir, base, hits, [b.start for bar in bars for b in bar.beats], reviewed,
                                     model, LABEL_NAME, drum_bars, log) if hits and not imported else
@@ -170,26 +133,6 @@ def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[d
     }
 
 
-def _mark_status(hits: list[dict], reference: list[dict]) -> None:
-    """ok / wrong (right kit piece family, wrong fine label) / fp for hits; miss / hit for reference notes."""
-    by_coarse: dict[str, np.ndarray] = {}
-    for c in set(COARSE.values()):
-        by_coarse[c] = np.array(sorted(r["t"] for r in reference if COARSE[r["row"]] == c))
-    hit_times: dict[str, np.ndarray] = {c: np.array(sorted(h["t"] for h in hits if COARSE[h["row"]] == c)) for c in set(COARSE.values())}
-    for h in hits:
-        c = COARSE[h["row"]]
-        rt = by_coarse[c]
-        if len(rt) and np.min(np.abs(rt - h["t"])) < MATCH:
-            same_row = any(abs(r["t"] - h["t"]) < MATCH and r["row"] == h["row"] for r in reference)
-            fine_known = h["key"] not in COARSE_ROW
-            h["status"] = "ok" if same_row or not fine_known else "wrong"
-        else:
-            h["status"] = "fp"
-    for r in reference:
-        ht = hit_times[COARSE[r["row"]]]
-        r["status"] = "hit" if len(ht) and np.min(np.abs(ht - r["t"])) < MATCH else "miss"
-
-
 # ------------------------------------------------------------------ score panel
 
 
@@ -204,57 +147,62 @@ def bar_marks(song_dir: Path, bars) -> dict[int, str]:
     return revision.markers(revision.load_tempo(song_dir), [bar.beats[0].start for bar in bars])
 
 
-def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:
-    """MusicXML for the score panel: the user's MuseScore reference, or the revised transcription (written fresh
-    from the edit log each time, to ui_cache/score.revised.musicxml)."""
-    if source == "reference":
-        if not has_reference_score(song_dir):
-            return None
-        from ...dev.labels import reference_musicxml
+SCORE_SOURCES = ("transcription", "original")
 
-        return reference_musicxml(_benchmark_entry(song_dir)["reference"])
+
+def original_score(song_dir: Path) -> tuple[Path, dict] | None:
+    """The active version's original score, read-only: the MusicXML of the MuseScore file it was imported from and
+    that import's record (importer.py); None for any other version."""
+    base = revision.version_base(song_dir)
+    if base["kind"] != "import":
+        return None
+    d = song_dir / base["dir"]
+    xml, rec = d / "score.musicxml", d / IMPORT_JSON
+    if not xml.exists() or not rec.exists():
+        return None
+    return xml, json.loads(rec.read_text())
+
+
+def score_musicxml(song_dir: Path, source: str = "transcription") -> Path | None:
+    """MusicXML for the score panel: the active version's score (written fresh from its edits each time, to
+    ui_cache/score.revised.musicxml, with the song's sections as rehearsal marks), or the original MuseScore score
+    of an imported version."""
+    if source == "original":
+        orig = original_score(song_dir)
+        return orig[0] if orig else None
     from .export import write_musicxml
 
     out = song_dir / "ui_cache" / "score.revised.musicxml"
     out.parent.mkdir(exist_ok=True)
     bars = revised_bars(song_dir)
-    write_musicxml(bars, out, f"{song_dir.name}（识别结果·修订版）", bar_marks(song_dir, bars))
+    vs = revision.versions(song_dir)
+    name = next(v["name"] for v in vs["versions"] if v["id"] == vs["active"])
+    write_musicxml(bars, out, f"{song.display_title(song_dir)}（{name}）", bar_marks(song_dir, bars))
     return out
 
 
 def score_info(song_dir: Path, source: str | None = None) -> dict:
-    """The song's printed score for the viewer plus a map from score position (quarter notes from the first bar
-    line) to audio time, so the viewer can follow playback. source: "reference" (the user's MuseScore score;
-    default when there is one) or "transcription" (the revised transcription).
+    """The score for the viewer plus a map from score position (quarter notes from the first bar line) to audio
+    time, so the viewer can follow playback. source: "transcription" (the active version's score) or "original"
+    (an imported MuseScore file's own score, read-only; the default for such a version until it is edited).
 
-    Reference: the map comes from the reference's own MIDI export (its tempo map) shifted by the same offset the
-    overlay uses; the viewer gets score positions from Verovio's timemap, so measure-repeat signs and multi-bar
-    rests line up. Transcription: score quarter i is beat i of the revised grid (the export writes one quarter per
-    grid beat, pickup bar included)."""
-    has_ref = has_reference_score(song_dir)
-    source = "reference" if source in (None, "reference") and has_ref else "transcription"
-    sources = (["reference"] if has_ref else []) + ["transcription"]
-    if source == "transcription":
-        bars = revised_bars(song_dir)
-        if not bars:
-            return {"available": False, "sources": sources}
-        starts = [b.start for bar in bars for b in bar.beats]
-        period = bars[-1].beats[-1].end - bars[-1].beats[-1].start
-        times = starts + [bars[-1].beats[-1].end + k * period for k in range(64)]
-        return {"available": True, "source": "transcription", "sources": sources, "title": song.display_title(song_dir),
-                "quarter_times": [round(t, 4) for t in times]}
-    if not has_ref:
-        return {"available": False, "sources": sources}
-    import pretty_midi
-
-    from ...dev.analyze import load_reference
-    from ...dev.labels import reference_midi
-
-    entry = _benchmark_entry(song_dir)
-    tr, _, _ = revision.apply(song_dir, base_transcription(song_dir))
-    ref = load_reference(Path(entry["reference"]), tr)
-    pm = pretty_midi.PrettyMIDI(str(reference_midi(entry["reference"])))
-    end_q = int(np.ceil(pm.time_to_tick(pm.get_end_time()) / pm.resolution)) + 64  # trailing empty bars too
-    times = [round(float(pm.tick_to_time(q * pm.resolution)) + ref.offset, 4) for q in range(end_q + 1)]
-    return {"available": True, "source": "reference", "sources": sources, "title": entry["title"],
-            "quarter_times": times}
+    Transcription: score quarter i is beat i of the revised grid (the export writes one quarter per grid beat,
+    pickup bar included). Original: the import's quarter -> audio time map (its alignment on the song's beats); the
+    viewer gets score positions from Verovio's timemap, so measure-repeat signs and multi-bar rests line up."""
+    orig = original_score(song_dir)
+    edited = revision.load(song_dir)["head"] > 0
+    sources = ["transcription"] + (["original"] if orig else [])
+    if source not in sources:
+        source = "original" if orig and not edited else "transcription"
+    if source == "original":
+        rec = orig[1]
+        return {"available": True, "source": "original", "sources": sources, "title": rec["source"],
+                "edited": edited, "quarter_times": rec["quarter_times"]}
+    bars = revised_bars(song_dir)
+    if not bars:
+        return {"available": False, "source": "transcription", "sources": sources}
+    starts = [b.start for bar in bars for b in bar.beats]
+    period = bars[-1].beats[-1].end - bars[-1].beats[-1].start
+    times = starts + [bars[-1].beats[-1].end + k * period for k in range(64)]
+    return {"available": True, "source": "transcription", "sources": sources, "title": song.display_title(song_dir),
+            "quarter_times": [round(t, 4) for t in times]}

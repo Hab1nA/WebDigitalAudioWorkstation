@@ -187,7 +187,7 @@ function cardHTML(s) {
   return `<div class="libcard ${busy && !openable ? "busy" : ""} ${failed ? "failed" : ""}" data-song="${esc(s.id)}" tabindex="0">
     <div class="ctitle"><span>${esc(titleOf(s))}</span>${openable && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">✎</button>` : ""}${tools}</div>
     ${titleOf(s) !== s.id && !s.imported ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
-    <div class="cbadges">${s.has_reference ? `<span class="badge ref" title="有你的 MuseScore 参考谱">参考谱</span>` : ""}${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>
+    <div class="cbadges">${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>
     <div class="cfacts">${facts || "&nbsp;"}</div>
     <div class="cchips">${chips}</div>
     <div class="cdate" title="${L.sort === "created" ? "导入时间" : "最近修改"}">${fmtDate(L.sort === "created" ? s.created : s.touched)}</div>

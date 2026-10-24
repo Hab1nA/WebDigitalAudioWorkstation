@@ -58,8 +58,6 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 
 #tooltip { position: fixed; pointer-events: none; background: #000d; border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 8px; font-size: 12px; white-space: pre; z-index: 10; }
-#legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-#legend i.ring { background: none; border: 2px solid; border-radius: 50%; }
 
 .lane.tpl .label { padding: 2px 6px; }
 .lane.tplhead .label { padding: 4px 8px; flex-wrap: wrap; }
@@ -236,7 +234,6 @@ body.view-library #library { display: block; }
 #libsort { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
 .libcard .cbadges { display: flex; gap: 6px; min-height: 0; }
 .libcard .badge { font-size: 11px; border-radius: 4px; padding: 0 6px; border: 1px solid; }
-.libcard .badge.ref { color: #4fd08a; border-color: #4fd08a66; }
 .libcard .badge.warn { color: #f0b43c; border-color: #f0b43c66; }
 .libcard .cfacts { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .libcard .cchips { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -336,9 +333,6 @@ body.view-library #library { display: block; }
 #editor .edhead button b { color: #f0b43c; }
 #editorlanes { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
 #editorlanes .lane.ruler { position: sticky; top: 0; z-index: 5; }
-#legend { display: inline-flex; gap: 10px; color: var(--muted); font-size: 11px; }
-#legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
-#legend i.ring { background: none; border: 2px solid; border-radius: 50%; }
 #transport button#editor-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
 
 #keyshelp { position: fixed; top: 46px; right: 16px; z-index: 40; width: 460px; max-width: calc(100vw - 32px); background: var(--panel-2);

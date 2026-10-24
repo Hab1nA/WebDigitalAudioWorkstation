@@ -3,9 +3,10 @@ import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
 import { resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
-// The song's MuseScore reference as MusicXML, engraved by Verovio on one long line. Verovio's timemap gives every
-// note's position in quarter notes; the server maps quarter notes to audio time (reference tempo map + overlay
-// offset). The cursor moves between note onsets, so it follows the notation rather than a linear time scale.
+// The active version's score as MusicXML (or, for a version imported from MuseScore, the original score, read-only),
+// engraved by Verovio on one long line. Verovio's timemap gives every note's position in quarter notes; the server
+// maps quarter notes to audio time (the beat grid; for the original, the import's alignment). The cursor moves
+// between note onsets, so it follows the notation rather than a linear time scale.
 
 export const VEROVIO_URL = "https://cdn.jsdelivr.net/npm/verovio@5.2.0/dist/verovio-toolkit-wasm.js";
 export let verovioTk = null;
@@ -43,13 +44,13 @@ export function scorePlaceholder(msg) {
   for (const id of ["#scoreloop", "#scorebar", "#scorecursor"]) $(id).style.display = "none";
 }
 
-// source: "reference" (the user's MuseScore score) or "transcription" (revised transcription, rewritten after
-// every edit); without a choice the server picks the reference when the song has one
+// source: "transcription" (the active version, rewritten after every edit) or "original" (the MuseScore file an
+// imported version came from); without a choice the server picks the original while the version is unedited
 export async function loadScore({ reload = false } = {}) {
   const id = S.songId;
   if (!id || (!reload && S.score && S.score.songId === id)) return;
   const want = S.scoreSource;
-  const sc = (S.score = { songId: id, ready: false, keepScroll: reload ? $("#scorebody").scrollLeft : null });
+  const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false, keepScroll: reload ? $("#scorebody").scrollLeft : null });
   if (!reload) scorePlaceholder("加载谱面…");
   try {
     const q = want ? `?source=${want}` : "";
@@ -66,11 +67,27 @@ export async function loadScore({ reload = false } = {}) {
     const [tk, xml] = await Promise.all([verovio(), fetch(api(`/score.musicxml?source=${info.source}`)).then((r) => r.text())]);
     if (S.score !== sc) return;
     Object.assign(sc, { info, xml, source: info.source });
-    $("#scoreinfo").textContent = info.source === "reference" ? info.title : "按当前修订版生成，改动后自动更新";
+    $("#scoreinfo").textContent = scoreInfoText(info);
     renderScore(tk);
   } catch (err) {
     if (S.songId === id) scorePlaceholder(`谱面加载失败：${err.message}`);
   }
+}
+
+function scoreInfoText(info) {
+  return info.source === "original"
+    ? `${info.title} · 只读${info.edited ? "：导入后的修改不会反映在这份谱上（切到「当前版本」看修改后的谱）" : ""}`
+    : "按当前版本生成，改动后自动更新";
+}
+
+// after an edit while the original score shows: only its note (edited or not) can change, the score itself cannot
+export async function refreshScoreInfo() {
+  const sc = S.score;
+  if (!sc?.info || sc.source !== "original") return;
+  const info = await getJSON(api(`/score?source=original`));
+  if (S.score !== sc) return;
+  sc.info.edited = info.edited;
+  $("#scoreinfo").textContent = scoreInfoText(sc.info);
 }
 
 export function renderScore(tk, retried = false, fitPass = 0) {

@@ -17,7 +17,7 @@ from sklearn.metrics import roc_auc_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
-from drumscribe.ui import data# noqa: E402
+from drumscribe.dev import reference  # noqa: E402
 
 SONGS = ["04. いつだって僕らは", "Butter-Fly", "02. SUNFADED", "future", "01. Star-mine", "ENDROLL feat. SennaRin, Hiroyuki SAWANO"]
 OUT = Path("work/_oneshots")
@@ -42,7 +42,7 @@ def excess(R, X, t, win=0.06):
 
 def run(song):
     d = Path("work") / song
-    pay = data.song_payload(d)
+    pay = reference.song_payload(d)
     audio = osh.Audio.load(d)
     hits = [(h["t"], h["label"]) for h in pay["hits"]]
     cands = osh.candidates(audio, hits)

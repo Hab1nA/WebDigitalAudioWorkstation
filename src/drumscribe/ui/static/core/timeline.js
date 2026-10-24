@@ -219,23 +219,7 @@ export function visibleBars(w) {
   return S.song.bars.map((bar, i) => ({ ...bar, n: i + 1 })).filter((bar) => bar.end >= a && bar.start <= b);
 }
 
-export function drawMasks(c, w, h) {
-  for (const [a, b] of S.song.masks || []) {
-    const x0 = Math.max(0, xOf(a)), x1 = Math.min(w, xOf(b));
-    if (x1 <= x0) continue;
-    c.save();
-    c.fillStyle = "rgba(138,144,160,0.14)";
-    c.fillRect(x0, 0, x1 - x0, h);
-    c.strokeStyle = "rgba(138,144,160,0.25)";
-    c.beginPath();
-    for (let x = x0 - h; x < x1; x += 10) { c.moveTo(Math.max(x, x0), Math.max(0, x0 - x)); c.lineTo(Math.min(x + h, x1), h - Math.max(0, x + h - x1)); }
-    c.stroke();
-    c.restore();
-  }
-}
-
 export function drawGrid(c, w, h, { beats = true } = {}) {
-  drawMasks(c, w, h);
   for (const bar of visibleBars(w)) {
     if (beats && S.pps * (bar.end - bar.start) > 60) {
       c.strokeStyle = "rgba(255,255,255,0.07)";

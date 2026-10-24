@@ -9,7 +9,7 @@ Candidate sets per sub-stem (the reference score is never used to make candidate
            per-class thresholds, for the sub-stem's class); same exclusions, merged within SLOT_NEAR (grid first)
 Both sets are ranked by the same scores (joint.run_loo with the picked samples, log-mel): excess (sub-stem louder than
 the render, fixed floor), the leave-one-out add gain, and the transcription model's own activation near the candidate. A candidate is positive when a reference miss of its family
-(joint.FAMILY_OF_STEM) is within data.MATCH. Reported per family and song: coverage of the misses, candidates per
+(joint.FAMILY_OF_STEM) is within reference.MATCH. Reported per family and song: coverage of the misses, candidates per
 minute, PR-AUC / precision@10 / @20 among the candidates, and recoveries after one-to-one matching of the top 20
 (several candidates near one miss count once). Structural limits per miss: off the grid, close to a hit already on
 its sub-stem, its class never transcribed in the song, its sub-stem without any hit (no samples: never scored).
@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import joint  # noqa: E402
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from drumscribe.parts.drums.gaps import grid_positions  # noqa: E402
+from drumscribe.dev import reference  # noqa: E402
 from drumscribe.ui import data# noqa: E402
 
 SR = osh.SR
@@ -131,7 +132,7 @@ def matched(times, order, miss_t, k) -> int:
             break
         d = np.abs(np.array(free) - times[i])
         j = int(np.argmin(d))
-        if d[j] < data.MATCH:
+        if d[j] < reference.MATCH:
             free.pop(j)
             got += 1
     return got
@@ -140,7 +141,7 @@ def matched(times, order, miss_t, k) -> int:
 def evaluate(song: str) -> dict:
     from sklearn.metrics import average_precision_score
 
-    pay = data.song_payload(joint.WORK / song)
+    pay = reference.song_payload(joint.WORK / song)
     masks = pay["masks"]
     inmask = lambda t: any(a <= t < b for a, b in masks)
     cand = json.loads((OUT / song / "candidates.json").read_text())
@@ -172,8 +173,8 @@ def evaluate(song: str) -> dict:
         for name in ("grid", "union"):
             rows = [r for r in loo[name] if not r["existing"] and r["stem"] in stems and not inmask(r["t"])]
             ct = np.array([r["t"] for r in rows])
-            cov = np.array([bool(len(ct)) and np.min(np.abs(ct - t)) < data.MATCH for t in mt], bool)
-            y = np.array([bool(len(mt)) and np.min(np.abs(mt - r["t"])) < data.MATCH for r in rows], bool)
+            cov = np.array([bool(len(ct)) and np.min(np.abs(ct - t)) < reference.MATCH for t in mt], bool)
+            y = np.array([bool(len(mt)) and np.min(np.abs(mt - r["t"])) < reference.MATCH for r in rows], bool)
             o = {"n": len(rows), "per_min": round(len(rows) / (secs / 60), 1), "pos": int(y.sum()),
                  "coverage": round(float(cov.mean()), 3) if len(mt) else None,
                  "uncovered_by_limit": {k: int(sum(v[i] for i in range(len(mt)) if not cov[i])) for k, v in lim.items()}}
@@ -194,9 +195,9 @@ def evaluate(song: str) -> dict:
                             src[round(t, 4)] = x
                 for part in ("grid", "onset", "model"):
                     pt = np.array([t for t, x in src.items() if part in x])
-                    yp = [bool(len(mt)) and np.min(np.abs(mt - t)) < data.MATCH for t in pt]
+                    yp = [bool(len(mt)) and np.min(np.abs(mt - t)) < reference.MATCH for t in pt]
                     o[f"n_{part}"], o[f"posrate_{part}"] = len(pt), round(float(np.mean(yp)), 4) if len(pt) else None
-                    o[f"coverage_{part}"] = (round(float(np.mean([bool(len(pt)) and np.min(np.abs(pt - t)) < data.MATCH for t in mt])), 3)
+                    o[f"coverage_{part}"] = (round(float(np.mean([bool(len(pt)) and np.min(np.abs(pt - t)) < reference.MATCH for t in mt])), 3)
                                              if len(mt) else None)
             fr[name] = o
         fr["limits"] = {k: int(sum(v)) for k, v in lim.items()}
@@ -227,7 +228,7 @@ FEATS = {"lr3": ["p_excess", "p_loo", "p_model"],
 
 def combo_rows(song: str) -> dict:
     """{family: {"t", "y", "misses", features...}} for the grid candidates of the "possible miss" hint."""
-    pay = data.song_payload(joint.WORK / song)
+    pay = reference.song_payload(joint.WORK / song)
     masks = pay["masks"]
     inmask = lambda t: any(a <= t < b for a, b in masks)
     misses = [r for r in pay["reference"] or [] if r["status"] == "miss" and not inmask(r["t"])]
@@ -242,7 +243,7 @@ def combo_rows(song: str) -> dict:
                "loo": np.array([max(r[f"add:{l}"] for l in r["labels"]) for r in rows], float),
                "model": np.array([act_at(act, r["stem"], r["t"]) for r in rows], float)}
         f = {"t": np.array([r["t"] for r in rows]), "misses": mt,
-             "y": np.array([bool(len(mt)) and np.min(np.abs(mt - r["t"])) < data.MATCH for r in rows], bool)}
+             "y": np.array([bool(len(mt)) and np.min(np.abs(mt - r["t"])) < reference.MATCH for r in rows], bool)}
         for k, v in raw.items():
             f[f"p_{k}"] = _pct(v, stem_of) if rows else v
         f["act"] = raw["model"]

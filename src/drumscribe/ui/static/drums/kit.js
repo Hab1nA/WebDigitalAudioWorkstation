@@ -188,16 +188,14 @@ export function voice(row, when, n, ch) {
   }
 }
 
-// mixer channels of the drum part: its MIDI and the reference score's, played with the song's own samples or synth
+// mixer channel of the drum part: the active version's MIDI, played with the song's own samples or synth
 export function drumChannels(channel) {
   const how = kitReady() ? "本曲采样" : "合成";
-  channel("synthHits", `识别结果(${how})`, "synth");
-  if (S.song.reference) channel("synthRef", `参考谱(${how})`, "synth");
-  else delete S.mix.synthRef;
+  channel("synthHits", `鼓 MIDI(${how})`, "synth");
+  delete S.mix.synthRef; // the reference score's channel, before references moved to dev/
 }
 
 // the drum notes in song time [s, sB); at(t) = audio-context time of song time t
 export function scheduleNotes(s, sB, at) {
   if (audible("synthHits")) for (const n of S.song.hits) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthHits");
-  if (audible("synthRef") && S.song.reference) for (const n of S.song.reference) if (n.t >= s && n.t < sB) voice(n.row, at(n.t), n, "synthRef");
 }

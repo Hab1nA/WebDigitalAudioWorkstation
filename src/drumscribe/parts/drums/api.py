@@ -303,8 +303,8 @@ def _snap_onset(song_dir: Path, t: float, radius: float = 0.04) -> float:
 @router.post("/versions/import")
 async def import_version(song_id: str, request: Request, file: str, name: str = ""):
     """A MIDI / MuseScore file in the body (raw, like the library's audio import) becomes a new version whose base is
-    its notes (importer.py), and the active one. Its rehearsal marks become the song's sections when it has none
-    yet. Returns the song payload plus "import": what was done, for the status line."""
+    its notes (importer.py), and the active one. Returns the song payload plus "import": what was done, for the
+    status line."""
     d = _song_dir(song_id)
     fname = Path(file).name
     if Path(fname).suffix.lower() not in importer.SUFFIXES:
@@ -313,26 +313,49 @@ async def import_version(song_id: str, request: Request, file: str, name: str = 
         vname = revision.check_version_name(d, name or Path(fname).stem)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    upload = d / "imports" / f"_upload-{uuid.uuid4().hex[:8]}{Path(fname).suffix.lower()}"
+    upload.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with upload.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        if upload.stat().st_size == 0:
+            raise HTTPException(400, "文件是空的")
+        msg = await run_in_threadpool(import_as_version, d, upload, fname, vname)
+    except (importer.ImportFailed, ValueError) as e:
+        raise HTTPException(400, str(e))
+    finally:
+        upload.unlink(missing_ok=True)
+    return {**data.song_payload(d), "import": {"version": vname, "message": msg}}
+
+
+def import_as_version(d: Path, file: Path, fname: str, vname: str) -> str:
+    """Import `file` (uploaded as `fname`) into a new import folder of the song, as the version `vname` (made the
+    active one). Its rehearsal marks become the song's sections when it has none yet.
+    Returns what was done, for the user. Raises importer.ImportFailed / ValueError (bad name), leaving nothing."""
+    vname = revision.check_version_name(d, vname)
     iid = uuid.uuid4().hex[:8]
     out = d / "imports" / iid
     out.mkdir(parents=True)
     try:
         src = out / f"source{Path(fname).suffix.lower()}"
-        with src.open("wb") as f:
-            async for chunk in request.stream():
-                f.write(chunk)
-        if src.stat().st_size == 0:
-            raise HTTPException(400, "文件是空的")
-        res = await run_in_threadpool(_import, d, src, fname, out)
+        shutil.copyfile(file, src)
+        p = data.song_payload(d)
+        grid = [b for bar in p["bars"] for b in bar["beats"]] + ([p["bars"][-1]["end"]] if p["bars"] else [])
+        try:
+            from .samples import drum_stem
+
+            drum_stem(d)
+            snap = lambda t: _snap_onset(d, t)  # noqa: E731
+        except Exception:  # no drum stem yet: keep the grid times
+            snap = None
+        res = importer.import_file(src, fname, out, grid, data.detector_transcription(d).hits, snap)
         revision.create_version(d, vname, {"kind": "import", "dir": f"imports/{iid}"})
-    except importer.ImportFailed as e:
-        shutil.rmtree(out, ignore_errors=True)
-        raise HTTPException(400, str(e))
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)
         raise
     msg = res.summary()
-    if res.marks and not data.song_payload(d)["markers"]:
+    if res.marks and not p["markers"]:
         for m in res.marks:
             revision.push(d, {"op": "marker", "t": m["t"], "name": m["name"][:revision.MARKER_NAME_MAX]})
         msg += f"；谱子里的 {len(res.marks)} 个排练号成了这首歌的段落"
@@ -340,21 +363,7 @@ async def import_version(song_id: str, request: Request, file: str, name: str = 
         msg += "；这首歌已经有段落，谱子里的排练号没有导入"
     elif res.marks_skipped:
         msg += f"；{res.marks_skipped}"
-    return {**data.song_payload(d), "import": {"version": vname, "message": msg}}
-
-
-def _import(d: Path, src: Path, fname: str, out: Path):
-    """importer.import_file on the song's beat grid (the tempo map's bars), aligned on the detector's hits."""
-    p = data.song_payload(d)
-    grid = [b for bar in p["bars"] for b in bar["beats"]] + ([p["bars"][-1]["end"]] if p["bars"] else [])
-    try:
-        from .samples import drum_stem
-
-        drum_stem(d)
-        snap = lambda t: _snap_onset(d, t)  # noqa: E731
-    except Exception:  # no drum stem yet: keep the grid times
-        snap = None
-    return importer.import_file(src, fname, out, grid, data.detector_transcription(d).hits, snap)
+    return msg
 
 
 @router.post("/export")
@@ -387,7 +396,7 @@ def export_revised(song_id: str):
     return {"midi": str(d / f"drums.{tag}.mid"), "musicxml": str(d / f"score.{tag}.musicxml"), "pdf": pdf}
 
 
-SCORE_SOURCES = ("reference", "transcription")
+SCORE_SOURCES = view.SCORE_SOURCES
 
 
 @router.get("/score")
@@ -398,7 +407,7 @@ def score(song_id: str, source: str | None = None):
 
 
 @router.get("/score.musicxml")
-def score_xml(song_id: str, source: str = "reference"):
+def score_xml(song_id: str, source: str = "transcription"):
     if source not in SCORE_SOURCES:
         raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
     xml = data.score_musicxml(_song_dir(song_id), source)

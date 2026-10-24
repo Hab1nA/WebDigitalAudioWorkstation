@@ -8,44 +8,34 @@ import { drawSnapGrid, gridSnap } from "./grid.js";
 import { toggleEditor } from "./editor.js";
 import { buildKit, kitButtons, toggleAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
-import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, STATUS_COLOR, visRow, visRows } from "./rows.js";
+import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, visRow, visRows } from "./rows.js";
 import { buildTemplateLane } from "./templates.js";
 
 export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
 
-export function midiTrack(kind) {
-  // compact view of a MIDI track in the arrange area; double-click opens the editor
-  const ref = kind === "ref";
-  const ch = ref ? "synthRef" : "synthHits";
-  const lane = makeLane("midi", `<div class="trk"><span class="name">${ref ? "参考谱 MIDI" : "鼓 MIDI"}</span>
-      ${ref ? "" : `<button class="tbtn" data-edit="1" title="在下方打开鼓 MIDI 编辑器（E）">编辑</button><button class="tbtn" data-kit="1">取样</button><button class="tbtn" data-ab="1" title="在鼓轨（A）和用本曲采样播放的识别结果（B）之间切换（A 键）">A/B</button>`}</div>
-    <div class="trackhead" data-ch="${ch}"></div>`, 54, (c, w, h) => drawMidiCompact(c, w, h, ref));
-  lane.label.querySelector("[data-edit]")?.addEventListener("click", () => toggleEditor(true));
-  lane.label.querySelector("[data-kit]")?.addEventListener("click", (e) => (e.altKey ? toggleHatBank() : buildKit(e.shiftKey)));
-  lane.label.querySelector("[data-ab]")?.addEventListener("click", () => toggleAB());
-  if (!ref) kitButtons();
+export function midiTrack() {
+  // compact view of the drum MIDI track in the arrange area; double-click opens the editor
+  const lane = makeLane("midi", `<div class="trk"><span class="name">鼓 MIDI</span>
+      <button class="tbtn" data-edit="1" title="在下方打开鼓 MIDI 编辑器（E）">编辑</button><button class="tbtn" data-kit="1">取样</button><button class="tbtn" data-ab="1" title="在鼓轨（A）和用本曲采样播放的识别结果（B）之间切换（A 键）">A/B</button></div>
+    <div class="trackhead" data-ch="synthHits"></div>`, 54, drawMidiCompact);
+  lane.label.querySelector("[data-edit]").addEventListener("click", () => toggleEditor(true));
+  lane.label.querySelector("[data-kit]").addEventListener("click", (e) => (e.altKey ? toggleHatBank() : buildKit(e.shiftKey)));
+  lane.label.querySelector("[data-ab]").addEventListener("click", () => toggleAB());
+  kitButtons();
   lane.canvas.addEventListener("click", (e) => { if (!S.playing) seek(tOf(e.offsetX)); });
   lane.canvas.addEventListener("dblclick", () => toggleEditor(true));
   lane.canvas.title = "单击定位 · 双击打开编辑器";
 }
 
 // compact MIDI track: one thin row per kit piece, like a clip in a DAW's arrange view
-export function drawMidiCompact(c, w, h, ref) {
+export function drawMidiCompact(c, w, h) {
   drawGrid(c, w, h, { beats: false });
   const groups = S.song.groups, rh = (h - 6) / groups.length; // one row per family here
   const y = Object.fromEntries(groups.flatMap((g, i) => g.rows.map((r) => [r, 3 + i * rh])));
   const a = S.t0 - 0.1, b = tOf(w) + 0.1;
   const bw = Math.max(2, Math.min(5, S.pps * 0.012));
-  c.fillStyle = ref ? "rgba(220,225,235,0.06)" : "rgba(106,168,255,0.06)";
+  c.fillStyle = "rgba(106,168,255,0.06)";
   c.fillRect(0, 1, w, h - 2);
-  if (ref) {
-    for (const n of S.song.reference || []) {
-      if (n.t < a || n.t > b || y[n.row] === undefined) continue;
-      c.fillStyle = n.status === "miss" ? "#ff5c6c" : "rgba(220,225,235,0.75)";
-      c.fillRect(xOf(n.t) - bw / 2, y[n.row], bw, Math.max(2, rh - 1));
-    }
-    return;
-  }
   for (const n of S.song.hits) {
     if (n.t < a || n.t > b) continue;
     c.globalAlpha = 0.45 + 0.55 * Math.min(1, n.conf);
@@ -59,7 +49,7 @@ export function drawMidiCompact(c, w, h, ref) {
 }
 
 export function drawRoll(c, w, h, lane) {
-  const { hits, reference } = S.song, rows = S.vrows;
+  const { hits } = S.song, rows = S.vrows;
   const rh = lane.rowH;
   rows.forEach((r, i) => {
     c.fillStyle = i % 2 ? "rgba(255,255,255,0.02)" : "rgba(255,255,255,0.045)";
@@ -71,23 +61,11 @@ export function drawRoll(c, w, h, lane) {
   const rowY = Object.fromEntries(S.song.rows.map((r) => [r, 2 + rows.indexOf(visRow(r)) * rh + rh / 2]));
   for (const [r, yy] of Object.entries(rowY)) if (yy < 2) delete rowY[r]; // a hidden (empty) row
   const a = S.t0 - 0.1, b = tOf(w) + 0.1;
-  const showRef = S.showRef && reference;
-
-  if (showRef) {
-    for (const n of reference) {
-      if (n.t < a || n.t > b) continue;
-      c.strokeStyle = n.status === "miss" ? "#ff5c6c" : "rgba(220,225,235,0.6)";
-      c.lineWidth = n.status === "miss" ? 2 : 1.2;
-      c.beginPath();
-      c.arc(xOf(n.t), rowY[n.row], rh / 2 - 3, 0, Math.PI * 2);
-      c.stroke();
-    }
-  }
   const bw = Math.min(10, Math.max(3, S.pps * 0.02));
   for (const n of hits) {
     if (n.t < a || n.t > b) continue;
     c.globalAlpha = 0.35 + 0.65 * Math.min(1, n.conf);
-    c.fillStyle = showRef && n.status ? STATUS_COLOR[n.status] : ROW_COLOR[n.row];
+    c.fillStyle = ROW_COLOR[n.row];
     c.fillRect(xOf(n.t) - bw / 2, rowY[n.row] - rh / 2 + 4, bw, rh - 8);
     c.globalAlpha = 1;
     const fx = xOf(n.t) - bw / 2 - 2, fy = rowY[n.row] - rh / 2 + 2;
@@ -139,23 +117,22 @@ export function selectInBox(lane, b) {
 
 export function hoverRoll(lane, e) {
   if ($("#labelmenu")) return; // keep the menu readable
-  const { hits, reference } = S.song;
+  const { hits } = S.song;
   const row = S.vrows[Math.floor((e.offsetY - 2) / lane.rowH)];
   const tt = $("#tooltip");
   if (!row) { tt.hidden = true; return; }
   const t = tOf(e.offsetX), tol = 6 / S.pps;
   const near = (list) => list.filter((n) => visRow(n.row) === row && Math.abs(n.t - t) < tol).sort((p, q) => Math.abs(p.t - t) - Math.abs(q.t - t))[0];
-  const h = near(hits), r = S.showRef && reference ? near(reference) : null;
+  const h = near(hits);
   if (S.hoverHit !== h) { S.hoverHit = h || null; redraw(); }
   const lines = [];
   if (h) {
     const name = S.song.label_names[h.label] || h.label;
     const src = { taught: "你改的（作为样本）", set: "你改的（只改这一下）", added: "你添加的", moved: "你移动过",
                   model: "本曲模型改判", base: "识别结果", imported: "导入的" }[h.source];
-    lines.push(`识别  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}${h.status ? `  [${{ ok: "正确", wrong: "类别错", fp: "多报", masked: "不评测" }[h.status]}]` : ""}`);
+    lines.push(`${h.source === "imported" ? "导入" : "识别"}  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}`);
     lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除${canFindSimilar(h) ? " · F 找相似" : ""} · G 找漏检`);
   }
-  if (r) lines.push(`参考  ${fmtTime(r.t)}  ${r.name}${r.status === "miss" ? "  [漏报]" : ""}`);
   const rv = rvOpen() ? rvItems().find((it) => visRow(rvRow(it)) === row && Math.abs(it.t - t) < tol) : null;
   if (rv) lines.push(`待确认  ${(RV_KIND[rv.kind]?.label || rv.kind)}：${rvSuggestion(rv)} · ${rv.note}`);
   if (!lines.length) { tt.hidden = true; return; }
@@ -166,12 +143,11 @@ export function hoverRoll(lane, e) {
   tt.style.top = `${e.clientY + 14}px`;
 }
 
-// The drum part's tracks in the arrange view: its MIDI (and the reference score's), and the kit-piece sub-stems
+// The drum part's tracks in the arrange view: its MIDI and the kit-piece sub-stems
 // (drumsep) in a folder. Called by core buildLanes after the song's audio tracks.
 export function arrangeLanes() {
   const song = S.song;
-  if (song.has_drums) midiTrack("hits");
-  if (song.reference) midiTrack("ref");
+  if (song.has_drums) midiTrack();
   const stems = STEMS.filter((s) => song.sources.includes(s));
   if (stems.length) {
     const folder = makeLane("folder", `<button class="fold" title="展开 / 收起鼓内部分离出的子轨">${S.showStems ? "▾" : "▸"} 鼓内子轨 <small>${stems.length}</small></button>`, 0, () => {});

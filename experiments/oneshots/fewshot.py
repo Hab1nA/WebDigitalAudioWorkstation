@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from drumscribe.parts.drums import samples as smp# noqa: E402
+from drumscribe.dev import reference  # noqa: E402
 from drumscribe.ui import data# noqa: E402
 from joint import EXCESS_RANGE, LOO_WIN, REF_SONGS, logmel_items  # noqa: E402
 
@@ -49,7 +50,7 @@ def truth_labels(pay) -> list[str | None]:
         if h.get("status") == "masked":
             out.append(None)
             continue
-        k = np.flatnonzero(np.abs(rt - h["t"]) < data.MATCH)
+        k = np.flatnonzero(np.abs(rt - h["t"]) < reference.MATCH)
         labs = {SIMPLE.get(ref[j]["row"], ref[j]["row"]) for j in k if data.COARSE[ref[j]["row"]] == h["family"]}
         out.append(labs.pop() if len(labs) == 1 else None)
     return out
@@ -149,7 +150,7 @@ def accuracy(labels, truth, fam_idx, taught):
 
 def run(song: str) -> dict:
     d = WORK / song
-    pay = data.song_payload(d)
+    pay = reference.song_payload(d)
     audio = osh.Audio.load(d)
     truth = truth_labels(pay)
     labels0 = [h["label"] for h in pay["hits"]]

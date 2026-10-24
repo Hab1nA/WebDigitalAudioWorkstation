@@ -20,7 +20,7 @@ log-magnitude MR-STFT rewards explaining quiet bleed, which ruined the add / del
            blocks; on held-out blocks the per-hit params of held-out hits are fitted at test time with the samples
            frozen (they are inferred from the audio, like the level gains are). Compares picked / mask / mask + per-hit.
   --score: steps 2-3 on songs with a reference score: alternate mask fits and activation fits over the whole song,
-           read the activations as add / delete / relabel suggestions, score them against data._mark_status, against
+           read the activations as add / delete / relabel suggestions, score them against reference.mark_status, against
            the base rates, and against "stem much louder than render" (excess_abs) / per-hit |dB| distance at the same
            candidates. --mel: log-mel loss.
   --loo:   no fitting: per candidate, the loss change of deleting / adding / relabelling it with everything else fixed
@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from drumscribe.parts.drums.gaps import grid_positions  # noqa: E402
+from drumscribe.dev import reference  # noqa: E402
 from drumscribe.ui import data# noqa: E402
 from optimize import (BLOCK, HOLDOUT, MASK_BANDS, MASK_HOP, MASK_LR, MASK_NFFT, MASK_SMOOTH,  # noqa: E402
                       _band_matrix, mrstft_dev)
@@ -263,7 +264,7 @@ def song_setup(song: str, oracle: bool = False, exclude: set | None = None, trai
     such hits gets no sample). Returns audio, pay, cands, mono, lref, n, info (per class: what the sample is made of)."""
     d = WORK / song
     audio = osh.Audio.load(d)
-    pay = data.song_payload(d)
+    pay = reference.song_payload(d)
     hits = [(h["t"], h["label"]) for h in pay["hits"]]
     cands = osh.candidates(audio, hits)
     n = min(audio.drums.shape[1], *(y.shape[1] for y in audio.stems.values()))
@@ -525,7 +526,7 @@ def evaluate(song: str, variants=("act", "joint"), top: int = 20, tag: str = "")
     from sklearn.metrics import roc_auc_score
 
     res = json.loads((OUT / song / f"joint_score{tag}.json").read_text())
-    pay = data.song_payload(WORK / song)
+    pay = reference.song_payload(WORK / song)
     status = {h["i"]: h.get("status") for h in pay["hits"]}
     ref = pay["reference"] or []
     masks = pay["masks"]
@@ -534,7 +535,7 @@ def evaluate(song: str, variants=("act", "joint"), top: int = 20, tag: str = "")
 
     def is_miss(r):
         fam = FAMILY_OF_STEM[r["stem"]]
-        return any(abs(t - r["t"]) < data.MATCH and f in fam for t, f, _ in miss)
+        return any(abs(t - r["t"]) < reference.MATCH and f in fam for t, f, _ in miss)
 
     def auc(y, s):
         y, s = np.asarray(y, bool), np.asarray(s, float)
@@ -734,7 +735,7 @@ def evaluate_loo(song: str, samples: str = "picked", top: int = 20, tag: str = "
     from sklearn.metrics import roc_auc_score
 
     res = json.loads((OUT / song / f"joint_loo_{samples}{tag}.json").read_text())
-    pay = data.song_payload(WORK / song)
+    pay = reference.song_payload(WORK / song)
     status = {h["i"]: h.get("status") for h in pay["hits"]}
     ref = pay["reference"] or []
     miss = [(r["t"], data.COARSE[r["row"]]) for r in ref if r["status"] == "miss"]
@@ -767,7 +768,7 @@ def evaluate_loo(song: str, samples: str = "picked", top: int = 20, tag: str = "
 
     out = {"song": song, "samples": samples}
     sl = [r for r in rows if not r["existing"]]
-    y = [any(abs(t - r["t"]) < data.MATCH and f in FAMILY_OF_STEM[r["stem"]] for t, f in miss) for r in sl]
+    y = [any(abs(t - r["t"]) < reference.MATCH and f in FAMILY_OF_STEM[r["stem"]] for t, f in miss) for r in sl]
     out["add"] = block(y, {"loo": [max(r[f"add:{l}"] for l in r["labels"]) for r in sl],
                            "excess": [np.nan_to_num(r["excess"]) for r in sl]}, sl)
     ex = [r for r in rows if r["existing"] and status.get(r["i"]) in ("ok", "fp", "wrong")]
@@ -797,7 +798,7 @@ def ref_class(pay) -> dict[int, str]:
         if h.get("status") == "ok":
             out[h["i"]] = h["label"]
         elif h.get("status") == "wrong" and len(rt):
-            k = np.flatnonzero(np.abs(rt - h["t"]) < data.MATCH)
+            k = np.flatnonzero(np.abs(rt - h["t"]) < reference.MATCH)
             labs = {ref[j]["row"] for j in k if data.COARSE[ref[j]["row"]] == h["family"]}
             if len(labs) == 1:
                 out[h["i"]] = labs.pop()
@@ -916,7 +917,7 @@ def diag_grad(song: str, small: float = 0.05) -> dict:
         for k, t in enumerate(sl):
             a = int(round(t * SR / 512))
             r = {"stem": s, "t": float(t), "active": bool(X[:, a: a + 5].size and X[:, a: a + 5].max() > floor),
-                 "miss": any(abs(mt - t) < data.MATCH and f in FAMILY_OF_STEM[s] for mt, f in miss),
+                 "miss": any(abs(mt - t) < reference.MATCH and f in FAMILY_OF_STEM[s] for mt, f in miss),
                  "excess": float(np.nan_to_num(excess_abs(R, X, t, floor)))}
             for (i_, l_), G in g.items():
                 r[f"g_{i_}_{l_}"] = float(G[k].max())

@@ -4,7 +4,7 @@
 
 import { updateStatusLine } from "./app.js";
 import { PARTS } from "./parts.js";
-import { loadScore, scoreOpen } from "./score.js";
+import { loadScore, refreshScoreInfo, scoreOpen } from "./score.js";
 import { $, postJSON, S, setStatus } from "./state.js";
 import { buildLanes } from "./timeline.js";
 
@@ -28,7 +28,9 @@ export function applyPayload(request, msg) {
       updateStatusLine();
       for (const p of PARTS) p.afterPayload?.();
       if (msg) setStatus(msg + " · " + $("#status").textContent);
-      if (scoreOpen() && S.score?.source === "transcription") loadScore({ reload: true });
+      // the active version's score follows every edit; another version (switched, imported) brings its own score
+      if (scoreOpen() && (S.score?.source === "transcription" || S.score?.version !== payload.versions?.active)) loadScore({ reload: true });
+      else if (scoreOpen()) refreshScoreInfo();
     } catch (err) {
       if (song === S.songId) setStatus(`错误：${err.message}`);
     }

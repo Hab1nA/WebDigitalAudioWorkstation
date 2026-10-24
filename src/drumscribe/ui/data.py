@@ -1,8 +1,8 @@
 """Assemble everything the viewer shows for one song from the work dir (no recomputation of models): the song's own
 data (core/song.py: audio, stems; core/tempo.py: bars) plus each part's (parts/drums/view.py).
 
-The drum names (rows, labels, reference matching …) are re-exported here: experiments and tests use them as
-`data.MATCH`, `data.transcription_path` and so on.
+The drum names (rows, labels …) are re-exported here: experiments and tests use them as `data.COARSE`,
+`data.transcription_path` and so on. The dev data set's reference scores are matched in by dev/reference.py.
 """
 
 from pathlib import Path
@@ -12,10 +12,8 @@ from ..core.song import (DEFAULT_TAG, INSTRUMENT_STEMS, _stem_part, display_titl
                          set_title, song_dirs, title_path, transcription_path)
 from ..parts.drums import revision, view
 from ..parts.drums.events import Transcription
-from ..parts.drums.view import (COARSE, COARSE_ROW, GM_ROW, GROUPS, LABEL_NAME, MATCH, ROWS, SONGS_JSON,  # noqa: F401
-                                _benchmark_entry, _mark_status, _row, base_transcription, detector_transcription,
-                                has_reference_score,
-                                score_info, score_musicxml)
+from ..parts.drums.view import (COARSE, COARSE_ROW, GROUPS, LABEL_NAME, ROWS, _row,  # noqa: F401
+                                base_transcription, detector_transcription, score_info, score_musicxml)
 
 WORK = paths.WORK
 _mtime = song.mtime
@@ -36,7 +34,7 @@ def audio_sources(song_dir: Path, tr: Transcription | None = None) -> dict[str, 
 
 
 def song_list() -> list[dict]:
-    return [{"id": d.name, "has_reference": _benchmark_entry(d) is not None} for d in song_dirs()]
+    return [{"id": d.name} for d in song_dirs()]
 
 
 def song_tempo(song_dir: Path, tr: Transcription, beats_per_bar: int | None = None,
@@ -97,7 +95,6 @@ def library_entry(song_dir: Path) -> dict:
         "id": song_dir.name,
         "title": display_title(song_dir),
         "created": song.created(song_dir),
-        "has_reference": has_reference_score(song_dir) or _benchmark_entry(song_dir) is not None,
         "imported": bool(meta),  # added in the library: its folder name is an internal id, not worth showing
         "audio_ok": song.mix_path(song_dir).exists(),
         "duration": round(duration, 1) if duration else None,
@@ -123,7 +120,6 @@ def library_stats(song_dir: Path) -> dict:
         return hit[1]
     p = song_payload(song_dir)
     stats = {"bpm": p["grid"]["bpm"], "bars": len(p["bars"]), "hits": len(p["hits"]),
-             "review": len(p["review"]["items"]), "review_templates": p["review"]["templates"],
-             "reference": p["reference_title"]}
+             "review": len(p["review"]["items"]), "review_templates": p["review"]["templates"]}
     _stats_cache[song_dir.name] = (key, stats)
     return stats
