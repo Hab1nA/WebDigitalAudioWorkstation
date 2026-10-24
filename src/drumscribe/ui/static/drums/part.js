@@ -23,7 +23,6 @@ function init() {
   groupsInit();
   $("#empty-rows").checked = S.showEmptyRows;
   $("#empty-rows").onchange = (e) => { S.showEmptyRows = e.target.checked; e.target.blur(); saveGroups(); if (S.song) buildLanes(); };
-  $("#teach").onchange = (e) => e.target.blur();
   $("#experimental").checked = experimental();
   $("#experimental").onchange = (e) => { e.target.blur(); setExperimental(e.target.checked); if (S.song) { buildLanes(); renderReview(); } };
   initGrid();

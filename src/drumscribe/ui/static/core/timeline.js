@@ -189,6 +189,8 @@ export function buildLanes() {
   S.laneParent = null;
 
   renderMixer();
+  $("#undo").disabled = !song.edits?.can_undo;
+  $("#redo").disabled = !song.edits?.can_redo;
   for (const p of PARTS) p.afterLanes?.();
   updateOverview();
   resize();

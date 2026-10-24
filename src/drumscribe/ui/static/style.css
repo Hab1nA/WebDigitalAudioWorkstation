@@ -201,6 +201,11 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #review button.acc { color: #4fd08a; }
 #review button.rej { color: #ff8a8a; }
 #review .rvlist { flex: 1; overflow-y: auto; }
+#review .rvsamples summary { color: var(--muted); font-size: 11px; cursor: pointer; }
+#review .rvsamples[open] { display: flex; flex-direction: column; gap: 4px; }
+#review .rvsamples .sfam { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+#review .rvsamples .fam { width: 30px; margin: 0; }
+#review .rvsamples .chip { border-radius: 10px; }
 #review .rvitem { display: grid; grid-template-columns: 18px 1fr auto; gap: 2px 6px; padding: 5px 10px; border-bottom: 1px solid #ffffff0a;
   cursor: pointer; align-items: center; }
 #review .rvitem:hover { background: #ffffff08; }

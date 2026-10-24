@@ -3,12 +3,12 @@ import { editOp } from "../core/edits.js";
 import { $, fmtTime, redraw, S, tOf, xOf } from "../core/state.js";
 import { audioTrack, barAt, buildLanes, drawGrid, folderLane, folderOpen, makeLane } from "../core/timeline.js";
 import { dragSelection, ghostsOf, moveOne, rowLabel } from "./clip.js";
-import { addHit, buildSampleLane, canFindSimilar, clearSelection, deleteHit, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
+import { addHit, canFindSimilar, clearSelection, deleteHit, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
 import { drawSnapGrid, gridSnap } from "./grid.js";
 import { toggleEditor } from "./editor.js";
 import { buildKit, kitButtons, toggleAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
-import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, visRow, visRows } from "./rows.js";
+import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
 import { buildTemplateLane } from "./templates.js";
 
 export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
@@ -267,7 +267,7 @@ export function editorLanes() {
       else if (d.grid) moveOne(d.hit, d.t, label);
       else { // onset snapping: the server snaps it to the nearest onset
         const op = { op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: true };
-        if (label !== d.hit.label) Object.assign(op, { label, teach: $("#teach").checked });
+        if (label !== d.hit.label) Object.assign(op, { label, teach: teachOn() });
         editOp(op, "已移动");
       }
       return;
@@ -291,5 +291,4 @@ export function editorLanes() {
   });
   roll.canvas.addEventListener("mouseleave", () => { S.mouseT = null; $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
   if (experimental()) buildTemplateLane();
-  buildSampleLane();
 }

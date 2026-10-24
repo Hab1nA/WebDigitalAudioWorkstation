@@ -21,6 +21,11 @@ const GROUP_COLOR = { cymbal: "#f5c542", hihat: "#4aa8e8", tom: "#a070f0", snare
 // song's own samples (取样 / A/B) are not among them. Remembered per browser.
 export function experimental() { try { return localStorage.getItem("drumscribe.experimental") === "1"; } catch { return false; } }
 export function setExperimental(on) { try { localStorage.setItem("drumscribe.experimental", on ? "1" : "0"); } catch {} }
+// Relabelling teaches the song model (the hit becomes a sample; the model's re-judgements of other hits wait in the
+// to-confirm list as suggestions, nothing changes by itself). On unless turned off in the to-confirm panel's samples
+// section; Shift with a digit key / menu item inverts it for one edit. Remembered per browser.
+export function teachOn() { try { return localStorage.getItem("drumscribe.teach") !== "0"; } catch { return true; } }
+export function setTeach(on) { try { localStorage.setItem("drumscribe.teach", on ? "1" : "0"); } catch {} }
 // to-confirm kinds that only the experimental tools produce
 export const EXPERIMENTAL_KINDS = ["same_bar", "similar", "gap"];
 

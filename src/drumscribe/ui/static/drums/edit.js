@@ -1,9 +1,8 @@
 import { buffer, ensureCtx } from "../core/audio.js";
 import { applyPayload, editOp } from "../core/edits.js";
 import { $, fmtTime, postJSON, redraw, S, setStatus } from "../core/state.js";
-import { makeLane } from "../core/timeline.js";
 import { showSimilarGroup } from "./review.js";
-import { experimental } from "./rows.js";
+import { experimental, teachOn } from "./rows.js";
 
 // ------------------------------------------------------------------ sound samples
 
@@ -33,10 +32,15 @@ export function showSameBars() {
 }
 
 // the drum part's edit-log hooks (core/parts.js)
-export function beforeDrumEdit() { closeLabelMenu(); }
+export function beforeDrumEdit() { closeLabelMenu(); S.modelBefore = modelCount(); }
+const modelCount = () => (S.song?.review?.items || []).filter((it) => it.kind === "model").length;
 export function beforeDrumPayload() { S.hoverHit = null; clearSelection(true); }
 export function afterDrumEdit(op) {
   S.reselect = null;
+  // a relabel taught the song model: say what it suggests now (the suggestions only wait in the to-confirm list)
+  const taught = (op.op === "label" && op.teach) || (op.op === "batch" && op.items?.some((it) => it.teach));
+  const nm = modelCount();
+  if (taught && nm) setStatus(`${$("#status").textContent} · 本曲模型据此建议改 ${nm} 个音${nm > (S.modelBefore ?? 0) ? `（新增 ${nm - S.modelBefore}）` : ""}，在待确认里（R）`);
   // same fix in similar bars (samebars.py): say so, B opens them in the to-confirm list
   if (!experimental() || !["add", "delete", "label", "batch"].includes(op.op)) return;
   const n = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar").length;
@@ -44,7 +48,7 @@ export function afterDrumEdit(op) {
 }
 
 export function setLabel(hit, label, invertTeach = false) {
-  const teach = $("#teach").checked !== invertTeach;
+  const teach = teachOn() !== invertTeach;
   if (S.sel.has(hit)) { S.reselect = [{ t: hit.t, label }]; S.reselectSoft = S.softSel; } // it stays selected
   editOp({ op: "label", t: hit.t, family: hit.family, label, teach },
     `${S.song.label_names[label]}${teach ? "（作为样本）" : "（只改这一下）"}`);
@@ -56,7 +60,7 @@ export function addHit(label, t, grid) { editOp({ op: "add", t, label, snap: !gr
 export function openLabelMenu(hit, x, y) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
-  const teach = $("#teach").checked;
+  const teach = teachOn();
   const m = document.createElement("div");
   m.id = "labelmenu";
   m.innerHTML = `<div class="mhead">${fmtTime(hit.t)} · ${teach ? "作为样本" : "只改这一下"}（Shift+点击反转）</div>` +
@@ -126,7 +130,7 @@ export function batchKeys() {
 
 function batchOp(label) {
   // label = null: delete. Hits that already carry the label are left out (nothing to change).
-  const teach = $("#teach").checked;
+  const teach = teachOn();
   const hits = [...S.sel].filter((h) => label === null || h.label !== label);
   const items = hits.map((h) => label === null ? { op: "delete", t: h.t, family: h.family }
     : { op: "label", t: h.t, family: h.family, label, teach });
@@ -137,7 +141,7 @@ function batchOp(label) {
 export function openBatchMenu(x, y) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
-  const teach = $("#teach").checked;
+  const teach = teachOn();
   const m = document.createElement("div");
   m.id = "labelmenu";
   m.innerHTML = `<div class="mhead">已选 ${S.sel.size} 个音：${selBreakdown()}<br>改类别${teach ? "作为样本" : "只改这些"} · 一步，可撤销</div>` +
@@ -249,32 +253,24 @@ export async function playSnippets(times, src = "drums") {
   }
 }
 
-export function buildSampleLane() {
+// The samples the song model learns from (relabels "作为样本"), per label, for the to-confirm panel: ▶ plays one
+// label's samples in a row; the switch turns teaching on / off.
+export function samplesHTML() {
   const song = S.song;
-  const lane = makeLane("samples", "", 0, () => {});
-  lane.canvas.remove();
-  Object.assign(lane.label.style, { flex: "1", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: "6px" });
-  const by = {};
-  for (const h of song.hits) if (h.source === "taught") (by[h.label] ||= []).push(h.t);
-  const suggested = (song.review?.items || []).filter((it) => it.kind === "model");
-  const ed = song.edits;
+  const by = sampleTimes();
   const chips = Object.entries(song.vocab).filter(([f]) => f !== "kick").map(([fam, labels]) =>
-    `<span class="fam">${{ snare: "军鼓", tom: "嗵鼓", hihat: "踩镲", cymbal: "镲片" }[fam]}</span>` +
+    `<div class="sfam"><span class="fam">${{ snare: "军鼓", tom: "嗵鼓", hihat: "踩镲", cymbal: "镲片" }[fam]}</span>` +
     labels.map((l) => {
       const n = (by[l] || []).length;
-      return `<button class="chip ${n ? "has" : ""}" data-play="${l}" title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${song.label_names[l]} <b>${n}</b>${n ? " ▶" : ""}</button>`;
-    }).join("")).join("");
-  // the taught samples per label (改类别时"作为样本"): the song model re-judges the rest of the song from them, and
-  // its suggestions wait in the to-confirm list
-  lane.label.innerHTML = `<span class="name">样本</span>${chips}
-    ${suggested.length ? `<button class="chip has" data-model="1" title="本曲模型根据你标的样本，建议改这些音的类别；在待确认清单里试听后接受或拒绝（两种回答都会成为新样本）">模型建议改 ${suggested.length} 个音 →</button>` : ""}
-    ${song.grid.stale_ops ? `<span class="hint warn" title="重新识别后，这些修改找不到对应的音（已跳过）">${song.grid.stale_ops} 个修改对不上</span>` : ""}`;
-  lane.label.onclick = async (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    if (b.dataset.play && by[b.dataset.play]) playSnippets(by[b.dataset.play]);
-    if (b.dataset.model) showSimilarGroup(suggested.some((it) => it.level === "high") ? "model_high" : "model_low");
-  };
-  $("#undo").disabled = !ed.can_undo;
-  $("#redo").disabled = !ed.can_redo;
+      return `<button class="chip ${n ? "has" : ""}" data-samples="${l}" ${n ? "" : "disabled"} title="${n ? "连续播放这个标签的所有样本" : "还没有样本"}">${song.label_names[l]} <b>${n}</b></button>`;
+    }).join("") + `</div>`).join("");
+  const total = Object.values(by).reduce((a, x) => a + x.length, 0);
+  return { total, html: `<label class="rvnote" title="开：改一个音的类别时，它也成为本曲模型的样本；模型据此重判同一类的其他音，结果只作为建议列在这里，不会自己改。关：只改这一下。数字键 / 菜单加 Shift 临时反转"><input type="checkbox" data-a="teach" ${teachOn() ? "checked" : ""}> 改类别时让本曲模型学习</label>${chips}
+    ${song.grid.stale_ops ? `<div class="rvnote warn" title="重新识别后，这些修改找不到对应的音（已跳过）">${song.grid.stale_ops} 个修改对不上</div>` : ""}` };
+}
+
+export function sampleTimes() {
+  const by = {};
+  for (const h of S.song.hits) if (h.source === "taught") (by[h.label] ||= []).push(h.t);
+  return by;
 }

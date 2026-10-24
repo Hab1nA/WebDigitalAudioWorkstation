@@ -3,7 +3,8 @@ import { applyPayload, editOp } from "../core/edits.js";
 import { $, fmtTime, postJSON, redraw, S, setStatus, viewSec, xOf } from "../core/state.js";
 import { barAt, resize } from "../core/timeline.js";
 import { toggleEditor } from "./editor.js";
-import { experimental, EXPERIMENTAL_KINDS } from "./rows.js";
+import { playSnippets, sampleTimes, samplesHTML } from "./edit.js";
+import { experimental, EXPERIMENTAL_KINDS, setTeach, teachOn } from "./rows.js";
 import { onTemplateButton } from "./templates.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
@@ -89,6 +90,7 @@ export function renderReview() {
         <span style="margin-left:auto"></span><label class="rvnote">试听 <select data-a="src">${RV_SRC.map(([v, n]) => `<option value="${v}" ${v === rv.src ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       ${tplNote}
       <div class="rvtabs">${rvGroups().map(([g, n]) => `<button data-g="${g}" class="${g === rv.group ? "cur" : ""}">${n} ${count(g)}</button>`).join("")}</div>
+      ${samplesSection()}
       <div class="rvbatch">
         <label class="rvnote"><input type="checkbox" data-a="checkall" ${shown.length && nChecked === shown.length ? "checked" : ""}> 全选</label>
         <span class="rvnote">勾选 ${nChecked}</span>
@@ -109,6 +111,12 @@ export function renderReview() {
     <div class="rvkeys">↑↓ 选择并试听 · Enter 再听 · Y 接受 · N 拒绝 · Shift+点击勾选一段 · ⌘Z 撤销（批量也是一步）</div>`;
   el.querySelector(".rvitem.sel")?.scrollIntoView({ block: "nearest" });
   redraw();
+}
+
+// the song model's samples, folded (open state remembered for the session)
+function samplesSection() {
+  const { total, html } = samplesHTML();
+  return `<details class="rvsamples" ${S.rv.samplesOpen ? "open" : ""}><summary>本曲模型的样本 ${total}${teachOn() ? "" : "（学习已关）"}</summary>${html}</details>`;
 }
 
 export function rvSelect(i, { audition = true } = {}) {
@@ -237,10 +245,16 @@ export function onReviewKey(e) {
 export function initReview() {
   rvInitState();
   const el = $("#review");
-  el.addEventListener("click", onReviewClick);
+  el.addEventListener("click", (e) => {
+    const l = e.target.closest("[data-samples]")?.dataset.samples;
+    if (l) { playSnippets(sampleTimes()[l] || []); return; }
+    onReviewClick(e);
+  });
+  el.addEventListener("toggle", (e) => { if (e.target.matches(".rvsamples")) S.rv.samplesOpen = e.target.open; }, true);
   // buttons / checkboxes in the panel never keep keyboard focus (Enter / Space belong to the list and the transport)
   el.addEventListener("mousedown", (e) => { if (e.target.closest("button, input[type=checkbox]")) e.preventDefault(); });
   el.addEventListener("change", (e) => {
+    if (e.target.dataset.a === "teach") { setTeach(e.target.checked); renderReview(); return; }
     if (e.target.dataset.a !== "src") return;
     S.rv.src = e.target.value;
     try { localStorage.setItem("drumscribe.rvsrc", S.rv.src); } catch {}
