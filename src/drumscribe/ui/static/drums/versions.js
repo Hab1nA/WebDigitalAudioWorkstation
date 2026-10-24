@@ -32,8 +32,8 @@ export function renderVersions() {
     + `<option disabled>──────</option>`
     + `<option value=":new">＋ 另存为新版本…</option>`
     + `<option value=":import">＋ 导入 MIDI / MuseScore…</option>`
-    + `<option value=":rename">✎ 重命名「${esc(active?.name || "")}」…</option>`
-    + `<option value=":delete" ${v.active === "main" ? "disabled" : ""}>🗑 删除「${esc(active?.name || "")}」</option>`;
+    + `<option value=":rename">重命名「${esc(active?.name || "")}」…</option>`
+    + `<option value=":delete" ${v.active === "main" ? "disabled" : ""}>删除「${esc(active?.name || "")}」</option>`;
   sel.value = v.active;
 }
 

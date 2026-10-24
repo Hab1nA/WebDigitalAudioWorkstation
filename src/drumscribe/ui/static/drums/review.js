@@ -3,6 +3,7 @@ import { applyPayload, editOp } from "../core/edits.js";
 import { $, fmtTime, postJSON, redraw, S, setStatus, viewSec, xOf } from "../core/state.js";
 import { barAt, resize } from "../core/timeline.js";
 import { toggleEditor } from "./editor.js";
+import { icon } from "../core/icons.js";
 import { playSnippets, sampleTimes, samplesHTML } from "./edit.js";
 import { experimental, EXPERIMENTAL_KINDS, setTeach, teachOn } from "./rows.js";
 import { onTemplateButton } from "./templates.js";
@@ -95,7 +96,7 @@ export function renderReview() {
   const el = $("#review");
   el.innerHTML = `<div class="rvhead">
       <div class="rvtitle"><b>待确认 ${items.length}</b><span class="rvnote">已接受 ${r.decided.accepted} · 已拒绝 ${r.decided.rejected}</span>
-        <span style="margin-left:auto"></span><button data-a="prev" title="上一处（↑）">◀</button><button data-a="next" title="下一处（↓）：选中、跳过去并试听">下一处 ▶</button></div>
+        <span style="margin-left:auto"></span><button data-a="prev" class="ib" title="上一处（↑）">${icon("prev")}</button><button data-a="next" title="下一处（↓）：选中、跳过去并试听">下一处 ${icon("next")}</button></div>
       ${tplNote}
       <div class="rvtabs">${RV_ACTIONS.map(([a, n]) => `<button data-act="${a}" class="${a === rv.action ? "cur" : ""}">${n} ${nAction(a)}</button>`).join("")}</div>
       <div class="rvtabs"><label class="rvnote" title="建议从哪里来">来源 <select data-a="group">${rvGroups().map(([g, n]) => `<option value="${g}" ${g === rv.group ? "selected" : ""}>${g === "all" ? "所有来源" : n} ${count(g)}</option>`).join("")}</select></label>
@@ -115,7 +116,7 @@ export function renderReview() {
       <div class="rvitem ${i === rv.selIdx ? "sel" : ""}" data-i="${i}" title="${esc(`${fmtTime(it.t)} · ${rvKind(it).label}：${it.note}`)}">
         <input type="checkbox" data-a="check" ${rv.checked.has(rvKey(it)) ? "checked" : ""}>
         <span class="what"><i class="dot" style="background:${rvKind(it).color}"></i><span class="bar">小节 ${barAt(it.t)}</span><span class="sugg">${rvSuggestion(it)}</span><span class="kind">${rvKind(it).label}</span></span>
-        <span class="btns"><button data-a="play" title="试听（Enter）">▶</button><button class="acc" data-a="acc" title="接受建议（Y）">✓</button><button class="rej" data-a="rej" title="拒绝建议，保持原样（N）">✕</button></span>
+        <span class="btns"><button data-a="play" class="ib" title="试听（Enter）">${icon("speaker")}</button><button class="acc ib" data-a="acc" title="接受建议（Y）">${icon("check")}</button><button class="rej ib" data-a="rej" title="拒绝建议，保持原样（N）">${icon("close")}</button></span>
       </div>`).join("") : `<div class="rvempty">${items.length ? "这一组没有待确认的项目" : r.note || "没有待确认的项目"}</div>`}</div>
     <div class="rvkeys">↑↓ 上一处 / 下一处 · Enter 再听 · Y 接受 · N 拒绝 · 悬停看原因 · ⌘Z 撤销</div>`;
   el.querySelector(".rvitem.sel")?.scrollIntoView({ block: "nearest" });

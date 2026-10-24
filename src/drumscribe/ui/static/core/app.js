@@ -1,6 +1,7 @@
 import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
 import { redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
+import { renderIcons } from "./icons.js";
 import { lowerPref, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { initPresets } from "./presets.js";
@@ -89,7 +90,7 @@ function watchImport(id, force = false) {
       return;
     }
     const bad = ended.find((t) => t.status !== "done" && !seen.has(t.id));
-    if (bad) setStatus(`「${STEP_NAME[bad.step] || bad.step}」没有完成：${bad.error || bad.status}（⚙ 处理 里可以重试）`);
+    if (bad) setStatus(`「${STEP_NAME[bad.step] || bad.step}」没有完成：${bad.error || bad.status}（控制条上的「处理」里可以重试）`);
   };
   tick();
 }
@@ -112,6 +113,7 @@ export function zoom(factor, anchorX) {
 }
 
 export function init() {
+  renderIcons();
   $("#play").onclick = () => togglePlay();
   $("#stop").onclick = () => { stop(); seek(S.playFrom); };
   $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);

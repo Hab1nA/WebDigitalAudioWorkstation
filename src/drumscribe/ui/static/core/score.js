@@ -1,4 +1,5 @@
 import { currentTime, minusOne, seek, updateClock } from "./audio.js";
+import { icon } from "./icons.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
@@ -425,7 +426,7 @@ export async function setScorePage(on) {
   S.scorePage = on;
   $("#scorepanel").classList.toggle("page", on);
   $("#scorepanel [data-a=page]").classList.toggle("on", on);
-  $("#scorepanel [data-a=page]").textContent = on ? "⤡ 退出大谱面" : "⤢ 大谱面";
+  $("#scorepanel [data-a=page]").innerHTML = `${icon(on ? "shrink" : "expand")} ${on ? "退出大谱面" : "大谱面"}`;
   placeScorePage();
   if (on && !scoreOpen()) { toggleScore(true); return; } // loads and renders in rows
   if (S.score?.ready) {

@@ -9,28 +9,28 @@
 <body>
   <header id="toolbar">
     <div class="tgroup">
-      <button id="to-library" title="回到曲目库">←<span class="txt"> 曲目库</span></button>
+      <button id="to-library" title="回到曲目库"><i data-ic="back"></i><span class="txt"> 曲目库</span></button>
       <span id="songtitle"></span>
       <label class="verpick" title="谱子的版本：每个版本各自保存修改和撤销历史（比如完整版、给新人练的简化版、现场版）；速度、小节线、拍号所有版本共用。播放、谱面、导出都用当前版本。也可以从 MIDI / MuseScore 文件导入一个版本，照常修改"><select id="version"></select></label>
     </div>
     <span class="seg" id="presets"></span>
     <div class="tgroup">
-      <button id="undo" class="icon" title="撤销（⌘Z）">↶</button>
-      <button id="redo" class="icon" title="重做（⇧⌘Z）">↷</button>
+      <button id="undo" class="icon" title="撤销（⌘Z）"><i data-ic="undo"></i></button>
+      <button id="redo" class="icon" title="重做（⇧⌘Z）"><i data-ic="redo"></i></button>
     </div>
     <div class="tgroup">
-      <button id="to-start" class="icon" title="回到开头（Home；循环开着时回到循环起点）">⏮</button>
-      <button id="play" class="icon big" title="播放 / 暂停（空格）">▶</button>
-      <button id="stop" class="icon" title="停止并回到开始播放的位置">■</button>
+      <button id="to-start" class="icon" title="回到开头（Home；循环开着时回到循环起点）"><i data-ic="start"></i></button>
+      <button id="play" class="icon big" title="播放 / 暂停（空格）"><i data-ic="play"></i></button>
+      <button id="stop" class="icon" title="停止并回到开始播放的位置"><i data-ic="stop"></i></button>
     </div>
     <div id="lcd" title="播放位置：小节.拍 · 时间 · 速度 · 拍号">
       <span id="barclock">1.1</span>
       <span class="lcdsub"><span id="clock">0:00.00</span><span id="lcdtempo"></span></span>
     </div>
     <div class="tgroup">
-      <button id="loop" title="循环（L）。在顶部小节栏上拖选一段设置循环范围">⟲<span class="txt"> 循环</span></button>
+      <button id="loop" title="循环（L）。在顶部小节栏上拖选一段设置循环范围"><i data-ic="loop"></i><span class="txt"> 循环</span></button>
       <span id="loopinfo"></span>
-      <button id="click" title="节拍器（C）：按识别出的网格打拍，每小节第一拍重音">♩<span class="txt"> 节拍器</span></button>
+      <button id="click" title="节拍器（C）：按识别出的网格打拍，每小节第一拍重音"><i data-ic="metronome"></i><span class="txt"> 节拍器</span></button>
       <label class="speed" title="变速不变调（[ 和 ] 每次 5%）。每个速度第一次使用时要处理 15–20 秒，之后即时">
         <select id="rate">
           <option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option>
@@ -41,15 +41,15 @@
     </div>
     <span class="spacer"></span>
     <div class="tgroup">
-      <button id="zoom-out" class="icon" title="缩小（-）">−</button>
-      <button id="zoom-in" class="icon" title="放大（+）">+</button>
+      <button id="zoom-out" class="icon" title="缩小（-）"><i data-ic="minus"></i></button>
+      <button id="zoom-in" class="icon" title="放大（+）"><i data-ic="plus"></i></button>
       <button id="follow" class="on" title="跟随播放头：播放时视图跟着走">跟随</button>
     </div>
     <div class="tgroup">
       <button id="review-toggle" title="待确认：识别结果里可能有错的地方，逐个试听后接受或拒绝（R）">待确认 <b id="review-count">0</b></button>
       <button id="export-revised" class="primary" title="把当前版本写成 MIDI + MusicXML + PDF">导出</button>
-      <button id="process-toggle" class="icon" title="处理：节拍、分轨、鼓谱各步骤的状态；高级里可以换算法重新运行">⚙</button>
-      <button id="keys-help" class="icon" title="快捷键与操作">⌨</button>
+      <button id="process-toggle" class="icon" title="处理：节拍、分轨、鼓谱各步骤的状态；高级里可以换算法重新运行"><i data-ic="gear"></i></button>
+      <button id="keys-help" class="icon" title="快捷键与操作"><i data-ic="keyboard"></i></button>
     </div>
   </header>
   <section id="library" hidden></section>
@@ -66,12 +66,12 @@
         <section id="editor" hidden>
           <div id="editor-resize" class="lzresize" title="拖动调整高度"></div>
           <div class="edhead lzhead">
-            <span class="seg" id="tools"><button data-tool="select" title="选择工具（P 切换）：单击选中，拖动移位（上下拖换鼓件），空白处拖框多选，双击空白处添加这一行的鼓件，右键改类别">↖ 选择</button><button data-tool="draw" title="画笔工具（P 切换）：单击空白处添加这一行的鼓件，单击一个音删除它">✎ 画笔</button></span>
+            <span class="seg" id="tools"><button data-tool="select" title="选择工具（P 切换）：单击选中，拖动移位（上下拖换鼓件），空白处拖框多选，双击空白处添加这一行的鼓件，右键改类别"><i data-ic="pointer"></i> 选择</button><button data-tool="draw" title="画笔工具（P 切换）：单击空白处添加这一行的鼓件，单击一个音删除它"><i data-ic="pencil"></i> 画笔</button></span>
             <label title="添加 / 拖动音符时吸附到哪里，方向键按网格移动选中的音（Q / ⇧Q 切换）。自动 = 每一拍跟着识别结果：三连拍 1/8 三连，六连拍 1/16 六连，32 分拍 1/32，其余 1/16。起音 = 吸附到鼓轨里最近的起音（按住 Alt 临时这样）；自由 = 不吸附">吸附 <select id="grid"></select></label>
             <label title="实验功能：音色模板轨、找相似（F）、找漏检（G）、相似小节（B）。默认关闭"><input type="checkbox" id="experimental"> 实验功能</label>
             <label title="展开的分组里也显示这首歌没用到的行（如 China、Splash、鬼音），方便在空行上添加；点行名前的 ▾ / ▸ 收起或展开一组"><input type="checkbox" id="empty-rows"> 空行</label>
             <span style="flex:1"></span>
-            <button id="editor-close" class="icon" title="收起（E）">✕</button>
+            <button id="editor-close" class="icon" title="收起（E）"><i data-ic="close"></i></button>
           </div>
           <div id="editorlanes"></div>
         </section>
@@ -82,10 +82,10 @@
             <span id="scoreinfo" class="hint"></span>
             <span style="margin-left:auto"></span>
             <button data-minus="drums" title="去掉鼓轨，用其余分轨播放（跟着练）；再按一次回到原曲">去掉鼓</button>
-          <button data-a="page" title="大谱面：盖住编排区和编辑器，按窗口宽度多行显示整首谱，播放时一行行往下跟（Shift+S；Esc 退出）">⤢ 大谱面</button>
+          <button data-a="page" title="大谱面：盖住编排区和编辑器，按窗口宽度多行显示整首谱，播放时一行行往下跟（Shift+S；Esc 退出）"><i data-ic="expand"></i> 大谱面</button>
             <button data-a="paper" title="纸面：白纸黑字显示谱面（默认是和界面一致的暗色）">纸面</button>
             <button data-a="fit" title="适应高度：谱面自动缩放到刚好填满面板高度（拖上边缘调高度）">适应高度</button>
-            <button data-a="zoom-out" class="icon" title="缩小谱面（关闭适应高度）">−</button><button data-a="zoom-in" class="icon" title="放大谱面（关闭适应高度）">+</button>
+            <button data-a="zoom-out" class="icon" title="缩小谱面（关闭适应高度）"><i data-ic="minus"></i></button><button data-a="zoom-in" class="icon" title="放大谱面（关闭适应高度）"><i data-ic="plus"></i></button>
             <label class="hint"><input type="checkbox" data-a="follow" checked> 跟随</label>
           </div>
           <div id="scorebody"><div id="scoreinner"><div id="scoresvg"></div><div id="scorenums"></div><div id="scoreloop"></div><div id="scorebar"></div><div id="scorecursor"></div></div></div>

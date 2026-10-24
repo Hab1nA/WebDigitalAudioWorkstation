@@ -1,3 +1,4 @@
+import { icon } from "./icons.js";
 import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { scoreBarAt } from "./score.js";
@@ -253,7 +254,8 @@ export function renderTransport() {
   $("#loopinfo").textContent = S.loop.a === null ? "" : `${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
   $("#loopinfo").title = S.loop.a === null ? "在顶部小节栏上拖选一段设置循环范围" : "循环范围（小节）：在小节栏上拖选另设";
   $("#click").classList.toggle("on", !!S.mix.click && audible("click"));
-  $("#play").textContent = S.playing ? "❚❚" : S.pending ? "…" : "▶";
+  const want = S.playing ? "pause" : S.pending ? "wait" : "play";
+  if ($("#play").dataset.state !== want) { $("#play").dataset.state = want; $("#play").innerHTML = want === "wait" ? "…" : icon(want); }
   $("#rate").classList.toggle("changed", S.rate !== 1);
 }
 

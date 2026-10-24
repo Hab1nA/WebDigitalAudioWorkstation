@@ -1,5 +1,6 @@
 import { buffer, ensureCtx } from "../core/audio.js";
 import { applyPayload, editOp } from "../core/edits.js";
+import { icon } from "../core/icons.js";
 import { markScoreNotes } from "../core/score.js";
 import { $, fmtTime, postJSON, redraw, S, setStatus, viewSec } from "../core/state.js";
 import { toggleEditor } from "./editor.js";
@@ -69,9 +70,9 @@ export function openLabelMenu(hit, x, y) {
     labelKeys(hit).map(([k, l]) =>
       `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
     otherLabels(labelKeys(hit).map(([, l]) => l)) +
-    `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">▶ 试听这一下</button>` +
-    (experimental() && canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "") +
-    (experimental() ? `<button data-gaps="1" title="在没有识别出这类音的拍点里，找听起来像这一下的位置，列进待确认清单，接受 = 在那里添加；接受的越多排得越准"><kbd>G</kbd>🔎 找漏检</button>` : "");
+    `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">${icon("speaker")}试听这一下</button>` +
+    (experimental() && canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>找相似</button>` : "") +
+    (experimental() ? `<button data-gaps="1" title="在没有识别出这类音的拍点里，找听起来像这一下的位置，列进待确认清单，接受 = 在那里添加；接受的越多排得越准"><kbd>G</kbd>找漏检</button>` : "");
   placeMenu(m, x, y);
   m.onclick = (e) => {
     const b = e.target.closest("button");
@@ -169,7 +170,7 @@ export function openBatchMenu(x, y) {
       return `<button data-l="${l}" ${n ? "" : "disabled"}><kbd>${k}</kbd>${names(l)}<small>${n ? `改 ${n} 个` : "都已是"}</small></button>`;
     }).join("") +
     otherLabels(batchKeys().map(([, l]) => l), null, (l) => [...S.sel].filter((h) => h.label !== l).length) +
-    `<button data-del="1"><kbd>Del</kbd>删除这 ${S.sel.size} 个音</button><button data-play="1">▶ 依次试听</button>` +
+    `<button data-del="1"><kbd>Del</kbd>删除这 ${S.sel.size} 个音</button><button data-play="1">${icon("speaker")}依次试听</button>` +
     `<button data-clear="1"><kbd>Esc</kbd>取消选择</button>`;
   placeMenu(m, x, y);
   m.onclick = (e) => {
@@ -236,7 +237,7 @@ export function openAddMenu(row, t, x, y, grid = false) {
     labels.map((l) => `<button data-l="${l}" class="${l === label ? "cur" : ""}">＋ ${S.song.label_names[l]}</button>`).join("") +
     `<div class="msub">其他鼓件</div><div class="mfam">` +
     others.map((l) => `<button data-l="${l}">＋ ${S.song.label_names[l]}</button>`).join("") + `</div>` +
-    `<button data-play="1">▶ 试听这里</button>`;
+    `<button data-play="1">${icon("speaker")}试听这里</button>`;
   placeMenu(m, x, y);
   m.onclick = (e) => {
     const b = e.target.closest("button");

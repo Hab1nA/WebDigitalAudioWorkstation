@@ -3,6 +3,7 @@
 // then queues its processing steps (steps.py / ui/jobs.py): beats first (seconds — the song can be opened for practice
 // then), stems, and the drum steps. Heavy steps run one at a time; light ones beside them.
 
+import { icon } from "./icons.js";
 import { activity, advanced, chipsHTML, setAdvanced, songSteps } from "./steps.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -139,7 +140,7 @@ function renderLocation(loc) {
 function renderNotices() {
   $("#libnotice").innerHTML = L.notices.map((n, i) => `<div class="libjob ${n.ok ? "done" : "failed"}"><div class="jtop">
     <b>${esc(n.name)}</b><span class="jstatus">${esc(n.msg)}</span><span style="flex:1"></span>
-    <button data-notice="${i}" title="关闭">✕</button></div></div>`).join("");
+    <button data-notice="${i}" title="关闭">${icon("close")}</button></div></div>`).join("");
 }
 
 // one card per song that is being processed or waits for the user after a failure
@@ -179,13 +180,13 @@ function cardHTML(s) {
   const prog = s.broken ? `<span class="pending">读取出错：${esc(s.broken)}</span>`
     : busy ? `${esc(activity(list, L.tasks, L.catalog))}`
     : failed ? `<span class="pending">导入没有完成${list.find((x) => x.task?.error) ? `：${esc(list.find((x) => x.task?.error).task.error)}` : ""}</span>` : null;
-  const tools = `${failed && !s.broken ? `<button class="crename" data-process="${esc(s.id)}" title="重新处理这首歌">↻</button>` : ""}
-    ${!busy ? `<button class="crename" data-delete="${esc(s.id)}" title="删除这首歌（移到回收站）">🗑</button>` : ""}`;
+  const tools = `${failed && !s.broken ? `<button class="crename" data-process="${esc(s.id)}" title="重新处理这首歌">${icon("retry")}</button>` : ""}
+    ${!busy ? `<button class="crename" data-delete="${esc(s.id)}" title="删除这首歌（移到回收站）">${icon("trash")}</button>` : ""}`;
   const chips = chipsHTML(list);
   const facts = [fmtDur(s.duration), st?.bpm ? `${st.bpm} BPM` : null, st ? `${st.bars} 小节` : null].filter(Boolean).join(" · ");
   const progress = "";
   return `<div class="libcard ${busy && !openable ? "busy" : ""} ${failed ? "failed" : ""}" data-song="${esc(s.id)}" tabindex="0">
-    <div class="ctitle"><span>${esc(titleOf(s))}</span>${openable && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">✎</button>` : ""}${tools}</div>
+    <div class="ctitle"><span>${esc(titleOf(s))}</span>${openable && !busy ? `<button class="crename" data-rename="${esc(s.id)}" title="重命名（只改显示的名字）">${icon("rename")}</button>` : ""}${tools}</div>
     ${titleOf(s) !== s.id && !s.imported ? `<div class="cid" title="文件夹名">${esc(s.id)}</div>` : ""}
     <div class="cbadges">${!s.audio_ok && !busy ? `<span class="badge warn" title="找不到原曲音频文件">缺音频</span>` : ""}</div>
     <div class="cfacts">${facts || "&nbsp;"}</div>
