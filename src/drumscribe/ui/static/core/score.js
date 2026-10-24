@@ -1,5 +1,6 @@
 import { currentTime, minusOne, seek, updateClock } from "./audio.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
+import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
 import { resize } from "./timeline.js";
 
@@ -138,7 +139,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
   // positions in pixels, relative to the scrolling content
   const ir = $("#scoreinner").getBoundingClientRect(), x0 = ir.left, y0 = ir.top;
   const rect = (id) => document.getElementById(id)?.getBoundingClientRect();
-  const measures = [], byQ = new Map();
+  const measures = [], byQ = new Map(), noteQ = new Map(); // noteQ: notehead id -> its quarter
   for (const e of tm) {
     if (e.measureOn) {
       const el = document.getElementById(e.measureOn);
@@ -153,6 +154,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
                              top: Math.min(sys.top, r.top - 24) - y0, bottom: Math.max(sys.bottom, r.bottom + 24) - y0 });
     }
     for (const nid of e.on || []) {
+      noteQ.set(nid, e.qstamp);
       const r = rect(nid);
       if (r) byQ.set(e.qstamp, Math.min(byQ.get(e.qstamp) ?? Infinity, (r.left + r.right) / 2 - x0));
     }
@@ -179,13 +181,51 @@ export function renderScore(tk, retried = false, fitPass = 0) {
   sc.qIdx = sc.info.quarter_times.map((_, i) => i);
   sc.measures = measures;
   sc.page = page;
+  sc.noteQ = noteQ;
+  sc.noteLoc = new Map();
   sc.ready = true;
+  sc.lastT0 = S.t0;
+  markScoreNotes(sc.marked || []);
   sc.lastPos = null;
   sc.loopKey = null;
   if (sc.keepScroll) { body.scrollLeft = sc.keepScroll.left; body.scrollTop = sc.keepScroll.top; sc.lastPos = currentTime(); }
   resize(); // the panel's height changed: the lanes above get the rest
   updateClock();
   updateScore(true);
+}
+
+// ---- the score and the parts' notes: a clicked notehead goes to the parts as (time, staff position); the notes a
+// part has selected come back as the same pairs and are marked in the score
+
+function noteLoc(id) {
+  const sc = S.score;
+  if (!sc.noteLoc.has(id)) sc.noteLoc.set(id, Number(verovioTk?.getElementAttr(id)?.loc));
+  return sc.noteLoc.get(id);
+}
+
+function scoreNote(e, open) {
+  const sc = S.score, el = e.target.closest("g.note");
+  if (!sc?.ready || !el || !sc.noteQ.has(el.id)) return;
+  const t = scoreT(sc.noteQ.get(el.id));
+  for (const p of PARTS) p.onScoreNote?.(t, noteLoc(el.id), open);
+}
+
+// notes: [{t, loc}]; each marks the noteheads at its time on its staff position
+export function markScoreNotes(notes) {
+  const sc = S.score;
+  if (!sc) return;
+  sc.marked = notes;
+  if (!sc.ready) return;
+  for (const el of document.querySelectorAll("#scoresvg g.note.selnote")) el.classList.remove("selnote");
+  if (!notes.length) return;
+  const byQ = new Map();
+  for (const [id, q] of sc.noteQ) (byQ.get(q) || byQ.set(q, []).get(q)).push(id);
+  const qs = [...byQ.keys()];
+  for (const n of notes) {
+    const q = scoreQ(n.t), near = qs.reduce((b, x) => (Math.abs(x - q) < Math.abs(b - q) ? x : b), qs[0]);
+    if (Math.abs(near - q) > 0.13) continue; // not in the score (e.g. quantized away)
+    for (const id of byQ.get(near)) if (noteLoc(id) === n.loc) document.getElementById(id)?.classList.add("selnote");
+  }
 }
 
 function measureAtQ(q) {
@@ -318,7 +358,7 @@ export function updateScore(force = false) {
   const sc = S.score;
   if (!sc?.ready || !scoreOpen()) return;
   const pos = currentTime();
-  if (!force && pos === sc.lastPos && S.loop.a === sc.lastLoopA && S.loop.b === sc.lastLoopB && S.loop.on === sc.lastLoopOn) return;
+  if (!force && pos === sc.lastPos && S.t0 === sc.lastT0 && S.loop.a === sc.lastLoopA && S.loop.b === sc.lastLoopB && S.loop.on === sc.lastLoopOn) return;
   sc.lastLoopA = S.loop.a; sc.lastLoopB = S.loop.b; sc.lastLoopOn = S.loop.on;
   if (!sc.measures.length) return;
   const q = scoreQ(pos), { m, x } = scorePos(q);
@@ -337,6 +377,15 @@ export function updateScore(force = false) {
   const body = $("#scorebody");
   const moved = sc.lastPos === null || Math.abs(pos - sc.lastPos) > 0.5; // seek / start
   sc.lastPos = pos;
+  // stopped, and the timeline was panned or zoomed elsewhere (arrange view, editor): the score shows the same place
+  const panned = !S.playing && sc.lastT0 !== S.t0;
+  sc.lastT0 = S.t0;
+  if (panned && !moved && !force && $("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0)) {
+    const at = scorePos(scoreQ(S.t0 + viewSec() * 0.05));
+    if (sc.page) body.scrollTop = Math.max(0, at.m.top - body.clientHeight / 3);
+    else body.scrollLeft = Math.max(0, at.x - 40);
+    return;
+  }
   if ($("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0) && (S.playing || moved || force)) {
     if (sc.page) {
       const want = Math.max(0, m.top - body.clientHeight / 3);
@@ -458,8 +507,12 @@ export function initScore() {
     const t = scoreT(qAtPoint(e.clientX - r.left, e.clientY - r.top));
     seek(t);
     if (t < S.t0 || t > S.t0 + viewSec()) { S.t0 = Math.max(0, t - viewSec() * 0.15); redraw(); }
+    S.score.lastT0 = S.t0; // the timeline moved for the score's sake: the score stays put
+    scoreNote(e, false);
     updateScore(true);
   });
+  // double-click a note: edit it (the part opens its editor there)
+  $("#scoreinner").addEventListener("dblclick", (e) => scoreNote(e, true));
   // scrolling the score by hand pauses following for a moment; on one line any wheel direction scrolls sideways
   body.addEventListener("wheel", (e) => {
     e.stopPropagation();

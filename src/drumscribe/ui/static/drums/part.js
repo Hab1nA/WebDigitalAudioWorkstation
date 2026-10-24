@@ -5,7 +5,7 @@ import { audible } from "../core/audio.js";
 import { $, S } from "../core/state.js";
 import { buildLanes } from "../core/timeline.js";
 import { copySelection, deleteSelection, duplicate, nudge, paste, reselect, selectAllInView, shiftRows } from "./clip.js";
-import { afterDrumEdit, batchKeys, beforeDrumEdit, beforeDrumPayload, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, setLabel, showSameBars } from "./edit.js";
+import { afterDrumEdit, onScoreNote, batchKeys, beforeDrumEdit, beforeDrumPayload, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, setLabel, showSameBars } from "./edit.js";
 import { editorAvailable, editorOpen, initEditor, setTool, toggleEditor } from "./editor.js";
 import { cycleGrid, initGrid } from "./grid.js";
 import { drumChannels, kitReady, loadKit, refreshKitLevels, scheduleNotes, toggleAB } from "./kit.js";
@@ -120,7 +120,7 @@ function preset(name) {
 }
 
 export const drumPart = {
-  id: "drums", init, preset, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
+  id: "drums", init, preset, onScoreNote, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
   // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
   extraBuffers: () => (kitReady() && audible("synthHits") && S.mix.drums ? ["drums"] : []),
   beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => { reselect(); refreshKitLevels(); }, afterEdit: afterDrumEdit,

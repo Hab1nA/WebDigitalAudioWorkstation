@@ -229,6 +229,8 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #scorebody { overflow-x: auto; overflow-y: auto; background: var(--score-bg); height: 170px; }
 #scoresvg svg { color: var(--score-ink); fill: var(--score-ink); }
 #scoresvg .hollow { stroke: var(--score-bg); }
+#scoresvg g.note.selnote { color: #ffd75e; fill: #ffd75e; } /* notes selected in the editor */
+#scoresvg g.note { cursor: pointer; }
 #scorepanel:not(.paper) #scorenums span { color: #7d8394; }
 #scorepanel:not(.paper) #scoresvg .placeholder { color: var(--muted); }
 #scoreinner { position: relative; width: max-content; min-height: 60px; cursor: pointer; }

@@ -12,6 +12,12 @@ export const ROW_COLOR = {
   tom_high: "#c58cff", tom_mid: "#a070f0", tom_low: "#7a55d6",
   snare: "#ff8a65", snare_ghost: "#c9806a", cross_stick: "#ffb38a", kick: "#ff5f8f",
 };
+// where each label sits on the drum staff (Verovio's @loc: 0 = bottom line, E4), as the MusicXML export writes it
+// (export.py XML_NOTE): ties a notehead in the score to the label(s) it can be
+export const STAFF_LOC = {
+  kick: 1, hh_pedal: -1, snare: 5, snare_ghost: 5, cross_stick: 5, tom_high: 7, tom_mid: 6, tom_low: 3,
+  hh_closed: 9, hh_open: 9, ride: 8, ride_bell: 8, crash: 10, crash2: 11, china: 11, splash: 12,
+};
 const GROUP_COLOR = { cymbal: "#f5c542", hihat: "#4aa8e8", tom: "#a070f0", snare: "#ff8a65", kick: "#ff5f8f" };
 
 // ---- editor row groups (data.py GROUPS): a family shows as one row ("g:<id>") or one row per label. Expanded

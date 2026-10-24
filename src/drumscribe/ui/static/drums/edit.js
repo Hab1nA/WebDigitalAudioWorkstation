@@ -1,8 +1,10 @@
 import { buffer, ensureCtx } from "../core/audio.js";
 import { applyPayload, editOp } from "../core/edits.js";
-import { $, fmtTime, postJSON, redraw, S, setStatus } from "../core/state.js";
+import { markScoreNotes } from "../core/score.js";
+import { $, fmtTime, postJSON, redraw, S, setStatus, viewSec } from "../core/state.js";
+import { toggleEditor } from "./editor.js";
 import { showSimilarGroup } from "./review.js";
-import { experimental, teachOn } from "./rows.js";
+import { experimental, STAFF_LOC, teachOn } from "./rows.js";
 
 // ------------------------------------------------------------------ sound samples
 
@@ -91,19 +93,36 @@ export function setSelection(hits, add = false) {
   if (!add) S.sel.clear();
   for (const h of hits) S.sel.add(h);
   selectionStatus();
+  markScore();
   redraw();
 }
 
 export function toggleSelected(hit) {
   if (S.sel.has(hit)) S.sel.delete(hit); else S.sel.add(hit);
   selectionStatus();
+  markScore();
   redraw();
 }
 
 export function clearSelection(quiet = false) {
   if (!S.sel.size) return;
   S.sel.clear();
+  markScore();
   if (!quiet) { setStatus(""); redraw(); }
+}
+
+// the selection, marked in the score (core/score.js)
+const markScore = () => markScoreNotes([...S.sel].map((h) => ({ t: h.t, loc: STAFF_LOC[h.label] })));
+
+// a notehead clicked in the score (core/score.js): select the hit(s) it stands for; double-click: edit them
+export function onScoreNote(t, loc, open) {
+  const at = S.song.hits.filter((h) => Math.abs(h.t - t) < 0.06);
+  const hits = at.filter((h) => STAFF_LOC[h.label] === loc);
+  setSelection(hits.length ? hits : at);
+  if (!open) return;
+  toggleEditor(true);
+  S.t0 = Math.max(0, t - viewSec() / 3);
+  redraw();
 }
 
 function selectionStatus() {
