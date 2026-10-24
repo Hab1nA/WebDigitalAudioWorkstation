@@ -36,8 +36,8 @@ def last_fixes(log: dict) -> list[dict]:
     for op in reversed(log["ops"][: log["head"]]):
         if op["op"] in EDIT_OPS:
             return [op]
-        if op["op"] == "batch":
-            return [it for it in op["items"] if it["op"] in EDIT_OPS]
+        if op["op"] == "batch":  # the editor's paste / move / arrow batches ("at_once") are not fixes to repeat
+            return [] if op.get("at_once") else [it for it in op["items"] if it["op"] in EDIT_OPS]
     return []
 
 

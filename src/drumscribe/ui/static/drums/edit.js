@@ -8,10 +8,22 @@ import { experimental } from "./rows.js";
 // ------------------------------------------------------------------ sound samples
 
 export function labelKeys(hit) {
-  // number keys: labels of the hit's family first, then the movable sibling family (hats <-> cymbals)
+  // number keys: labels of the hit's family first, then the movable sibling family (hats <-> cymbals). Other
+  // families are in the menu and on ↑ ↓ (one row up / down): the keys stay where they have always been
   const fams = [hit.family, S.song.movable[hit.family]].filter(Boolean);
   const labels = fams.flatMap((f) => S.song.vocab[f]);
   return labels.slice(0, 9).map((l, i) => [String(i + 1), l]);
+}
+
+// the menu's "any other kit piece" part: every label not listed above it, one line per family (data-l buttons)
+function otherLabels(listed, cur = null, count = null) {
+  const fams = S.song.groups.map((g) => [g.name, g.rows.filter((l) => !listed.includes(l))]).filter(([, ls]) => ls.length);
+  if (!fams.length) return "";
+  return `<div class="msub">改成其他鼓件（也可以 ↑ ↓ 换行）</div>` + fams.map(([name, ls]) => `<div class="mfam"><span>${name}</span>` +
+    ls.map((l) => {
+      const n = count ? count(l) : 1;
+      return `<button data-l="${l}" class="${l === cur ? "cur" : ""}" ${n ? "" : "disabled"} title="${count ? `改 ${n} 个` : ""}">${S.song.label_names[l]}</button>`;
+    }).join("") + `</div>`).join("");
 }
 
 export function showSameBars() {
@@ -24,6 +36,7 @@ export function showSameBars() {
 export function beforeDrumEdit() { closeLabelMenu(); }
 export function beforeDrumPayload() { S.hoverHit = null; clearSelection(true); }
 export function afterDrumEdit(op) {
+  S.reselect = null;
   // same fix in similar bars (samebars.py): say so, B opens them in the to-confirm list
   if (!experimental() || !["add", "delete", "label", "batch"].includes(op.op)) return;
   const n = (S.song?.review?.items || []).filter((it) => it.kind === "same_bar").length;
@@ -32,6 +45,7 @@ export function afterDrumEdit(op) {
 
 export function setLabel(hit, label, invertTeach = false) {
   const teach = $("#teach").checked !== invertTeach;
+  if (S.sel.has(hit)) { S.reselect = [{ t: hit.t, label }]; S.reselectSoft = S.softSel; } // it stays selected
   editOp({ op: "label", t: hit.t, family: hit.family, label, teach },
     `${S.song.label_names[label]}${teach ? "（作为样本）" : "（只改这一下）"}`);
 }
@@ -46,6 +60,7 @@ export function openLabelMenu(hit, x, y) {
   m.innerHTML = `<div class="mhead">${fmtTime(hit.t)} · ${teach ? "作为样本" : "只改这一下"}（Shift+点击反转）</div>` +
     labelKeys(hit).map(([k, l]) =>
       `<button data-l="${l}" class="${hit.label === l ? "cur" : ""}"><kbd>${k}</kbd>${S.song.label_names[l]}</button>`).join("") +
+    otherLabels(labelKeys(hit).map(([, l]) => l)) +
     `<button data-del="1"><kbd>Del</kbd>删除这个音</button><button data-play="1">▶ 试听这一下</button>` +
     (experimental() && canFindSimilar(hit) ? `<button data-similar="1" title="把这首歌里听起来最像这一下的音列进待确认清单，接受 = 改成这一下的类别"><kbd>F</kbd>🔍 找相似</button>` : "") +
     (experimental() ? `<button data-gaps="1" title="在没有识别出这类音的拍点里，找听起来像这一下的位置，列进待确认清单，接受 = 在那里添加；接受的越多排得越准"><kbd>G</kbd>🔎 找漏检</button>` : "");
@@ -66,6 +81,7 @@ export function openLabelMenu(hit, x, y) {
 // edit log (revision.py): one undo step. Every batch shows how many hits it changes before it is applied.
 
 export function setSelection(hits, add = false) {
+  S.softSel = false;
   if (!add) S.sel.clear();
   for (const h of hits) S.sel.add(h);
   selectionStatus();
@@ -85,7 +101,7 @@ export function clearSelection(quiet = false) {
 }
 
 function selectionStatus() {
-  setStatus(S.sel.size ? `已选 ${S.sel.size} 个音（${selBreakdown()}）· 点其中一个或按数字键改类别 · Delete 删除 · Esc 取消选择` : "");
+  setStatus(S.sel.size ? `已选 ${S.sel.size} 个音（${selBreakdown()}）· ← → 按网格移动（⇧ 一小节）· ↑ ↓ 换行 · 数字键改类别 · ⌘C ⌘D 复制 · Delete 删除 · Esc 取消选择` : "");
 }
 
 const names = (l) => S.song.label_names[l] || l;
@@ -127,6 +143,7 @@ export function openBatchMenu(x, y) {
       const n = [...S.sel].filter((h) => h.label !== l).length;
       return `<button data-l="${l}" ${n ? "" : "disabled"}><kbd>${k}</kbd>${names(l)}<small>${n ? `改 ${n} 个` : "都已是"}</small></button>`;
     }).join("") +
+    otherLabels(batchKeys().map(([, l]) => l), null, (l) => [...S.sel].filter((h) => h.label !== l).length) +
     `<button data-del="1"><kbd>Del</kbd>删除这 ${S.sel.size} 个音</button><button data-play="1">▶ 依次试听</button>` +
     `<button data-clear="1"><kbd>Esc</kbd>取消选择</button>`;
   placeMenu(m, x, y);
@@ -179,28 +196,6 @@ export async function findGaps(hit) {
   showSimilarGroup("gap");
 }
 
-// Grid snapping for adding / moving hits: 16ths, or the triplet grid in beats the quantizer reads as triplets
-// (subdivision 3 / 6). On the grid the hit goes exactly there; with snapping off (or Alt held) the server snaps it
-// to the nearest onset in the drum stem instead, as before.
-export const snapOn = () => !!$("#snap")?.checked;
-
-export function gridSnap(t, alt = false) {
-  if (!snapOn() || alt || !S.song?.bars?.length) return { t, grid: false };
-  let best = t, bd = Infinity;
-  for (const bar of S.song.bars) {
-    if (bar.end < t - 1 || bar.start > t + 1) continue;
-    bar.beats.forEach((b0, k) => {
-      const b1 = bar.beats[k + 1] ?? bar.end, sub = bar.subdivs?.[k];
-      const step = sub === 3 || sub === 6 ? sub : 4;
-      for (let i = 0; i <= step; i++) {
-        const g = b0 + (i / step) * (b1 - b0), d = Math.abs(g - t);
-        if (d < bd) { bd = d; best = g; }
-      }
-    });
-  }
-  return { t: Math.round(best * 1000) / 1000, grid: bd < Infinity };
-}
-
 export function openAddMenu(row, t, x, y, grid = false) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
@@ -209,10 +204,13 @@ export function openAddMenu(row, t, x, y, grid = false) {
     : Object.entries(S.song.label_rows).find(([l, r]) => r === row && l === row)?.[0] || row;
   const fam = Object.entries(S.song.vocab).find(([, ls]) => ls.includes(label))?.[0];
   const labels = fam ? S.song.vocab[fam] : [label];
+  const others = S.song.groups.flatMap((g) => g.rows).filter((l) => !labels.includes(l));
   const m = document.createElement("div");
   m.id = "labelmenu";
   m.innerHTML = `<div class="mhead">${fmtTime(t)} · 在这里添加一个音（${grid ? "在网格上" : "会吸附到最近的起音"}）</div>` +
     labels.map((l) => `<button data-l="${l}" class="${l === label ? "cur" : ""}">＋ ${S.song.label_names[l]}</button>`).join("") +
+    `<div class="msub">其他鼓件</div><div class="mfam">` +
+    others.map((l) => `<button data-l="${l}">＋ ${S.song.label_names[l]}</button>`).join("") + `</div>` +
     `<button data-play="1">▶ 试听这里</button>`;
   placeMenu(m, x, y);
   m.onclick = (e) => {

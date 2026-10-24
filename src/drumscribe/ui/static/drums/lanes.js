@@ -2,7 +2,9 @@ import { seek } from "../core/audio.js";
 import { editOp } from "../core/edits.js";
 import { $, fmtTime, redraw, S, tOf, xOf } from "../core/state.js";
 import { audioTrack, barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
-import { buildSampleLane, canFindSimilar, clearSelection, gridSnap, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
+import { dragSelection, ghostsOf, moveOne, rowLabel } from "./clip.js";
+import { buildSampleLane, canFindSimilar, clearSelection, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
+import { drawSnapGrid, gridSnap } from "./grid.js";
 import { toggleEditor } from "./editor.js";
 import { buildKit, kitButtons, toggleAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
@@ -63,6 +65,7 @@ export function drawRoll(c, w, h, lane) {
     c.fillStyle = i % 2 ? "rgba(255,255,255,0.02)" : "rgba(255,255,255,0.045)";
     c.fillRect(0, 2 + i * rh, w, rh);
   });
+  drawSnapGrid(c, h, S.t0, tOf(w));
   drawGrid(c, w, h);
   // keyed by every label row, so hits of a collapsed group land on the group's row
   const rowY = Object.fromEntries(S.song.rows.map((r) => [r, 2 + rows.indexOf(visRow(r)) * rh + rh / 2]));
@@ -102,16 +105,17 @@ export function drawRoll(c, w, h, lane) {
       c.fillStyle = "#ffffff";
       c.beginPath(); c.arc(xOf(n.t), rowY[n.row] - rh / 2 + 3, 1.8, 0, Math.PI * 2); c.fill();
     }
-    if (S.drag && S.drag.moved && S.drag.hit === n) {
-      c.globalAlpha = 0.5; c.fillStyle = "#ffffff";
-      c.fillRect(xOf(S.drag.t) - bw / 2, rowY[n.row] - rh / 2 + 4, bw, rh - 8); c.globalAlpha = 1;
-    }
     if (S.sel.has(n)) {
       c.strokeStyle = "#ffd75e"; c.lineWidth = 2;
       c.strokeRect(xOf(n.t) - bw / 2 - 3, rowY[n.row] - rh / 2 + 1, bw + 6, rh - 2);
       c.lineWidth = 1;
     }
     if (S.hoverHit === n) { c.strokeStyle = "#6aa8ff"; c.strokeRect(xOf(n.t) - bw / 2 - 3, rowY[n.row] - rh / 2 + 1, bw + 6, rh - 2); }
+  }
+  if (S.drag?.moved) { // where the dragged hit (and the rest of its selection) would land
+    c.globalAlpha = 0.55; c.fillStyle = "#ffffff";
+    for (const [t, i] of ghostsOf(S.drag.hit, S.drag.t, S.drag.drow)) c.fillRect(xOf(t) - bw / 2, 2 + i * rh + 4, bw, rh - 8);
+    c.globalAlpha = 1;
   }
   if (S.box) {
     const x = Math.min(S.box.x0, S.box.x1), y = Math.min(S.box.y0, S.box.y1);
@@ -183,6 +187,8 @@ export function editorLanes() {
   const rowH = 18;
   S.vrows = visRows();
   const roll = makeLane("section", `<span class="name">鼓事件</span>`, rowH * S.vrows.length + 4, drawRoll, { rowH });
+  S.rollLane = roll;
+  const rowAt = (y) => Math.max(0, Math.min(S.vrows.length - 1, Math.floor((y - 2) / rowH)));
   const rowLabels = document.createElement("div");
   rowLabels.className = "rowlabels";
   rowLabels.innerHTML = S.vrows.map((r, i) => {
@@ -212,12 +218,17 @@ export function editorLanes() {
   roll.label.style.justifyContent = "flex-start";
   roll.label.style.paddingTop = "2px";
   roll.canvas.addEventListener("mousemove", (e) => {
+    S.mouseT = tOf(e.offsetX); // where ⌘V pastes
     if (S.box) return;
     if (S.drag) {
-      if (Math.abs(e.offsetX - S.drag.x0) > 4) S.drag.moved = true;
-      const g = gridSnap(tOf(e.offsetX), e.altKey);
-      S.drag.t = g.t;
-      S.drag.grid = g.grid;
+      // drag: along the grid (Alt: free), and up / down into other rows (another kit piece)
+      const d = S.drag;
+      d.drow = rowAt(e.offsetY) - d.row0;
+      if (Math.abs(e.offsetX - d.x0) > 4) d.dx = true;
+      d.moved = d.dx || d.drow !== 0;
+      const g = d.dx ? gridSnap(tOf(e.offsetX), e.altKey) : { t: d.hit.t, grid: true };
+      d.t = g.t;
+      d.grid = g.grid;
       redraw();
       return;
     }
@@ -226,8 +237,8 @@ export function editorLanes() {
   roll.canvas.addEventListener("mousedown", (e) => {
     if ($("#labelmenu") || e.button !== 0) return;
     hoverRoll(roll, e); // the hit under the pointer, even without a mousemove before the press
-    if (S.hoverHit && (e.shiftKey || e.metaKey || e.ctrlKey)) { toggleSelected(S.hoverHit); S.toggled = true; return; }
-    if (S.hoverHit) { S.drag = { hit: S.hoverHit, x0: e.offsetX, t: S.hoverHit.t, moved: false }; return; }
+    if (S.hoverHit && (e.shiftKey || e.metaKey || e.ctrlKey)) { toggleSelected(S.hoverHit); S.softSel = false; S.toggled = true; return; }
+    if (S.hoverHit) { S.drag = { hit: S.hoverHit, x0: e.offsetX, row0: rowAt(e.offsetY), drow: 0, t: S.hoverHit.t, moved: false }; return; }
     // empty space: drag a box to select (tracked on the window so it may leave the roll); a plain click adds a hit
     const rect = roll.canvas.getBoundingClientRect();
     const at = (ev) => [Math.max(0, Math.min(rect.width, ev.clientX - rect.left)), Math.max(0, Math.min(rect.height, ev.clientY - rect.top))];
@@ -241,7 +252,8 @@ export function editorLanes() {
       S.box = null;
       if (Math.abs(b.x1 - b.x0) > 4 || Math.abs(b.y1 - b.y0) > 4) { selectInBox(roll, b); return; }
       redraw();
-      if (S.sel.size) { clearSelection(); return; } // first click on empty space just drops the selection
+      // first click on empty space just drops a selection (one made by clicking a hit: and adds, as before)
+      if (S.sel.size) { const soft = S.softSel; clearSelection(); if (!soft) return; }
       const row = S.vrows[Math.floor((b.y0 - 2) / roll.rowH)];
       const g = gridSnap(tOf(b.x0), ev.altKey);
       if (row) openAddMenu(row, g.t, ev.clientX, ev.clientY, g.grid);
@@ -254,11 +266,25 @@ export function editorLanes() {
     if (S.toggled) { S.toggled = false; return; }
     const d = S.drag;
     S.drag = null;
-    if (d && d.moved) { editOp({ op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: !d.grid }, "已移动"); return; }
+    if (d && d.moved) {
+      const label = d.drow ? rowLabel(S.vrows[Math.max(0, Math.min(S.vrows.length - 1, d.row0 + d.drow))]) : d.hit.label;
+      if (S.sel.size > 1 && S.sel.has(d.hit)) dragSelection(d.hit, d.t, d.drow);
+      else if (d.grid) moveOne(d.hit, d.t, label);
+      else { // off the grid: the server snaps it to the nearest onset
+        const op = { op: "move", t: d.hit.t, family: d.hit.family, to: d.t, snap: true };
+        if (label !== d.hit.label) Object.assign(op, { label, teach: $("#teach").checked });
+        editOp(op, "已移动");
+      }
+      return;
+    }
     if (d && S.sel.size > 1 && S.sel.has(d.hit)) { openBatchMenu(e.clientX, e.clientY); return; }
-    if (d) openLabelMenu(d.hit, e.clientX, e.clientY);
+    if (d) { // a click on a hit selects it (keys act on it without hovering) and opens its menu
+      setSelection([d.hit]);
+      S.softSel = true;
+      openLabelMenu(d.hit, e.clientX, e.clientY);
+    }
   });
-  roll.canvas.addEventListener("mouseleave", () => { $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
+  roll.canvas.addEventListener("mouseleave", () => { S.mouseT = null; $("#tooltip").hidden = true; if (S.drag) { S.drag = null; redraw(); } });
   if (experimental()) buildTemplateLane();
   buildSampleLane();
 }

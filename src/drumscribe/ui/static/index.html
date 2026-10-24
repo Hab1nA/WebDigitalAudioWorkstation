@@ -31,7 +31,7 @@
           <span class="edtitle">鼓 MIDI 编辑器</span>
           <label class="verpick" title="谱子的版本：每个版本各自保存修改和撤销历史（比如完整版、给新人练的简化版、现场版）；速度、小节线、拍号所有版本共用。播放、谱面、导出都用当前版本">版本 <select id="version"></select></label>
           <label title="开：改类别时这一下也作为样本，本曲模型据此重判同类的音；关：只改这一下（数字键加 Shift 临时反转）"><input type="checkbox" id="teach" checked> 改类别作为样本</label>
-          <label title="添加 / 拖动音符时吸附到网格：十六分音符，三连拍里吸到三连网格（按住 Alt 临时不吸附，改为吸附到最近的起音）"><input type="checkbox" id="snap" checked> 吸附网格</label>
+          <label title="添加 / 拖动音符时吸附的网格，方向键按它移动选中的音（Q / ⇧Q 切换）。自动 = 每一拍跟着识别结果：三连拍 1/8 三连，六连拍 1/16 六连，32 分拍 1/32，其余 1/16。关 = 吸附到最近的起音；按住 Alt 临时这样">网格 <select id="grid"></select></label>
           <label title="在卷帘上叠加你的参考谱（对 / 类别错 / 多报 / 漏报）"><input type="checkbox" id="show-ref" checked> 叠加参考谱</label>
           <label title="实验功能：音色模板轨、找相似（F）、找漏检（G）、相似小节（B）。默认关闭"><input type="checkbox" id="experimental"> 实验功能</label>
           <label title="展开的分组里也显示这首歌没用到的行（如 China、Splash、鬼音），方便在空行上添加；点行名前的 ▾ / ▸ 收起或展开一组"><input type="checkbox" id="empty-rows"> 空行</label>
@@ -56,7 +56,10 @@
       <dt>E</dt><dd>鼓 MIDI 编辑器（或双击编排区的鼓 MIDI 轨）</dd><dt>R</dt><dd>待确认清单（↑↓ 选择试听 · Enter 再听 · Y 接受 · N 拒绝）</dd>
       <dt>⌘Z / ⇧⌘Z</dt><dd>撤销 / 重做</dd>
       <dt>+ − / ⌘ 滚轮</dt><dd>缩放</dd><dt>← → / 横向滑动 / ⇧ 滚轮</dt><dd>平移</dd>
-      <dt>编辑器里</dt><dd>点击一个音改类别 · 悬停 + 数字键改类别（Shift 反转"作为样本"）· Delete 删除 · 拖动移位 · 点击空白处添加</dd><dt>批量</dt><dd>在空白处拖框选中（Shift 加选）· Shift / ⌘ + 点击加减单个 · 点行名选中视图里这一行 · 数字键 / Delete 先显示改几个，Enter 确认 · 一次批量 = 一步撤销 · Esc 取消选择</dd>
+      <dt>编辑器里</dt><dd>点击一个音：选中它并打开菜单（可改成任何鼓件）· 数字键改类别（选中的或悬停的音；Shift 反转"作为样本"）· ↑ ↓ 换到上 / 下一行（任何鼓件）· Delete 删除 · 拖动移位，上下拖换行 · 点击空白处添加</dd>
+      <dt>网格</dt><dd>Q / ⇧Q 切换网格（自动、1/4 … 1/32、各自的三连、关）· 按住 Alt 临时不吸附</dd>
+      <dt>选中多个</dt><dd>在空白处拖框（Shift 加选）· Shift / ⌘ + 点击加减单个 · 点行名选中视图里这一行 · ⌘A 视图里全部 · Esc 取消</dd>
+      <dt>选中后</dt><dd>← → 按网格移动（⇧ 一小节，⌥ 5 ms）· ↑ ↓ 换行 · 拖动整组 · Delete 删除 · ⌘C ⌘X 复制 / 剪切 · ⌘V 粘贴到鼠标（或播放头）所在小节 · ⇧⌘V 粘贴到网格位置 · ⌘D 复制到后面 · 数字键改类别（多个时 Enter 确认）· 每次 = 一步撤销</dd>
       <dt>F</dt><dd>找相似：悬停在一个镲片 / 开镲 / 嗵鼓上按 F，全曲最像它的音列进待确认清单，Y = 改成它的类别</dd>
       <dt>B</dt><dd>相似小节：刚才的增 / 删 / 改类别，在和这一小节很像的其他小节里也列出来（待确认清单「相似小节」），逐个试听，Y = 照样改；加花等有意的变化按 N 保留</dd>
       <dt>G</dt><dd>找漏检：悬停在一个音（通常是刚补上的漏检）上按 G，没识别出这类音、听起来像它的拍点列进待确认清单，Y = 添加；接受的越多排得越准</dd>

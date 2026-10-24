@@ -77,6 +77,10 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #labelmenu button.cur { color: var(--accent); }
 #labelmenu button small { margin-left: auto; color: var(--muted); font-size: 11px; padding-left: 10px; }
 #labelmenu button:disabled { opacity: 0.4; cursor: default; }
+#labelmenu .msub { color: var(--muted); font-size: 11px; padding: 4px 8px 2px; border-top: 1px solid var(--line); margin-top: 2px; }
+#labelmenu .mfam { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; padding: 0 4px; max-width: 300px; }
+#labelmenu .mfam span { color: var(--muted); font-size: 11px; width: 30px; }
+#labelmenu .mfam button { padding: 2px 6px; font-size: 12px; }
 kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
 .lane.samples .label { padding: 5px 8px; }
 .chip { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; padding: 0 8px; font-size: 11px; cursor: pointer; }
