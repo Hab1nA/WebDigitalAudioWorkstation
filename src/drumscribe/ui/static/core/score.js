@@ -1,4 +1,5 @@
 import { currentTime, seek, updateClock } from "./audio.js";
+import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { $, api, getJSON, redraw, S, viewSec } from "./state.js";
 import { resize } from "./timeline.js";
 
@@ -33,10 +34,12 @@ export async function verovio() {
 
 export function toggleScore(force) {
   const el = $("#scorepanel");
-  el.hidden = force === undefined ? !el.hidden : !force;
+  const open = force === undefined ? el.hidden : force;
+  if (open && el.hidden) paneOpening("score");
+  el.hidden = !open;
   if (el.hidden && S.scorePage) setScorePage(false);
   $("#score-toggle").classList.toggle("on", !el.hidden);
-  try { localStorage.setItem("drumscribe.score", el.hidden ? "0" : "1"); } catch {}
+  placeTabs();
   resize();
   if (!el.hidden) loadScore();
 }
@@ -358,15 +361,14 @@ async function refit() {
   if (S.scoreFit && !S.scorePage && S.score?.ready) renderScore(await verovio());
 }
 
-// ---- page mode (大谱面): the panel as a big window between the toolbar and the transport (or the mixer)
+// ---- page mode (大谱面): the panel as a big window between the toolbar and the status bar
 
 export function placeScorePage() {
   const el = $("#scorepanel");
   if (!S.scorePage) { el.style.top = el.style.bottom = ""; return; }
-  const top = $("#toolbar").getBoundingClientRect().bottom;
-  const below = [$("#console"), $("#transport")].filter((x) => x && !x.hidden).map((x) => x.getBoundingClientRect().top);
+  const top = $("#toolbar").getBoundingClientRect().bottom, bottom = $("#statusbar").getBoundingClientRect().top;
   el.style.top = `${Math.round(top)}px`;
-  el.style.bottom = `${Math.round(window.innerHeight - Math.min(...below, window.innerHeight))}px`;
+  el.style.bottom = `${Math.round(window.innerHeight - bottom)}px`;
 }
 
 export async function setScorePage(on) {
@@ -474,5 +476,5 @@ export function initScore() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(async () => { if (S.scorePage && S.score?.ready) renderScore(await verovio()); }, 250);
   });
-  try { if (localStorage.getItem("drumscribe.score") === "1") toggleScore(true); } catch {}
+  registerPane("score", panel, panel.querySelector(".shead"), () => toggleScore(false));
 }

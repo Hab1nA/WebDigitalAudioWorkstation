@@ -1,6 +1,7 @@
 import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
 import { redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
+import { lowerPref, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { initProcess, refreshProcess } from "./process.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
@@ -118,7 +119,11 @@ export function init() {
   initScore();
   initOverview();
   for (const p of PARTS) p.init?.(); // a part's own controls (drums: editor, to-confirm list)
-  try { if (localStorage.getItem("drumscribe.console") === "1") toggleConsole(true); } catch {}
+  registerPane("console", $("#console"), $("#console .chead"), () => toggleConsole(false));
+  // the lower zone's remembered pane (the editor opens with a song that has drums: drums/editor.js)
+  if (lowerPref() === "score") toggleScore(true);
+  else if (lowerPref() === "console") toggleConsole(true);
+  placeTabs(false);
   try { const v = Number(localStorage.getItem("drumscribe.master")); if (v >= 0 && v <= 1.2 && localStorage.getItem("drumscribe.master") !== null) S.masterVol = v; } catch {}
   document.addEventListener("dblclick", (e) => {
     if (!e.target.matches(".strip input[type=range], .vstrip input[type=range]")) return;
@@ -133,7 +138,7 @@ export function init() {
   window.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, { passive: false });
   $("#zoom-in").onclick = () => zoom(1.5, (S.lanes[0]?.canvas.clientWidth || 800) / 2);
   $("#zoom-out").onclick = () => zoom(1 / 1.5, (S.lanes[0]?.canvas.clientWidth || 800) / 2);
-  $("#follow").onchange = (e) => (S.follow = e.target.checked);
+  $("#follow").onclick = (e) => { S.follow = !S.follow; e.currentTarget.classList.toggle("on", S.follow); };
   $("#undo").onclick = () => undoEdit();
   $("#redo").onclick = () => redoEdit();
   $("#to-library").onclick = () => { location.hash = "library"; };

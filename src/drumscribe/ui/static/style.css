@@ -22,16 +22,54 @@ html, body { overscroll-behavior: none; margin: 0; height: 100%; background: var
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "PingFang SC", sans-serif; }
 body { display: flex; flex-direction: column; overflow: hidden; }
 
-#toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel);
-  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-#toolbar select, #toolbar button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; padding: 4px 8px; font: inherit; }
-#toolbar button { min-width: 32px; cursor: pointer; }
-#toolbar button:hover { border-color: var(--accent); }
+/* ---------------------------------------------------------------- control bar (top), lower zone, status bar */
+#toolbar { display: flex; align-items: center; gap: 16px; padding: 6px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
+#toolbar .spacer { flex: 1; }
+.tgroup { display: flex; align-items: center; gap: 4px; }
+#toolbar button, #toolbar select, .lzhead button, .lzhead select, #lzbar button {
+  height: 26px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 0 10px; font: inherit; font-size: 12px; cursor: pointer; }
+#toolbar button.icon, .lzhead button.icon { min-width: 28px; padding: 0 6px; font-size: 13px; }
+#toolbar button.big { min-width: 40px; font-size: 14px; }
+#toolbar button:hover:not(:disabled), .lzhead button:hover:not(:disabled), #lzbar button:hover:not(:disabled) { border-color: var(--accent); }
+#toolbar button.on, .lzhead button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
+#toolbar button.primary { color: #0d1117; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+#toolbar button:disabled, .lzhead button:disabled, #lzbar button:disabled { opacity: 0.35; cursor: default; }
 #toolbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
-#clock { font-variant-numeric: tabular-nums; min-width: 84px; }
-.sep { width: 1px; height: 20px; background: var(--line); }
-#status { margin-left: auto; color: var(--muted); }
+#to-library { color: var(--muted) !important; }
+.verpick select { max-width: 180px; }
+/* LCD: bar.beat large, time / tempo / meter small */
+#lcd { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; background: #101115; border: 1px solid var(--line);
+  border-radius: 6px; font-variant-numeric: tabular-nums; cursor: default; position: relative; }
+#barclock { font: 600 19px ui-monospace, "SF Mono", Menlo, monospace; color: #e8ecf4; min-width: 64px; }
+#lcd .lcdsub { display: flex; flex-direction: column; font-size: 11px; line-height: 1.25; color: var(--muted); }
+#clock { color: var(--text); }
+#lcd.other::after { content: attr(data-score); position: absolute; left: 12px; bottom: -15px; font-size: 10px; color: #f0b43c; }
+#loopinfo { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; min-width: 0; }
+#loopinfo:empty { display: none; }
+/* narrower windows: button texts go first, then the song title (the tab / tooltip still name things) */
+@media (max-width: 1500px) { #toolbar { gap: 10px; } #toolbar .txt { display: none; } #songtitle { max-width: 160px; } }
+@media (max-width: 1180px) { #songtitle, #loopinfo, #lcd .lcdsub { display: none; } }
+
+#lowerzone { flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0; border-top: 2px solid #2d3340; }
+#lzbar { padding: 4px 12px; background: var(--panel); }
+#lzbar[hidden] { display: none; }
+#lztabs { display: inline-flex; flex: 0 0 auto; }
+#lztabs button { border-radius: 0; margin-left: -1px; height: 24px; }
+#lztabs button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+#lztabs button:last-child { border-radius: 0 6px 6px 0; }
+#lztabs button.on { color: var(--text); background: #343a48; border-color: #4a5266; font-weight: 600; }
+.lzhead { display: flex; align-items: center; gap: 12px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
+  font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.lzhead label { display: inline-flex; align-items: center; gap: 4px; }
+.lzhead select { height: 24px; padding: 0 4px; }
+.lzresize { height: 5px; margin-top: -4px; cursor: ns-resize; flex: 0 0 auto; }
+.lzresize:hover { background: var(--accent); }
+
+#statusbar { flex: 0 0 auto; height: 24px; display: flex; align-items: center; padding: 0 12px; background: var(--panel);
+  border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+#status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 #workspace { flex: 1; display: flex; min-height: 0; }
 #mainpane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
@@ -93,20 +131,11 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 .fam { color: var(--muted); font-size: 11px; margin-left: 6px; }
 
 #labelmenu .mhead { color: var(--muted); font-size: 11px; padding: 2px 8px 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
-#toolbar button:disabled { opacity: 0.35; cursor: default; }
 #bpm { font-variant-numeric: tabular-nums; color: var(--text); }
 
-#transport { display: flex; align-items: center; gap: 14px; padding: 6px 12px; background: var(--panel-2);
-  border-top: 1px solid var(--line); flex-wrap: wrap; }
-.tgroup { display: flex; align-items: center; gap: 6px; }
-#transport button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
-  padding: 3px 9px; font: inherit; cursor: pointer; }
-#transport button.big { min-width: 44px; font-size: 15px; }
-#transport button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
-#clock { font-variant-numeric: tabular-nums; font-size: 15px; min-width: 76px; }
-#barclock, #loopinfo { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
-#console { background: #14151a; border-top: 1px solid var(--line); padding: 8px 12px; overflow-x: auto; }
-#mixer { display: flex; gap: 6px; align-items: stretch; }
+#console { background: #14151a; display: flex; flex-direction: column; }
+#console[hidden] { display: none; }
+#mixer { display: flex; gap: 6px; align-items: stretch; padding: 8px 12px; overflow-x: auto; }
 .vstrip { width: 74px; flex: 0 0 74px; display: flex; flex-direction: column; align-items: center; gap: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 4px; }
 .vstrip.synth { background: #1d2230; }
@@ -137,9 +166,8 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 .trackhead .strip { background: none; border: 0; padding: 0; flex-wrap: wrap; }
 .trackhead .strip .cname { display: none; }
 
-.speed { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
-.speed select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; font: inherit; }
-.speed select.changed { border-color: #ffb020; color: #ffb020; }
+.speed select { padding: 0 4px !important; }
+.speed select.changed { border-color: #ffb020 !important; color: #ffb020 !important; }
 
 .mixspacer { flex: 1 0 12px; }
 .vstrip.master { background: #262118; border-color: #5a4a2a; }
@@ -151,7 +179,6 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #prepbar { width: 110px; height: 8px; accent-color: #ffb020; }
 
 #review-toggle b { font-weight: 600; color: #f0b43c; }
-#review-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
 #review-toggle.on b { color: #0d1117; }
 #review { flex: 0 0 340px; display: flex; flex-direction: column; min-height: 0; background: var(--panel);
   border-left: 1px solid var(--line); font-size: 12px; }
@@ -184,12 +211,8 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #review .rvempty { padding: 16px 10px; color: var(--muted); }
 #review .rvkeys { padding: 6px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 
-#scorepanel { background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; flex-shrink: 0; }
+#scorepanel { background: var(--panel); display: flex; flex-direction: column; flex-shrink: 0; }
 #scorepanel[hidden] { display: none; }
-#scorepanel .shead { display: flex; align-items: center; gap: 8px; padding: 3px 12px; font-size: 12px; }
-#scorepanel .stitle { color: var(--text); }
-#scorepanel button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px;
-  padding: 0 8px; font: inherit; cursor: pointer; }
 /* dark score by default: Verovio draws in "currentColor" / the inherited fill, so the ink colour is set on the svg;
    "纸面" (.paper) is black on paper. The hollow x noteheads are cut out in the background colour. */
 #scorepanel { --score-bg: #1f2126; --score-ink: #c9cdd6; }
@@ -199,9 +222,6 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #scoresvg .hollow { stroke: var(--score-bg); }
 #scorepanel:not(.paper) #scorenums span { color: #7d8394; }
 #scorepanel:not(.paper) #scoresvg .placeholder { color: var(--muted); }
-#score-resize { height: 5px; margin-top: -3px; cursor: ns-resize; }
-#score-resize:hover { background: var(--accent); }
-#scorepanel .shead button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
 #scoreinner { position: relative; width: max-content; min-height: 60px; cursor: pointer; }
 #scoresvg svg { display: block; }
 #scoresvg .placeholder { color: #666; padding: 18px 16px; font-size: 13px; cursor: default; }
@@ -216,13 +236,11 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #scorepanel.page #scorenums span.rownum { width: 40px; text-align: right; font-size: 12px; }
 #scorebar { background: rgba(255, 196, 0, 0.16); }
 #scorecursor { width: 2px; background: #e5484d; }
-#transport button#score-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
 #scorenums { position: absolute; top: 2px; left: 0; pointer-events: none; }
 #scorenums span { position: absolute; font: 11px -apple-system, sans-serif; color: #8a8270; }
-#scoresrc { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 12px; padding: 0 4px; }
 
 /* ---------------------------------------------------------------- library page */
-#songtitle { font-weight: 600; color: var(--text); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#songtitle { font-weight: 600; color: var(--text); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 4px; }
 body.view-library > :not(#library):not(#tooltip) { display: none !important; }
 body.view-library #library { display: block; }
 #library { flex: 1; overflow-y: auto; padding: 18px 28px 40px; }
@@ -336,22 +354,10 @@ body.view-library #library { display: block; }
 .lane.midi canvas { cursor: pointer; }
 
 /* ---------------------------------------------------------------- MIDI editor (bottom panel) */
-#editor { flex: 0 0 auto; height: 40vh; display: flex; flex-direction: column; min-height: 0; border-top: 2px solid #2d3340; background: var(--bg); }
+#editor { flex: 0 0 auto; height: 40vh; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 #editor[hidden] { display: none; }
-#editor-resize { height: 5px; margin-top: -4px; cursor: ns-resize; flex: 0 0 auto; }
-#editor-resize:hover { background: var(--accent); }
-#editor .edhead { display: flex; align-items: center; gap: 12px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
-  font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-#editor .edtitle { color: var(--text); font-weight: 600; }
-#editor .edhead label { display: inline-flex; align-items: center; gap: 4px; }
-#editor .edhead button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; font: inherit; cursor: pointer; }
-#editor .edhead button:hover { border-color: var(--accent); }
-#editor .edhead button.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
-#editor .edhead button.on b { color: #0d1117; }
-#editor .edhead button b { color: #f0b43c; }
 #editorlanes { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
 #editorlanes .lane.ruler { position: sticky; top: 0; z-index: 5; }
-#transport button#editor-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
 
 #keyshelp { position: fixed; top: 46px; right: 16px; z-index: 40; width: 460px; max-width: calc(100vw - 32px); background: var(--panel-2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 12px; box-shadow: 0 10px 30px #000a; font-size: 12px; }

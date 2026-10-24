@@ -1,6 +1,7 @@
-// Drum MIDI editor: the bottom panel with the editing lanes (roll, templates, edits, quantized notes). It shares
-// the arrange view's timeline; opening / closing and its height are remembered.
+// Drum MIDI editor: a pane of the lower zone (core/lower.js) with the editing lanes (roll, templates, edits,
+// quantized notes). It shares the arrange view's timeline; its height is remembered.
 
+import { lowerPref, paneOpening, placeTabs, registerPane } from "../core/lower.js";
 import { $, postJSON, S, setStatus } from "../core/state.js";
 import { resize } from "../core/timeline.js";
 
@@ -14,9 +15,10 @@ export function toggleEditor(force) {
     return;
   }
   if (open === !el.hidden) return;
+  if (open) paneOpening("editor");
   el.hidden = !open;
   $("#editor-toggle").classList.toggle("on", open);
-  try { localStorage.setItem("drumscribe.editor", open ? "1" : "0"); } catch {}
+  placeTabs();
   resize();
 }
 
@@ -26,25 +28,26 @@ function setHeight(px) {
   return h;
 }
 
-// A song without a drum transcription has no editor: hide it (without changing the remembered open / closed state)
-// and grey out its toolbar button; a song with one gets the remembered state back.
+// A song without a drum transcription has no editor: hide it (the lower zone still remembers it) and grey out its
+// tab; a song with one opens it when it was the open pane.
 export function editorAvailable(on) {
   $("#editor-toggle").disabled = !on;
-  let want = true;
-  try { want = localStorage.getItem("drumscribe.editor") !== "0"; } catch {}
-  $("#editor").hidden = !(on && want);
-  $("#editor-toggle").classList.toggle("on", on && want);
-  resize();
+  if (!on && editorOpen()) {
+    $("#editor").hidden = true;
+    $("#editor-toggle").classList.remove("on");
+    placeTabs(false);
+    resize();
+  } else if (on && !editorOpen() && lowerPref() === "editor") toggleEditor(true);
 }
 
 export function initEditor() {
   $("#editor-toggle").onclick = () => toggleEditor();
   $("#editor-close").onclick = () => toggleEditor(false);
+  registerPane("editor", $("#editor"), $("#editor .edhead"), () => toggleEditor(false));
   try {
     const h = Number(localStorage.getItem("drumscribe.editorh"));
     if (h) setHeight(h);
-    if (localStorage.getItem("drumscribe.editor") !== "0") toggleEditor(true); // open by default
-  } catch { toggleEditor(true); }
+  } catch {}
   // drag the top edge to resize
   $("#editor-resize").addEventListener("mousedown", (e) => {
     const y0 = e.clientY, h0 = $("#editor").getBoundingClientRect().height;
@@ -61,6 +64,7 @@ export function initEditor() {
   $("#export-revised").onclick = async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
+    const label = b.textContent;
     b.textContent = "导出中…";
     try {
       const r = await postJSON("/export");
@@ -69,6 +73,6 @@ export function initEditor() {
       setStatus(`导出失败：${err.message}`);
     }
     b.disabled = false;
-    b.textContent = "导出修订版";
+    b.textContent = label;
   };
 }

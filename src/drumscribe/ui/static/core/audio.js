@@ -1,3 +1,4 @@
+import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { scoreBarAt } from "./score.js";
 import { $, api, fmtTime, redraw, S, setStatus, STEM_TRACKS, TRACK_NAME, viewSec } from "./state.js";
@@ -139,9 +140,11 @@ export function onMixerInput(e) {
 
 export function toggleConsole(force) {
   const el = $("#console");
-  el.hidden = force === undefined ? !el.hidden : !force;
+  const open = force === undefined ? el.hidden : force;
+  if (open && el.hidden) paneOpening("console");
+  el.hidden = !open;
   $("#console-toggle").classList.toggle("on", !el.hidden);
-  try { localStorage.setItem("drumscribe.console", el.hidden ? "0" : "1"); } catch {}
+  placeTabs();
   resize();
 }
 
@@ -247,7 +250,8 @@ export function toggleLoop() {
 
 export function renderTransport() {
   $("#loop").classList.toggle("on", S.loop.on);
-  $("#loopinfo").textContent = S.loop.a === null ? "在小节栏上拖选设置" : `小节 ${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
+  $("#loopinfo").textContent = S.loop.a === null ? "" : `${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
+  $("#loopinfo").title = S.loop.a === null ? "在顶部小节栏上拖选一段设置循环范围" : "循环范围（小节）：在小节栏上拖选另设";
   $("#click").classList.toggle("on", !!S.mix.click && audible("click"));
   $("#play").textContent = S.playing ? "❚❚" : S.pending ? "…" : "▶";
   $("#rate").classList.toggle("changed", S.rate !== 1);
@@ -256,9 +260,16 @@ export function renderTransport() {
 export function updateClock() {
   $("#clock").textContent = fmtTime(S.pos);
   if (!S.song) return;
-  // the printed score may number bars differently (e.g. a bar before the audio starts): show both
+  // the LCD: bar.beat, then the tempo and meter of that bar
+  const n = barAt(S.pos), bar = S.song.bars[n - 1];
+  const beat = bar ? Math.max(1, bar.beats.filter((t) => t <= S.pos + 1e-3).length) : 1;
+  $("#barclock").textContent = `${n}.${beat}`;
+  const bpm = bar ? 60 / ((bar.end - bar.start) / bar.beats.length) : S.song.grid.bpm;
+  $("#lcdtempo").textContent = `${bpm ? Math.round(bpm) : "–"} BPM · ${S.song.grid.beats_per_bar}/4`;
+  // the printed score may number bars differently (e.g. a bar before the audio starts): say so
   const sb = S.score?.ready ? scoreBarAt(S.pos) : null;
-  $("#barclock").textContent = `小节 ${barAt(S.pos)}${sb && sb !== barAt(S.pos) ? ` · 谱面第 ${sb} 小节` : ""}`;
+  $("#lcd").classList.toggle("other", !!sb && sb !== n);
+  $("#lcd").dataset.score = sb && sb !== n ? `谱面第 ${sb} 小节` : "";
 }
 
 export function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }
