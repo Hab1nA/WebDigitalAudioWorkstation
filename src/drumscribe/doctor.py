@@ -139,7 +139,7 @@ def check_device(gpu_test: bool) -> None:
     sep, light = dv.device(), dv.light_device()
     report(OK if sep != "cpu" or req == "cpu" else WARN, "会用的设备",
            f"分轨 / 鼓内分离：{sep}；节拍 / 鼓谱识别：{light}（DRUMSCRIBE_DEVICE={req}）",
-           "" if sep != "cpu" else "只有 CPU：分轨一首歌要十几分钟到半小时以上，能用但慢")
+           "" if sep != "cpu" else "只用 CPU：能用，但分轨和鼓内分离会慢几倍（M3 上鼓内分离 CPU 比 MPS 慢约 4 倍）")
     if gpu_test and sep != "cpu":
         import torch
 
