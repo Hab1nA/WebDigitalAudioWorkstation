@@ -27,6 +27,7 @@ export const RV_GROUPS = [["all", "全部"], ["similar", "找相似"], ["gap", "
 export const RV_SRC = [["drums", "鼓轨"], ["sub", "对应子轨"], ["mix", "原曲"]];
 export const RV_PRE = 0.6, RV_POST = 0.5; // audition window around the flagged time (s)
 
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const rvKey = (it) => `${it.kind}|${it.family}|${it.t}`;
 // a kind this page does not know yet (e.g. a newer server): shown plainly instead of breaking the list
 const rvKind = (it) => RV_KIND[it.kind] || { label: it.kind, color: "#8a90a0" };
@@ -38,13 +39,18 @@ export const rvItems = () => (S.song?.review?.items || []).filter((it) => experi
 const EXPERIMENTAL_GROUPS = ["similar", "gap", "same_bar_high", "same_bar_low"];
 export const rvGroups = () => RV_GROUPS.filter(([g]) => experimental() || !EXPERIMENTAL_GROUPS.includes(g));
 const rvGroupNow = () => (rvGroups().some(([g]) => g === S.rv.group) ? S.rv.group : "all");
-export const rvShown = () => rvItems().filter((it) => rvGroupNow() === "all" || rvGroup(it) === rvGroupNow());
+// the list's main filter, in plain words: what the suggestion would do (relabel / delete / add); the detailed groups
+// (where a suggestion comes from) are a dropdown next to it
+export const RV_ACTIONS = [["all", "全部"], ["relabel", "改类别"], ["delete", "可能多余"], ["add", "可能漏掉"]];
+const rvAction = (it) => (it.action === "relabel" || it.action === "add" ? it.action : "delete");
+export const rvShown = () => rvItems().filter((it) => (rvGroupNow() === "all" || rvGroup(it) === rvGroupNow())
+  && (!S.rv.action || S.rv.action === "all" || rvAction(it) === S.rv.action));
 export const rvOpen = () => !$("#review").hidden;
 
 export function rvInitState() {
   let src = "drums";
   try { src = localStorage.getItem("drumscribe.rvsrc") || "drums"; } catch {}
-  S.rv = { group: "all", sel: null, selIdx: 0, checked: new Set(), lastClick: null, src, node: null };
+  S.rv = { group: "all", action: "all", sel: null, selIdx: 0, checked: new Set(), lastClick: null, src, node: null };
 }
 
 export function toggleReview(force) {
@@ -60,7 +66,7 @@ export function toggleReview(force) {
 export function rvSuggestion(it) {
   const name = S.song.label_names[it.label] || it.label;
   if (it.action === "relabel") return `${S.song.label_names[it.from] || it.from} → ${name}`;
-  return it.action === "add" ? `建议添加 ${name}` : `建议删除 ${name}`;
+  return it.action === "add" ? `加一个 ${name}？` : `删掉这个 ${name}？`;
 }
 
 export function renderReview() {
@@ -78,6 +84,8 @@ export function renderReview() {
 
   const r = S.song.review;
   const count = (g) => (g === "all" ? items.length : items.filter((it) => rvGroup(it) === g).length);
+  const inGroup = items.filter((it) => rv.group === "all" || rvGroup(it) === rv.group);
+  const nAction = (a) => (a === "all" ? inGroup.length : inGroup.filter((it) => rvAction(it) === a).length);
   const tplNote = !experimental() ? "" : r.templates === "none"
     ? `<div class="rvnote warn">还没有音色模板结果：存疑 / 可能漏报要先在「音色模板」里计算 <button data-a="tplrun">计算</button></div>`
     : r.templates === "stale" ? `<div class="rvnote warn">模板样本改过但还没重新计算，存疑 / 可能漏报按上次的结果</div>` : "";
@@ -87,9 +95,11 @@ export function renderReview() {
   const el = $("#review");
   el.innerHTML = `<div class="rvhead">
       <div class="rvtitle"><b>待确认 ${items.length}</b><span class="rvnote">已接受 ${r.decided.accepted} · 已拒绝 ${r.decided.rejected}</span>
-        <span style="margin-left:auto"></span><label class="rvnote">试听 <select data-a="src">${RV_SRC.map(([v, n]) => `<option value="${v}" ${v === rv.src ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+        <span style="margin-left:auto"></span><button data-a="prev" title="上一处（↑）">◀</button><button data-a="next" title="下一处（↓）：选中、跳过去并试听">下一处 ▶</button></div>
       ${tplNote}
-      <div class="rvtabs">${rvGroups().map(([g, n]) => `<button data-g="${g}" class="${g === rv.group ? "cur" : ""}">${n} ${count(g)}</button>`).join("")}</div>
+      <div class="rvtabs">${RV_ACTIONS.map(([a, n]) => `<button data-act="${a}" class="${a === rv.action ? "cur" : ""}">${n} ${nAction(a)}</button>`).join("")}</div>
+      <div class="rvtabs"><label class="rvnote" title="建议从哪里来">来源 <select data-a="group">${rvGroups().map(([g, n]) => `<option value="${g}" ${g === rv.group ? "selected" : ""}>${g === "all" ? "所有来源" : n} ${count(g)}</option>`).join("")}</select></label>
+        <label class="rvnote" title="试听哪条音轨">试听 <select data-a="src">${RV_SRC.map(([v, n]) => `<option value="${v}" ${v === rv.src ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       ${samplesSection()}
       <div class="rvbatch">
         <label class="rvnote"><input type="checkbox" data-a="checkall" ${shown.length && nChecked === shown.length ? "checked" : ""}> 全选</label>
@@ -102,13 +112,12 @@ export function renderReview() {
       </div>
     </div>
     <div class="rvlist">${shown.length ? shown.map((it, i) => `
-      <div class="rvitem ${i === rv.selIdx ? "sel" : ""}" data-i="${i}">
+      <div class="rvitem ${i === rv.selIdx ? "sel" : ""}" data-i="${i}" title="${esc(`${fmtTime(it.t)} · ${rvKind(it).label}：${it.note}`)}">
         <input type="checkbox" data-a="check" ${rv.checked.has(rvKey(it)) ? "checked" : ""}>
-        <span class="what"><span class="bar">小节 ${barAt(it.t)}</span><span class="kind" style="color:${rvKind(it).color}">${rvKind(it).label}</span><span class="sugg">${rvSuggestion(it)}</span></span>
+        <span class="what"><i class="dot" style="background:${rvKind(it).color}"></i><span class="bar">小节 ${barAt(it.t)}</span><span class="sugg">${rvSuggestion(it)}</span><span class="kind">${rvKind(it).label}</span></span>
         <span class="btns"><button data-a="play" title="试听（Enter）">▶</button><button class="acc" data-a="acc" title="接受建议（Y）">✓</button><button class="rej" data-a="rej" title="拒绝建议，保持原样（N）">✕</button></span>
-        <span class="note">${fmtTime(it.t)} · ${it.note}</span>
       </div>`).join("") : `<div class="rvempty">${items.length ? "这一组没有待确认的项目" : r.note || "没有待确认的项目"}</div>`}</div>
-    <div class="rvkeys">↑↓ 选择并试听 · Enter 再听 · Y 接受 · N 拒绝 · Shift+点击勾选一段 · ⌘Z 撤销（批量也是一步）</div>`;
+    <div class="rvkeys">↑↓ 上一处 / 下一处 · Enter 再听 · Y 接受 · N 拒绝 · 悬停看原因 · ⌘Z 撤销</div>`;
   el.querySelector(".rvitem.sel")?.scrollIntoView({ block: "nearest" });
   redraw();
 }
@@ -191,12 +200,13 @@ export function rvDecideSelected(accept) {
 
 export function onReviewClick(e) {
   const rv = S.rv, shown = rvShown();
-  const g = e.target.closest("[data-g]");
-  if (g) { rv.group = g.dataset.g; rv.selIdx = 0; rv.sel = null; renderReview(); return; }
+  const act = e.target.closest("[data-act]");
+  if (act) { rv.action = act.dataset.act; rv.selIdx = 0; rv.sel = null; renderReview(); return; }
   const a = e.target.closest("[data-a]")?.dataset.a;
+  if (a === "prev" || a === "next") { rvSelect(rv.selIdx + (a === "next" ? 1 : -1)); return; }
   const row = e.target.closest(".rvitem");
   const it = row ? shown[Number(row.dataset.i)] : null;
-  if (a === "src") return;
+  if (a === "src" || a === "group") return;
   if (a === "tplrun") { onTemplateButton(document.querySelector('.tplbtns button[data-a="run"]')); return; }
   if (a === "clear-gaps") { rv.group = "all"; rv.selIdx = 0; applyPayload(() => postJSON("/gaps/clear"), "已结束找漏检"); return; }
   if (a === "clear-similar") { rv.group = "all"; rv.selIdx = 0; applyPayload(() => postJSON("/similar/clear"), "已清除找相似"); return; }
@@ -255,6 +265,7 @@ export function initReview() {
   el.addEventListener("mousedown", (e) => { if (e.target.closest("button, input[type=checkbox]")) e.preventDefault(); });
   el.addEventListener("change", (e) => {
     if (e.target.dataset.a === "teach") { setTeach(e.target.checked); renderReview(); return; }
+    if (e.target.dataset.a === "group") { S.rv.group = e.target.value; S.rv.selIdx = 0; S.rv.sel = null; e.target.blur(); renderReview(); return; }
     if (e.target.dataset.a !== "src") return;
     S.rv.src = e.target.value;
     try { localStorage.setItem("drumscribe.rvsrc", S.rv.src); } catch {}
@@ -295,6 +306,7 @@ export function drawReviewMarks(c, rowY, rh) {
 // after a "find similar" / "find missed" search: open the list on its group, first candidate selected and auditioned
 export function showSimilarGroup(group = "similar") {
   S.rv.group = group;
+  S.rv.action = "all";
   S.rv.selIdx = 0;
   S.rv.sel = null;
   if (!rvOpen()) toggleReview(true);

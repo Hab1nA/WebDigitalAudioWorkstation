@@ -213,9 +213,9 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #review .rvitem input { margin: 0; accent-color: var(--accent); }
 #review .rvitem .what { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; overflow: hidden; }
 #review .rvitem .bar { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 48px; }
-#review .rvitem .kind { font-weight: 600; }
-#review .rvitem .sugg { color: var(--muted); }
-#review .rvitem .note { grid-column: 2 / 4; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#review .rvitem .dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; align-self: center; }
+#review .rvitem .kind { font-weight: normal; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+#review .rvitem .sugg { color: var(--text) !important; }
 #review .rvitem .btns { display: flex; gap: 3px; }
 #review .rvempty { padding: 16px 10px; color: var(--muted); }
 #review .rvkeys { padding: 6px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
