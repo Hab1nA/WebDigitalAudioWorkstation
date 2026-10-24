@@ -334,6 +334,7 @@ class Op(BaseModel):
     meter: int | None = None  # grid: beats per bar set by hand (absent: detected)
     snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
     items: list[dict] | None = None  # review decisions (see revision.py)
+    at_once: bool | None = None  # batch: its items take effect at once (see revision.py)
 
 
 @app.post("/api/songs/{song_id}/edits")

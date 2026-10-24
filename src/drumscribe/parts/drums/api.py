@@ -44,8 +44,10 @@ def drum_op(d: Path, req) -> dict:
             if (it["kind"] == "missed" or it.get("action") == "add") and it.get("accept"):
                 it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
     if req.op == "batch":
-        keep = ("op", "t", "family", "label", "teach", "to")
+        keep = ("op", "t", "family", "label", "teach", "to", "from")
         op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        if req.at_once:
+            op["at_once"] = True
         if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") and it.get("op") != "add" for it in op["items"]):
             raise HTTPException(400, "batch items need t and family (adds: t and label)")
         for it in op["items"]:  # pasted / moved hits land where the editor put them (its grid), not on an onset
@@ -216,9 +218,9 @@ def _record_label(song_dir: Path, *ops: dict) -> None:
             continue
         h = min(near, key=lambda h: abs(h["t"] - op["t"]))
         if op["op"] == "delete":
-            op["label"] = h["label"]
+            op.setdefault("label", h["label"])  # the editor sends it when it knows (two hits at one time)
         elif op["op"] == "label":
-            op["from"] = h["label"]
+            op.setdefault("from", h["label"])
 
 
 class SimilarReq(BaseModel):

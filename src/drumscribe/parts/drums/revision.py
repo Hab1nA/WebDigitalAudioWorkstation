@@ -13,13 +13,16 @@ Ops (all carry "ts", the wall-clock time they were made, for counting effort):
      "from": L0}                                                      sample the song model learns from (L0: the
                                                                       label it had, recorded for samebars.py)
     {"op": "batch",  "items": [label / delete / add / move ops]}      several hits changed at once (box-select, paste,
-                                                                      arrow keys in the editor): one step to undo. A
-                                                                      batch with add / move items takes effect at once:
-                                                                      every item finds its hit before any item applies,
-                                                                      and no two items take the same hit (so "A moves
-                                                                      where B was, B moves on" finds B, not A). Batches
-                                                                      of label / delete only replay item by item, as
-                                                                      they always have
+     ["at_once": true]}                                               arrow keys in the editor): one step to undo. A
+                                                                      batch with add / move items (or "at_once") takes
+                                                                      effect at once: every item finds its hit before
+                                                                      any item applies, no two items take the same hit
+                                                                      (so "A moves where B was, B moves on" finds B, not
+                                                                      A), and a hit with the item's own label ("from";
+                                                                      a delete's "label") wins over others of its family
+                                                                      at the same distance. Older batches (label /
+                                                                      delete only) replay item by item, as they always
+                                                                      have
     ({"op": "grid", ...}: the tempo map's, core/editlog.py)
     {"op": "review", "items": [{"kind": K, "t": s, "family": F,       decisions on to-confirm items (review.py),
                                 "label": L, "accept": bool,           one op per click / batch:
@@ -109,11 +112,13 @@ def _relabel(w: "Work", label: str, teach: bool) -> None:
     w.taught = teach
 
 
-def _find(items: list[Work], t: float, family: str | None, taken: set[int] = frozenset()) -> int | None:
+def _find(items: list[Work], t: float, family: str | None, taken: set[int] = frozenset(), label: str | None = None) -> int | None:
     best, bd = None, MATCH
     for i, w in enumerate(items):
         d = abs(w.time - t)
         if d <= bd and i not in taken and (family is None or family_of_label(w.label) == family):
+            if d == bd and best is not None and label and items[best].label == label != w.label:
+                continue  # the hit with the item's own label wins a tie
             best, bd = i, d
     return best
 
@@ -123,7 +128,8 @@ def _apply_at_once(items: list[Work], batch: list[dict]) -> int:
     once), then all of them apply. Returns the number of items whose hit is gone."""
     stale, taken, found = 0, set(), []
     for it in batch:
-        i = None if it["op"] == "add" else _find(items, it["t"], it.get("family"), taken)
+        own = it.get("label") if it["op"] == "delete" else it.get("from")
+        i = None if it["op"] == "add" else _find(items, it["t"], it.get("family"), taken, own)
         if it["op"] != "add" and i is None:
             stale += 1
         if i is not None:
@@ -162,7 +168,8 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
     reviewed: list[dict] = []
     ops = []
     for op in log["ops"][: log["head"]]:  # batches replay as their items, except those that take effect at once
-        ops.extend([op] if op["op"] == "batch" and any(it["op"] in AT_ONCE for it in op["items"]) else _flat([op]))
+        at_once = op["op"] == "batch" and (op.get("at_once") or any(it["op"] in AT_ONCE for it in op["items"]))
+        ops.extend([op] if at_once else _flat([op]))
     for op in ops:
         kind = op["op"]
         if kind == "batch":

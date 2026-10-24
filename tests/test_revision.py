@@ -163,6 +163,20 @@ class ReplayTests(unittest.TestCase):
         tr, _, state = revision.apply(self.dir, self.base)
         self.assertEqual((self.label(tr, 20.0), state["stale_ops"]), ("crash", 0))
 
+    def test_at_once_batch_tells_apart_two_hits_at_one_time(self):
+        # an open hat pasted onto 3.0, where a closed one is: then ↑ moves the closed one onto the open one's row,
+        # replacing it. Both are hi-hats at 3.0; the items say which label they mean
+        revision.push(self.dir, {"op": "batch", "items": [{"op": "add", "t": 3.0, "label": "hh_open"}]})
+        # ↑: the detected closed hat replaces the pasted open one; ↓: the pasted one (source "added") replaces it
+        for keep, drop, source in (("hh_open", "hh_closed", "set"), ("hh_closed", "hh_open", "added")):
+            revision.push(self.dir, {"op": "batch", "at_once": True, "items": [
+                {"op": "delete", "t": 3.0, "family": "hihat", "label": keep},
+                {"op": "label", "t": 3.0, "family": "hihat", "from": drop, "label": keep, "teach": False}]})
+            tr, info, _ = revision.apply(self.dir, self.base)
+            at3 = [(h.fine, i["source"]) for h, i in zip(tr.hits, info) if h.time == 3.0]
+            self.assertEqual(at3, [(keep, source)])
+            revision.undo(self.dir)
+
     def test_drag_to_another_row_moves_and_relabels(self):
         revision.push(self.dir, {"op": "batch", "items": [
             {"op": "move", "t": 2.0, "family": "hihat", "to": 2.1, "label": "snare", "teach": False}]})
