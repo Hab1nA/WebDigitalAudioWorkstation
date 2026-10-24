@@ -307,14 +307,14 @@ def export_revised(song_id: str):
     d = _song_dir(song_id)
     if not data.has_transcription(d):
         raise HTTPException(409, "这首歌还没有鼓谱")
-    tr, _, grid = revision.apply(d, _tr(song_id))
+    tr, _, grid = revision.apply(d, data.base_transcription(d))
     # the active version: the main one keeps the plain names, another adds its name ("score.revised.简化版.pdf")
     vs = revision.versions(d)
     v = next(x for x in vs["versions"] if x["id"] == vs["active"])
     tag = "revised" if v["id"] == revision.MAIN else f"revised.{ingest.slug(v['name'])}"
     title = f"{data.display_title(d)} ({'revised' if v['id'] == revision.MAIN else v['name']})"
     tr.save(d / f"transcription.{tag}.json")
-    bars = quantize(tr, grid["beats_per_bar"])
+    bars = quantize(tr, grid["beats_per_bar"], grid_hits=data.detector_transcription(d).hits)
     write_midi(bars, d / f"drums.{tag}.mid")
     write_musicxml(bars, d / f"score.{tag}.musicxml", title=title)
     ly = d / f"score.{tag}.ly"

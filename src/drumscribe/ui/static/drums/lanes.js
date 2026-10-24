@@ -151,7 +151,7 @@ export function hoverRoll(lane, e) {
   if (h) {
     const name = S.song.label_names[h.label] || h.label;
     const src = { taught: "你改的（作为样本）", set: "你改的（只改这一下）", added: "你添加的", moved: "你移动过",
-                  model: "本曲模型改判", base: "识别结果" }[h.source];
+                  model: "本曲模型改判", base: "识别结果", imported: "导入的" }[h.source];
     lines.push(`识别  ${fmtTime(h.t)}  ${name} · ${src}\n      置信度 ${h.conf.toFixed(2)}  力度 ${h.vel}${h.status ? `  [${{ ok: "正确", wrong: "类别错", fp: "多报", masked: "不评测" }[h.status]}]` : ""}`);
     lines.push(`      点击改类别 / 拖动移位 · 数字键 ${labelKeys(h).map(([k, l]) => `${k}=${S.song.label_names[l]}`).join(" ")}（Shift=反转"作为样本"）· Delete 删除${canFindSimilar(h) ? " · F 找相似" : ""} · G 找漏检`);
   }

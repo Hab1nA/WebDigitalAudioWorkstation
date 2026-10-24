@@ -49,7 +49,7 @@ from pathlib import Path
 
 from ...core.editlog import (MAIN, BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid, backup_path, edits_path,  # noqa: F401
                              grid_state, load, load_tempo, meter_of, push, redo, register_op, save, scaled_beats,
-                             song_summary, summary, undo, versions)
+                             song_summary, summary, undo, version_base, versions)
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, LEVEL_FAMILIES, current_label, family_of_label, classify, features_at, levels_at
 
@@ -98,7 +98,7 @@ class Work:
     label: str
     velocity: int
     confidence: float
-    source: str = "base"  # base | added | moved
+    source: str = "base"  # base | imported (the base is an imported file's notes) | added | moved
     taught: bool = False
     locked: bool = False
     prior: str | None = None  # label before the user first relabelled it (the song model's "current judgement")
@@ -153,7 +153,7 @@ def _apply_at_once(items: list[Work], batch: list[dict]) -> int:
 
 def _move(w: Work, op: dict) -> None:
     w.time = op["to"]
-    w.source = "moved" if w.source == "base" else w.source
+    w.source = "moved" if w.source in ("base", "imported") else w.source
     if "label" in op and op["label"] != w.label:  # dragged to another row
         _relabel(w, op["label"], bool(op.get("teach")))
 
@@ -162,7 +162,10 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
     """(revised transcription, per-hit info, state) for the ops in effect; state = grid + stale op count +
     the review decisions in effect."""
     log = load(song_dir)  # the active version's drum ops
-    items = [Work(h.time, current_label(h), h.velocity, h.confidence) for h in base.hits]
+    # imported notes are the user's own: locked, so the song model takes them as set, never as the detector's guess
+    imported = version_base(song_dir)["kind"] == "import"
+    items = [Work(h.time, current_label(h), h.velocity, h.confidence, source="imported" if imported else "base",
+                  locked=imported) for h in base.hits]
     grid = grid_state(load_tempo(song_dir))  # tempo x2 / half, bar lines, meter: shared by all versions
     stale = 0
     reviewed: list[dict] = []
@@ -245,7 +248,9 @@ def apply(song_dir: Path, base: Transcription) -> tuple[Transcription, list[dict
         if c["source"] == "model" and c["label"] != w.label:
             suggestions.append({"t": round(w.time, 3), "family": family_of_label(w.label), "from": w.label,
                                 "to": c["label"], "conf": c["conf"]})
-        source = ("taught" if w.taught else "set") if w.locked and w.source != "added" else \
+        # an imported note is locked without the user relabelling it (no prior): still "imported" (or "moved")
+        source = w.source if w.prior is None and w.source in ("imported", "moved") else \
+                 ("taught" if w.taught else "set") if w.locked and w.source != "added" else \
                  "added" if w.source == "added" else w.source
         info.append({"label": w.label, "conf": c["conf"], "source": source})
         hits.append(Hit(time=w.time, inst=COARSE_OF_LABEL[w.label], velocity=min(w.velocity, 40) if w.label == "snare_ghost" else w.velocity,

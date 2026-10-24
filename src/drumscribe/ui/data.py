@@ -13,7 +13,8 @@ from ..core.song import (DEFAULT_TAG, INSTRUMENT_STEMS, _stem_part, display_titl
 from ..parts.drums import revision, view
 from ..parts.drums.events import Transcription
 from ..parts.drums.view import (COARSE, COARSE_ROW, GM_ROW, GROUPS, LABEL_NAME, MATCH, ROWS, SONGS_JSON,  # noqa: F401
-                                _benchmark_entry, _mark_status, _row, base_transcription, has_reference_score,
+                                _benchmark_entry, _mark_status, _row, base_transcription, detector_transcription,
+                                has_reference_score,
                                 score_info, score_musicxml)
 
 WORK = paths.WORK
@@ -38,19 +39,24 @@ def song_list() -> list[dict]:
     return [{"id": d.name, "has_reference": _benchmark_entry(d) is not None} for d in song_dirs()]
 
 
-def song_tempo(song_dir: Path, tr: Transcription, beats_per_bar: int | None = None) -> tempo.TempoMap:
-    """The tempo map for a revised transcription (its beats carry the x2 / half and bar-shift edits; its hits refine
-    the grid when there are drums)."""
-    return tempo.build(tr.beats, tr.downbeats, tr.hits, _audio_seconds(song_dir, tr), beats_per_bar=beats_per_bar)
+def song_tempo(song_dir: Path, tr: Transcription, beats_per_bar: int | None = None,
+               grid_hits: list | None = None) -> tempo.TempoMap:
+    """The tempo map for a revised transcription (its beats carry the x2 / half and bar-shift edits). Drum hits
+    refine the grid when there are any: `grid_hits` (song_payload passes the detector's, so every version gets the
+    same bar lines), else the transcription's own."""
+    hits = tr.hits if grid_hits is None else grid_hits
+    return tempo.build(tr.beats, tr.downbeats, hits, _audio_seconds(song_dir, tr), beats_per_bar=beats_per_bar)
 
 
 def song_payload(song_dir: Path) -> dict:
     """Everything the viewer draws: the song (audio, bars over the whole song from its tempo map, the edit log) and
-    the drum part (the original transcription with the edit log replayed on top)."""
+    the drum part (the active version's base with its edit log replayed on top)."""
     base = base_transcription(song_dir)
     tr, info, state = revision.apply(song_dir, base)
-    tm = song_tempo(song_dir, tr, state["beats_per_bar"])
-    drums = view.payload(song_dir, base, tr, info, state, tm)
+    # bar lines are the song's, not the version's: fitted on the detector's hits whatever the version holds
+    detected = base if revision.version_base(song_dir)["kind"] == "transcription" else detector_transcription(song_dir)
+    tm = song_tempo(song_dir, tr, state["beats_per_bar"], detected.hits)
+    drums = view.payload(song_dir, base, tr, info, state, tm, detected)
     drum_bars, drum_end, hint = drums.pop("drum_bars"), drums.pop("drum_end"), drums.pop("tempo_hint")
     # the tempo map's bars, with the drum quantizer's subdivisions where the drums reach (the drum bars are a prefix)
     bar_list = drum_bars + tm.bar_list()[len(drum_bars):]

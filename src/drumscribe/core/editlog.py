@@ -5,7 +5,10 @@ Two logs, one history:
 - the part log of the active version: the drum part's ops (parts/drums/revision.py: add / delete / move / label /
   batch / review; parts register their op kinds with register_op). Versions (versions.json): named copies of the
   part log that can each be edited on their own (a full transcription, a simplified one for practice …); the main
-  version's log is edits.json, the others' versions/<id>.json.
+  version's log is edits.json, the others' versions/<id>.json. Each version also has a base, what its ops are
+  replayed on: {"kind": "transcription"} (the detector's; the main version's always, and the default for entries
+  written before bases existed) or {"kind": "import", "dir": "imports/<id>"} (notes imported from a MIDI / MuseScore
+  file). A version made from another keeps its base.
 
 A log = {"ops": [...], "head": n, "touched": [...]}: ops[:head] are in effect. Undo steps back the more recent of the
 two logs' last ops (by "ts", the wall-clock time an op was made), redo the earlier of their next ones, and a new op
@@ -43,6 +46,7 @@ TEMPO_EDITS = "tempo_edits.json"
 VERSIONS_JSON = "versions.json"
 MAIN = "main"
 MAIN_NAME = "主版本"
+TRANSCRIPTION = {"kind": "transcription"}
 
 
 # ------------------------------------------------------------------ versions
@@ -59,7 +63,16 @@ def versions(song_dir: Path) -> dict:
         d = {"active": MAIN, "versions": [{"id": MAIN, "name": MAIN_NAME, "created": None, "from": None}]}
     if not any(v["id"] == d.get("active") for v in d["versions"]):
         d["active"] = MAIN
+    for v in d["versions"]:
+        v.setdefault("base", TRANSCRIPTION)
     return d
+
+
+def version_base(song_dir: Path, version: str | None = None) -> dict:
+    """What a version's ops are replayed on (default: the active version's); see the module docstring."""
+    d = versions(song_dir)
+    v = version or d["active"]
+    return next((x["base"] for x in d["versions"] if x["id"] == v), TRANSCRIPTION)
 
 
 def _write_json(p: Path, d: dict) -> None:
@@ -253,8 +266,8 @@ def redo(song_dir: Path) -> dict:
 
 
 def create_version(song_dir: Path, name: str) -> str:
-    """A new version: a copy of the active version's ops in effect (its undo history starts empty). It becomes
-    active. Returns its id."""
+    """A new version: a copy of the active version's ops in effect (its undo history starts empty) on the same
+    base. It becomes active. Returns its id."""
     name = " ".join(name.split())[:60]
     if not name:
         raise ValueError("版本需要一个名字")
@@ -266,7 +279,9 @@ def create_version(song_dir: Path, name: str) -> str:
         part = load(song_dir)
         vid = uuid.uuid4().hex[:6]
         _write(edits_path(song_dir, vid), {"ops": part["ops"][: part["head"]], "head": part["head"], "touched": []})
-        d["versions"].append({"id": vid, "name": name, "created": round(time.time(), 1), "from": d["active"]})
+        base = next(v["base"] for v in d["versions"] if v["id"] == d["active"])
+        d["versions"].append({"id": vid, "name": name, "created": round(time.time(), 1), "from": d["active"],
+                              "base": base})
         d["active"] = vid
         _write_json(song_dir / VERSIONS_JSON, d)
     return vid

@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,7 @@ from unittest import mock
 
 import numpy as np
 
-from drumscribe.parts.drums import revision, samples
+from drumscribe.parts.drums import revision, samples, view
 from drumscribe.parts.drums.events import Hit, Transcription
 
 
@@ -195,6 +196,50 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(self.label(tr, 0.5), "hh_open")
         self.assertEqual(state["model"], [])
         self.assertEqual(revision.summary(revision.load(self.dir))["counts"], {"label": 1, "delete": 1, "review": 1, "review_accept": 1})
+
+
+
+class ImportedBaseTests(unittest.TestCase):
+    """A version whose base is an imported file's notes (core/editlog.py): its ops replay on those notes."""
+
+    def setUp(self):
+        from drumscribe.core import editlog
+
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        notes = [Hit(0.5 * k, "hihat", 80, 1.0, fine="hh_closed") for k in range(8)] + [Hit(1.0, "snare", 100, 1.0, fine="snare")]
+        (self.dir / "imports" / "abc").mkdir(parents=True)
+        Transcription("", notes).save(self.dir / "imports" / "abc" / view.IMPORT_NOTES)
+        (self.dir / editlog.VERSIONS_JSON).write_text(json.dumps({"active": "abc", "versions": [
+            {"id": "main", "name": editlog.MAIN_NAME, "created": None, "from": None},
+            {"id": "abc", "name": "MuseScore 谱", "created": 1.0, "from": "main",
+             "base": {"kind": "import", "dir": "imports/abc"}}]}))
+
+    def test_replay_on_imported_notes(self):
+        base = view.base_transcription(self.dir)
+        self.assertEqual(len(base.hits), 9)
+        self.assertEqual(len(view.base_transcription(self.dir, "main").hits), 0)  # no detector transcription here
+        revision.push(self.dir, {"op": "delete", "t": 0.0, "family": "hihat"})
+        revision.push(self.dir, {"op": "move", "t": 0.5, "family": "hihat", "to": 0.6})
+        revision.push(self.dir, {"op": "label", "t": 1.5, "family": "hihat", "label": "hh_open", "teach": False})
+        tr, info, state = revision.apply(self.dir, base)
+        by_t = {round(h.time, 3): (h.fine, i["source"]) for h, i in zip(tr.hits, info)}
+        self.assertNotIn(0.0, by_t)
+        self.assertEqual(by_t[0.6], ("hh_closed", "moved"))
+        self.assertEqual(by_t[1.5], ("hh_open", "set"))
+        self.assertEqual(by_t[2.0], ("hh_closed", "imported"))
+        self.assertEqual((state["stale_ops"], state["model"]), (0, []))
+        revision.undo(self.dir)
+        tr, _, _ = revision.apply(self.dir, base)
+        self.assertEqual(self.label(tr, 1.5), "hh_closed")
+
+    def test_missing_import_folder_leaves_an_empty_base(self):
+        shutil.rmtree(self.dir / "imports")
+        with self.assertLogs(view.log_, "WARNING"):
+            self.assertEqual(view.base_transcription(self.dir).hits, [])
+
+    def label(self, tr, t):
+        return next(h.fine for h in tr.hits if abs(h.time - t) < 1e-6)
 
 
 if __name__ == "__main__":

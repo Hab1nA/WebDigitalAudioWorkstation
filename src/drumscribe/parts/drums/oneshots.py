@@ -356,11 +356,9 @@ def render(kit: dict[str, list[Layer]], hits: list[tuple[float, str, float]], n:
 
 def revised_hits(song_dir: Path) -> list[tuple[float, str]]:
     from . import revision
-    from .events import Transcription
-    from ...core.song import transcription_path
+    from .view import base_transcription
 
-    base = Transcription.load(transcription_path(song_dir))
-    tr, info, _ = revision.apply(song_dir, base)
+    tr, info, _ = revision.apply(song_dir, base_transcription(song_dir))
     return [(h.time, inf["label"]) for h, inf in zip(tr.hits, info)]
 
 

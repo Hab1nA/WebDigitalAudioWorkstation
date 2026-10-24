@@ -44,9 +44,12 @@ def _best_subdiv(fracs: list[float], beat_len: float) -> int:
     return min(allowed, key=cost)
 
 
-def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "auto", phase: int | None = None) -> list[Bar]:
+def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "auto", phase: int | None = None,
+             grid_hits: list | None = None) -> list[Bar]:
     """Bars of drum notes. `phase` (the first bar line's beat index) comes from the song's tempo map when given, so
-    the drum bars line up with the map's bars (tempo.py); otherwise it is voted on this grid."""
+    the drum bars line up with the map's bars (tempo.py); otherwise it is voted on this grid. `grid_hits`: the hits
+    the constant grid is fitted on (default: the transcription's own; the viewer passes the detector's, so every
+    version of a song gets the same grid)."""
     if not tr.hits:
         return []
     if grid_mode not in ("auto", "tracked", "constant"):
@@ -55,7 +58,8 @@ def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "aut
         raise ValueError("beats_per_bar must be positive")
     if len(tr.beats) < 2 or not np.all(np.isfinite(tr.beats)) or np.any(np.diff(tr.beats) <= 0):
         raise ValueError("at least two finite, strictly increasing beat times are required")
-    fit = fit_constant_grid(tr) if grid_mode != "tracked" else None
+    fitted = tr if grid_hits is None else Transcription(tr.audio, grid_hits, tr.beats, tr.downbeats)
+    fit = fit_constant_grid(fitted) if grid_mode != "tracked" else None
     if grid_mode == "constant" and fit is None:
         raise ValueError("not enough kick/snare evidence to fit a constant grid")
     end = max(h.time for h in tr.hits)

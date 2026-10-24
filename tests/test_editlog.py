@@ -118,6 +118,23 @@ class VersionsTest(unittest.TestCase):
         editlog.rename_version(self.dir, vid, "给新人练")
         self.assertEqual([v["name"] for v in editlog.versions(self.dir)["versions"]], [editlog.MAIN_NAME, "给新人练"])
 
+    def test_versions_from_before_bases_replay_on_the_transcription(self):
+        (self.dir / editlog.VERSIONS_JSON).write_text(json.dumps({"active": "main", "versions": [
+            {"id": "main", "name": editlog.MAIN_NAME, "created": None, "from": None}]}))
+        self.assertEqual(editlog.version_base(self.dir), editlog.TRANSCRIPTION)
+        vid = editlog.create_version(self.dir, "简化版")
+        self.assertEqual(editlog.version_base(self.dir, vid), editlog.TRANSCRIPTION)
+
+    def test_a_version_made_from_an_imported_one_keeps_its_base(self):
+        base = {"kind": "import", "dir": "imports/abc"}
+        (self.dir / editlog.VERSIONS_JSON).write_text(json.dumps({"active": "abc", "versions": [
+            {"id": "main", "name": editlog.MAIN_NAME, "created": None, "from": None},
+            {"id": "abc", "name": "MuseScore 谱", "created": 1.0, "from": "main", "base": base}]}))
+        vid = editlog.create_version(self.dir, "简化版")
+        self.assertEqual(editlog.version_base(self.dir, vid), base)
+        self.assertEqual(editlog.version_base(self.dir), base)  # the new one is active
+        self.assertEqual(editlog.version_base(self.dir, editlog.MAIN), editlog.TRANSCRIPTION)
+
     def test_delete(self):
         vid = editlog.create_version(self.dir, "现场版")
         editlog.push(self.dir, {"op": "add", "t": 3.0, "label": "crash"})

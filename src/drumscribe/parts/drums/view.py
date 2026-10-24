@@ -4,6 +4,7 @@ with the song's own data (core/song.py, the tempo map).
 """
 
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,8 @@ from ...core import paths, song, tempo
 from . import review, revision, samples as smp, tempo_hint
 from .events import Transcription
 from .quantize import quantize
+
+log_ = logging.getLogger(__name__)
 
 SONGS_JSON = paths.BENCHMARK / "songs.json"
 
@@ -47,7 +50,10 @@ def _row(key: str) -> str:
     return COARSE_ROW.get(key, key)
 
 
-def base_transcription(song_dir: Path) -> Transcription:
+IMPORT_NOTES = "notes.json"  # an imported version's notes (a Transcription), in its base's dir (core/editlog.py)
+
+
+def detector_transcription(song_dir: Path) -> Transcription:
     """The drum transcription; for a song without one yet (still importing, or no drums at all) an empty one
     carrying the tracker beats, so the edit log and the tempo map work the same way."""
     # beats.json first: the beats step may have been re-run since the drums were transcribed
@@ -59,6 +65,20 @@ def base_transcription(song_dir: Path) -> Transcription:
         return tr
     beats, downbeats = beats or tempo.load_beats(song_dir) or ([], [])
     return Transcription(str(song.mix_path(song_dir)), [], beats, downbeats)
+
+
+def base_transcription(song_dir: Path, version: str | None = None) -> Transcription:
+    """What a version's ops are replayed on (default: the active version's): the detector's transcription, or the
+    notes imported from a file, on the song's beats either way."""
+    base = revision.version_base(song_dir, version)
+    tr = detector_transcription(song_dir)
+    if base["kind"] != "import":
+        return tr
+    p = song_dir / base["dir"] / IMPORT_NOTES
+    if not p.exists():  # its import folder was removed by hand: the version's ops find nothing (stale)
+        log_.warning("%s: imported notes missing (%s)", song_dir.name, p)
+        return Transcription(tr.audio, [], tr.beats, tr.downbeats)
+    return Transcription(tr.audio, Transcription.load(p).hits, tr.beats, tr.downbeats)
 
 
 def audio_sources(song_dir: Path) -> dict[str, Path]:
@@ -90,13 +110,14 @@ def _grid_touched(song_dir: Path) -> bool:
 
 
 def payload(song_dir: Path, base: Transcription, tr: Transcription, info: list[dict], state: dict,
-            tm: tempo.TempoMap) -> dict:
+            tm: tempo.TempoMap, detected: Transcription) -> dict:
     """The drum part of the song payload. `tr` / `info` / `state`: revision.apply on `base`; `tm`: the song's tempo
-    map (its bars cover the whole song; the drum notes fill the bars they reach)."""
+    map (its bars cover the whole song; the drum notes fill the bars they reach); `detected`: the detector's
+    transcription, whose hits the grid is fitted on whatever the version holds."""
     reviewed, model = state["reviewed"], state["model"]
     # drums: "ok", "pending" (no transcription yet: still importing) or "none" (transcribed, nothing found)
     drum_status = "ok" if base.hits else "none" if song.has_transcription(song_dir) else "pending"
-    bars = quantize(tr, tm.beats_per_bar, phase=tm.phase) if tr.hits else []
+    bars = quantize(tr, tm.beats_per_bar, phase=tm.phase, grid_hits=detected.hits) if tr.hits else []
 
     hits = []
     for i, (h, inf) in enumerate(zip(tr.hits, info)):
@@ -178,8 +199,9 @@ def _mark_status(hits: list[dict], reference: list[dict]) -> None:
 
 
 def revised_bars(song_dir: Path):
+    """The active version's quantized bars, on the grid fitted on the detector's hits (see payload)."""
     tr, _, grid = revision.apply(song_dir, base_transcription(song_dir))
-    return quantize(tr, grid["beats_per_bar"]) if tr.hits else []
+    return quantize(tr, grid["beats_per_bar"], grid_hits=detector_transcription(song_dir).hits) if tr.hits else []
 
 
 def score_musicxml(song_dir: Path, source: str = "reference") -> Path | None:
@@ -228,8 +250,7 @@ def score_info(song_dir: Path, source: str | None = None) -> dict:
     from ...dev.labels import reference_midi
 
     entry = _benchmark_entry(song_dir)
-    base = Transcription.load(song.transcription_path(song_dir))
-    tr, _, _ = revision.apply(song_dir, base)
+    tr, _, _ = revision.apply(song_dir, base_transcription(song_dir))
     ref = load_reference(Path(entry["reference"]), tr)
     pm = pretty_midi.PrettyMIDI(str(reference_midi(entry["reference"])))
     end_q = int(np.ceil(pm.time_to_tick(pm.get_end_time()) / pm.resolution)) + 64  # trailing empty bars too
