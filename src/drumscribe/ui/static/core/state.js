@@ -10,9 +10,14 @@ export const LABEL_W = 150;
 // audio tracks: the separator's stems (arrange order; drums last, next to the drum MIDI) and the drum sub-stems
 export const INSTR = ["vocals", "guitar", "bass", "piano", "other"];
 export const STEM_TRACKS = [...INSTR, "drums"]; // together they add up to the mix: "minus one" plays all but one
-export const TRACK_NAME = { mix: "原曲", vocals: "人声", guitar: "吉他", bass: "贝斯", piano: "键盘", other: "其他", drums: "鼓轨",
+// The audio tracks form a tree, like folder tracks in a DAW: the mix is the sum of the stems (the drum stem and
+// "band", a folder of the other stems without audio of its own), the drum stem the sum of the kit-piece stems.
+// M / S / volume on a folder act on everything inside it; core/audio.js route() decides what actually plays.
+export const TRACK_TREE = { mix: ["drums", "band"], band: INSTR, drums: ["kick", "snare", "toms", "hh", "ride", "crash"] };
+export const treeParent = (id) => Object.keys(TRACK_TREE).find((p) => TRACK_TREE[p].includes(id)) || null;
+export const TRACK_NAME = { band: "伴奏分轨", mix: "原曲", vocals: "人声", guitar: "吉他", bass: "贝斯", piano: "键盘", other: "其他", drums: "鼓轨",
   kick: "Kick", snare: "Snare", toms: "Toms", hh: "Hi-Hat", ride: "Ride", crash: "Crash" }; // kit pieces: English, as in the editor
-export const SRC_COLOR = { mix: "#8fa3c8", vocals: "#e58fd0", guitar: "#f0a35e", bass: "#7fd6a8", piano: "#b9a6ff",
+export const SRC_COLOR = { band: "#b7a7d9", mix: "#8fa3c8", vocals: "#e58fd0", guitar: "#f0a35e", bass: "#7fd6a8", piano: "#b9a6ff",
   other: "#a8b3c4", drums: "#6aa8ff", kick: "#ff5f8f", snare: "#ff8a65", toms: "#a070f0",
   hh: "#4aa8e8", ride: "#e8a33d", crash: "#f5c542" };
 export const S = {

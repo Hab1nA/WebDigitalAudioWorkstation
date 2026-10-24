@@ -1,7 +1,7 @@
 import { seek } from "../core/audio.js";
 import { editOp } from "../core/edits.js";
 import { $, fmtTime, redraw, S, tOf, xOf } from "../core/state.js";
-import { audioTrack, barAt, buildLanes, drawGrid, folderLane, folderOpen, makeLane } from "../core/timeline.js";
+import { barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
 import { dragSelection, ghostsOf, moveOne, rowLabel } from "./clip.js";
 import { addHit, canFindSimilar, clearSelection, deleteHit, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
 import { drawSnapGrid, gridSnap } from "./grid.js";
@@ -10,8 +10,6 @@ import { buildKit, kitButtons, setAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { experimental, groupName, groupOf, groupOpen, labelName, ROW_COLOR, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
 import { buildTemplateLane } from "./templates.js";
-
-export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
 
 export function midiTrack() {
   // compact view of the drum MIDI track in the arrange area; double-click opens the editor
@@ -156,16 +154,11 @@ export function hoverRoll(lane, e) {
   tt.style.top = `${e.clientY + 14}px`;
 }
 
-// The drum part's tracks in the arrange view: its MIDI and the kit-piece sub-stems
-// (drumsep) in a folder. Called by core buildLanes after the song's audio tracks.
+// The drum part's track in the arrange view: its MIDI (the kit-piece stems are in the core's track tree, inside the
+// drum stem). Called by core buildLanes after the audio tracks.
 export function arrangeLanes() {
   const song = S.song;
   if (song.has_drums) midiTrack();
-  const stems = STEMS.filter((s) => song.sources.includes(s));
-  if (stems.length) {
-    folderLane("stems", "鼓内子轨", stems.length, "底鼓、军鼓、嗵鼓、踩镲、Ride、Crash 分开的子轨：展开 / 收起");
-    if (folderOpen("stems")) for (const src of stems) audioTrack(src, 40);
-  }
 }
 
 // The drum part's lanes in the bottom editor: the roll (one row per label, groups collapse), templates, samples

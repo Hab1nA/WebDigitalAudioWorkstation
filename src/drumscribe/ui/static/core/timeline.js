@@ -1,10 +1,10 @@
 import { loadPeaks } from "./app.js";
-import { currentTime, minusOne, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
+import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
 import { setGrid } from "./edits.js";
 import { PARTS } from "./parts.js";
 import { placeScorePage, updateScore } from "./score.js";
 import { buildSectionLane, drawOverview, sizeOverview, updateOverview } from "./sections.js";
-import { $, api, DPR, fmtTime, INSTR, redraw, S, setStatus, SRC_COLOR, STEM_TRACKS, tOf, TRACK_NAME, viewSec, xOf } from "./state.js";
+import { $, api, DPR, fmtTime, redraw, S, setStatus, SRC_COLOR, tOf, TRACK_NAME, TRACK_TREE, treeParent, viewSec, xOf } from "./state.js";
 
 // ------------------------------------------------------------------ lanes
 
@@ -42,23 +42,18 @@ function toggleSpec(src) {
 }
 
 // folder tracks in the arrange view (a header row; its tracks follow it while open), open / closed remembered
-export function folderOpen(id) {
+export function folderOpen(id, def = false) {
   if (!S.folders) {
     try { S.folders = JSON.parse(localStorage.getItem("drumscribe.folders") || "null"); } catch {}
     S.folders ||= {};
   }
-  return !!S.folders[id];
+  return S.folders[id] ?? def;
 }
 const saveFolders = () => { try { localStorage.setItem("drumscribe.folders", JSON.stringify(S.folders)); } catch {} };
 export function setFolder(id, open) { folderOpen(id); S.folders[id] = open; saveFolders(); }
+// a track folder of the tree (state.js TRACK_TREE): the mix starts open, the drum stem and the band closed
+const treeOpen = (id) => folderOpen(id, id === "mix");
 
-export function folderLane(id, name, count, title) {
-  const open = folderOpen(id);
-  const lane = makeLane("folder", `<button class="fold" title="${title}">${open ? "▾" : "▸"} ${name} <small>${count}</small></button>`, 0, () => {});
-  lane.canvas.remove();
-  lane.label.querySelector(".fold").onclick = () => { S.folders[id] = !open; saveFolders(); buildLanes(); };
-  return lane;
-}
 
 function makeRuler() {
   const ruler = makeLane("ruler", `<span class="name">小节</span>`, 26, drawRuler);
@@ -145,18 +140,36 @@ function buildTempoLane() {
   lane.canvas.addEventListener("mouseleave", () => ($("#tooltip").hidden = true));
 }
 
-export function audioTrack(src, height) {
-  const lane = makeLane("wave", `<div class="trk"><span class="name" style="color:${SRC_COLOR[src] || "#d8dbe3"}">${TRACK_NAME[src] || src}</span>
-      ${STEM_TRACKS.includes(src) ? `<button class="tbtn" data-minus="${src}" title="伴奏：去掉这一轨，用其余分轨播放（跟着练）；再按一次回到原曲">伴奏</button>` : ""}
-      <button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button></div>`,
-    height, (c, w, h) => drawWave(c, w, h, src));
+// one track of the tree: indented by its depth, with ▸ / ▾ when it is a folder (the mix, the drum stem, "band"). A
+// folder without audio of its own (band) shows its tracks' waveforms on top of each other.
+function treeTrack(id, depth = 0) {
+  const kidsHere = (TRACK_TREE[id] || []).filter((k) => S.song.sources.includes(k) || TRACK_TREE[k]?.some((g) => S.song.sources.includes(g)));
+  const own = S.song.sources.includes(id);
+  if (!own && !kidsHere.length) return;
+  const open = kidsHere.length ? treeOpen(id) : null;
+  const height = depth === 0 || id === "drums" ? 56 : depth >= 2 ? 40 : 44;
+  audioTrack(id, height, { depth, open, sum: own ? null : kidsHere });
+  if (open) for (const k of kidsHere) treeTrack(k, depth + 1);
+}
+
+export function audioTrack(src, height, { depth = 0, open = null, sum = null } = {}) {
+  const fold = open === null ? "" : `<button class="fold" data-fold title="${open ? "收起" : "展开"}：${(TRACK_TREE[src] || []).map((k) => TRACK_NAME[k] || k).join("、")}">${open ? "▾" : "▸"}</button>`;
+  const lane = makeLane(`wave d${depth}${open === null ? "" : " folder-track"}`, `<div class="trk">${fold}<span class="name" style="color:${SRC_COLOR[src] || "#d8dbe3"}">${TRACK_NAME[src] || src}</span>
+      ${sum ? "" : `<button class="tbtn ${specShown(src) ? "on" : ""}" data-spec="${src}" title="显示 / 隐藏这条音轨的频谱">频谱</button>`}</div>`,
+    height, (c, w, h) => {
+      if (!sum) { drawWave(c, w, h, src); return; }
+      drawGrid(c, w, h, { beats: false });
+      for (const k of sum) drawWave(c, w, h, k, 0.55);
+    });
+  lane.label.style.paddingLeft = `${8 + depth * 14}px`;
   const head = document.createElement("div");
   head.className = "trackhead";
   head.dataset.ch = src;
   lane.label.append(head);
-  lane.label.querySelector("[data-spec]").onclick = () => toggleSpec(src);
-  lane.label.querySelector("[data-minus]")?.addEventListener("click", () => minusOne(src));
-  loadPeaks(src);
+  lane.label.querySelector("[data-spec]")?.addEventListener("click", () => toggleSpec(src));
+  lane.label.querySelector("[data-fold]")?.addEventListener("click", () => { setFolder(src, !open); buildLanes(); });
+  for (const k of sum || [src]) loadPeaks(k);
+  if (sum) return;
   if (specShown(src)) {
     makeLane("spec", `<span class="sub">频谱 · ${TRACK_NAME[src] || src}</span>`, src === "mix" || src === "drums" ? 150 : 110,
       (c, w, h) => drawSpec(c, w, h, src));
@@ -168,20 +181,15 @@ export function buildLanes() {
   S.lanes = [];
   const song = S.song;
 
-  // ---- arrange view: the mix and the drums first; the other stems in a folder, closed by default
+  // ---- arrange view: the audio as a folder tree (mix > drums > kit pieces, mix > band > other stems), drums first;
+  // then each part's MIDI tracks
   S.laneParent = $("#lanes");
   makeRuler();
   buildSectionLane();
   buildTempoLane();
-  if (song.sources.includes("mix")) audioTrack("mix", 56);
-  if (song.sources.includes("drums")) audioTrack("drums", 56);
-  for (const p of PARTS) p.arrangeLanes?.(); // MIDI tracks, kit-piece stems …
-  const instr = INSTR.filter((s) => song.sources.includes(s));
-  if (instr.length) {
-    const open = folderOpen("instr");
-    folderLane("instr", "伴奏分轨", instr.length, "人声、吉他、贝斯、键盘、其他：展开 / 收起");
-    if (open) for (const src of instr) audioTrack(src, 44);
-  }
+  if (song.sources.includes("mix")) treeTrack("mix");
+  else for (const id of ["drums", "band"]) treeTrack(id);
+  for (const p of PARTS) p.arrangeLanes?.(); // MIDI tracks
 
   // ---- MIDI editor
   S.laneParent = $("#editorlanes");
@@ -307,10 +315,11 @@ export function drawRuler(c, w, h) {
   }
 }
 
-export function drawWave(c, w, h, src) {
-  drawGrid(c, w, h, { beats: false });
+export function drawWave(c, w, h, src, alpha = 1) {
+  if (alpha === 1) drawGrid(c, w, h, { beats: false }); // overlaid waveforms (a folder's sum): the caller draws it once
   const pk = S.peaks[src];
   if (!pk) return;
+  c.globalAlpha = alpha;
   const pps = S.cfg.peaks_per_sec;
   const mid = h / 2, amp = h / 2 - 2;
   c.fillStyle = SRC_COLOR[src] || "#8fa3c8";
@@ -325,6 +334,7 @@ export function drawWave(c, w, h, src) {
     if (hi < lo) continue;
     c.fillRect(x, mid - (hi / 127) * amp, 1, Math.max(1, ((hi - lo) / 127) * amp));
   }
+  c.globalAlpha = 1;
 }
 
 export function drawSpec(c, w, h, src) {

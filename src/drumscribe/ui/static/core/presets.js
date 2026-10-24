@@ -21,7 +21,7 @@ export function applyPreset(name) {
   if (name === "arrange") {
     toggleScore(false);
     toggleConsole(false);
-    setFolder("instr", true);
+    for (const f of ["mix", "drums", "band"]) setFolder(f, true);
   }
   for (const p of PARTS) p.preset?.(name);
   if (name === "practice") setScorePage(true);

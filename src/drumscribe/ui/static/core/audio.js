@@ -2,7 +2,7 @@ import { icon } from "./icons.js";
 import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { scoreBarAt } from "./score.js";
-import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, STEM_TRACKS, TRACK_NAME, viewSec } from "./state.js";
+import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, TRACK_NAME, TRACK_TREE, treeParent, viewSec } from "./state.js";
 import { barAt, resize } from "./timeline.js";
 import { tourStep } from "./tour.js";
 
@@ -16,7 +16,10 @@ export function channel(id, name, kind, defaults = {}) {
 
 export function ensureChannels() {
   const song = S.song;
-  for (const src of song.sources) channel(src, TRACK_NAME[src] || src, "buffer", src === "mix" ? { mute: false } : {});
+  // audio tracks start un-muted: route() plays the mix until something inside it is changed
+  for (const src of song.sources) channel(src, TRACK_NAME[src] || src, "buffer", { mute: false });
+  if (TRACK_TREE.band.some((s) => song.sources.includes(s))) channel("band", TRACK_NAME.band, "folder", { mute: false });
+  else delete S.mix.band;
   for (const p of PARTS) p.channels?.(channel); // synth playback of each part's MIDI
   channel("click", "节拍器", "click", { vol: 0.5 });
   for (const id of Object.keys(S.mix)) {
@@ -26,7 +29,50 @@ export function ensureChannels() {
 }
 
 export const anySolo = () => Object.values(S.mix).some((c) => c.solo);
-export const audible = (id) => { const c = S.mix[id]; return !!c && !c.mute && (!anySolo() || c.solo); };
+
+// ---- the track tree (state.js TRACK_TREE): which audio actually plays, and how loud
+// A folder track plays its own audio (the mix, the drum stem) while nothing inside it is muted, soloed or moved off
+// the default volume; otherwise its children play instead (the stems add up to it), so nothing is ever heard twice.
+// Muting a folder silences everything inside; soloing it keeps everything inside; a folder's fader scales its
+// children relative to the default.
+const DEF_VOL = 0.8;
+const kids = (id) => (TRACK_TREE[id] || []).filter((k) => S.mix[k]);
+const inTree = (id) => id === "mix" || !!treeParent(id);
+const touched = (id) => { const c = S.mix[id]; return !!c && (c.mute || c.solo || Math.abs(c.vol - DEF_VOL) > 1e-3 || kids(id).some(touched)); };
+
+export function route() {
+  const g = {}, solos = anySolo();
+  const walk = (id, scale, soloed) => {
+    const c = S.mix[id];
+    if (!c || c.mute) return;
+    const s = soloed || c.solo, ks = kids(id);
+    if (c.kind === "buffer" && !ks.some(touched) && (!solos || s)) { g[id] = scale * c.vol; return; }
+    for (const k of ks) walk(k, (scale * c.vol) / DEF_VOL, s);
+  };
+  // roots: the mix, or (a song without one) the top-most tracks there are
+  for (const id of Object.keys(S.mix)) if (inTree(id) && !(treeParent(id) && S.mix[treeParent(id)])) walk(id, 1, false);
+  return g;
+}
+
+// the gain each channel plays at right now (0 = silent)
+export function gainOf(id, r = route()) {
+  const c = S.mix[id];
+  if (!c) return 0;
+  if (inTree(id)) return r[id] || 0;
+  return !c.mute && (!anySolo() || c.solo) ? c.vol : 0;
+}
+export const audible = (id) => gainOf(id) > 0;
+// heard at all: the track itself, or (a folder) anything inside it
+export const sounding = (id, r = route()) => gainOf(id, r) > 0 || kids(id).some((k) => sounding(k, r));
+export const treeDepth = (id) => { let d = 0; for (let p = treeParent(id); p && S.mix[p]; p = treeParent(p)) d++; return d; };
+// the tree's tracks in arrange order (a folder, then what is inside it), then the other channels
+function mixOrder() {
+  const out = [];
+  const walk = (id) => { if (!S.mix[id]) return; out.push(S.mix[id]); for (const k of kids(id)) walk(k); };
+  for (const id of Object.keys(S.mix)) if (inTree(id) && !(treeParent(id) && S.mix[treeParent(id)])) walk(id);
+  const rest = Object.values(S.mix).filter((c) => !out.includes(c));
+  return out.concat(rest.sort((a, b) => ["buffer", "synth", "click"].indexOf(a.kind) - ["buffer", "synth", "click"].indexOf(b.kind)));
+}
 export const isOn = (id) => audible(id);
 
 export function toggleSource(id, name) {
@@ -35,20 +81,14 @@ export function toggleSource(id, name) {
   applyMixer();
 }
 
-// "minus one": the stems without `src` stand in for the mix (they add up to it), so one part can be practised along
-const partsOf = () => STEM_TRACKS.filter((p) => S.song.sources.includes(p));
-export function isMinus(src) {
-  const m = S.mix;
-  return !!m.mix && m.mix.mute && !!m[src] && m[src].mute && !Object.values(m).some((c) => c.solo)
-    && partsOf().every((p) => p === src || (m[p] && !m[p].mute));
-}
+// "minus one" (practise along): with the track tree it is just muting that stem; the other stems play in its place
+export const isMinus = (src) => !!S.mix[src]?.mute;
 export function minusOne(src) {
-  const on = !isMinus(src);
-  for (const c of Object.values(S.mix)) c.solo = false;
-  channel("mix", TRACK_NAME.mix, "buffer").mute = on;
-  for (const p of partsOf()) channel(p, TRACK_NAME[p] || p, "buffer").mute = on ? p === src : true;
+  const c = S.mix[src];
+  if (!c) return;
+  c.mute = !c.mute;
   applyMixer();
-  setStatus(on ? `伴奏：去掉${TRACK_NAME[src] || src}，用其余分轨播放` : "回到原曲");
+  setStatus(c.mute ? `去掉${TRACK_NAME[src] || src}，其余照常播放（跟着练）` : `${TRACK_NAME[src] || src}回来了`);
 }
 
 export function gainNode(id) {
@@ -65,12 +105,17 @@ export function gainNode(id) {
 }
 
 export function applyMixer() {
-  // gains change instantly; a buffer channel that was not loaded when playback started needs a restart
-  const A = S.audio;
-  if (A.ctx) for (const id of Object.keys(S.mix)) gainNode(id).gain.setTargetAtTime(audible(id) ? S.mix[id].vol : 0, A.ctx.currentTime, 0.01);
-  if (S.playing && Object.values(S.mix).some((c) => c.kind === "buffer" && audible(c.id) && !A.nodes[c.id])) restart();
+  applyGains();
   renderMixer();
   renderTransport();
+}
+
+// gains change instantly; a track that was not playing (the routing moved from a folder to its children, or back)
+// needs a restart
+function applyGains() {
+  const A = S.audio, r = route();
+  if (A.ctx) for (const id of Object.keys(S.mix)) if (S.mix[id].kind !== "folder") gainNode(id).gain.setTargetAtTime(gainOf(id, r), A.ctx.currentTime, 0.01);
+  if (S.playing && Object.values(S.mix).some((c) => c.kind === "buffer" && gainOf(c.id, r) > 0 && !A.nodes[c.id])) restart();
 }
 
 export const DEFAULT_VOL = { click: 0.5 };
@@ -92,17 +137,18 @@ export function renderMixer() {
   // tabindex -1: faders never keep keyboard focus, so arrows / digits / Space always drive the timeline
   const fader = (c, cls) => `<input type="range" tabindex="-1" class="${cls}" min="0" max="1.2" step="0.01" value="${c.vol}" title="音量（双击复位）">`;
   // compact strip for the track headers on the waveform lanes
-  const compact = (c) => `<div class="strip ${audible(c.id) ? "" : "off"}" data-ch="${c.id}">${ms(c)}${fader(c, "hfader")}</div>`;
+  const r = route();
+  const compact = (c) => `<div class="strip ${sounding(c.id, r) ? "" : "off"}" data-ch="${c.id}">${ms(c)}${fader(c, "hfader")}</div>`;
   // vertical console strip: meter + fader, dB, M/S, name
   // each channel in its track's colour (the same as its waveform and, for kit pieces, its roll rows)
   const color = (c) => SRC_COLOR[c.id] || (c.id === "synthHits" ? SRC_COLOR.drums : c.id === "click" ? "#8a90a0" : "#a8b3c4");
-  const vertical = (c) => `<div class="vstrip ${audible(c.id) ? "" : "off"} ${c.kind}" data-ch="${c.id}" style="--ch:${color(c)}">
+  const vertical = (c) => `<div class="vstrip ${sounding(c.id, r) ? "" : "off"} ${c.kind} ${inTree(c.id) ? `d${treeDepth(c.id)}` : ""}" data-ch="${c.id}" style="--ch:${color(c)}">
       <div class="faderwrap"><div class="meter"><i></i></div>${fader(c, "vfader")}</div>
       <div class="db">${dbText(c.vol)}</div>
       <div class="ms">${ms(c)}</div>
       <div class="cname" title="${c.name}">${c.name}</div>
     </div>`;
-  const order = Object.values(S.mix).sort((a, b) => ["buffer", "synth", "click"].indexOf(a.kind) - ["buffer", "synth", "click"].indexOf(b.kind));
+  const order = mixOrder();
   const master = `<div class="vstrip master" data-ch="${MASTER}">
       <div class="faderwrap"><div class="meter"><i></i></div><input type="range" tabindex="-1" class="vfader" min="0" max="1.2" step="0.01" value="${S.masterVol}" title="总音量（双击复位）"></div>
       <div class="db">${dbText(S.masterVol)}</div>
@@ -119,7 +165,7 @@ export function renderMixer() {
 
 export function setVol(c, v) {
   c.vol = v;
-  if (S.audio.ctx) gainNode(c.id).gain.setTargetAtTime(audible(c.id) ? c.vol : 0, S.audio.ctx.currentTime, 0.01);
+  applyGains(); // a folder's fader scales its children; moving a child's fader makes its folder play the children
   // keep every control of this channel in sync without re-rendering (smooth dragging)
   for (const el of document.querySelectorAll(`[data-ch="${CSS.escape(c.id)}"]`)) {
     const r = el.querySelector("input[type=range]");
@@ -360,7 +406,8 @@ export async function play() {
   A.endPos = songEnd(bufs, rate);
   if (!loopActive() && S.pos >= A.endPos - 0.05) S.pos = 0; // at the end: start over
   const at = A.ctx.currentTime + 0.05;
-  for (const id of Object.keys(S.mix)) gainNode(id).gain.value = audible(id) ? S.mix[id].vol : 0;
+  const r = route();
+  for (const id of Object.keys(S.mix)) if (S.mix[id].kind !== "folder") gainNode(id).gain.value = gainOf(id, r);
   A.nodes = {};
   for (const [id, buf] of bufs) {
     const node = A.ctx.createBufferSource();

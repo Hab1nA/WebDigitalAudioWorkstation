@@ -1,14 +1,13 @@
 // The drum part in the workspace (core/parts.js): its tracks, editor, mixer channels, playback, keys and edit-log
 // hooks. Everything drum-specific the core calls goes through this object.
 
-import { audible } from "../core/audio.js";
 import { $, S } from "../core/state.js";
 import { buildLanes } from "../core/timeline.js";
 import { copySelection, deleteSelection, duplicate, nudge, paste, reselect, selectAllInView, shiftRows } from "./clip.js";
 import { afterDrumEdit, onScoreNote, batchKeys, beforeDrumEdit, beforeDrumPayload, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, setLabel, showSameBars } from "./edit.js";
 import { editorAvailable, editorOpen, initEditor, setTool, toggleEditor } from "./editor.js";
 import { cycleGrid, initGrid } from "./grid.js";
-import { drumChannels, kitReady, loadKit, refreshKitLevels, scheduleNotes, toggleAB } from "./kit.js";
+import { abBuffers, drumChannels, loadKit, refreshKitLevels, scheduleNotes, toggleAB } from "./kit.js";
 import { arrangeLanes, editorLanes } from "./lanes.js";
 import { initReview, onReviewKey, renderReview, rvInitState, toggleReview } from "./review.js";
 import { experimental, groupsInit, saveGroups, setExperimental } from "./rows.js";
@@ -121,7 +120,7 @@ function preset(name) {
 
 export const drumPart = {
   id: "drums", init, preset, onScoreNote, onLoad, arrangeLanes, editorLanes, afterLanes: () => { renderReview(); renderVersions(); }, channels: drumChannels, schedule: scheduleNotes, onKey, statusText,
-  // A/B partner: the drum stem plays (muted) along with the sampled transcription, so switching is seamless
-  extraBuffers: () => (kitReady() && audible("synthHits") && S.mix.drums ? ["drums"] : []),
+  // A/B partners: what either side plays is loaded and started (silent where not heard), so switching is seamless
+  extraBuffers: abBuffers,
   beforeEdit: beforeDrumEdit, beforePayload: beforeDrumPayload, afterPayload: () => { reselect(); refreshKitLevels(); }, afterEdit: afterDrumEdit,
 };

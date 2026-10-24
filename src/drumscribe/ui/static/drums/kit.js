@@ -1,4 +1,4 @@
-import { applyMixer, audible, ensureCtx, gainNode, renderMixer } from "../core/audio.js";
+import { applyMixer, audible, ensureCtx, gainNode, renderMixer, route } from "../core/audio.js";
 import { api, getJSON, S, setStatus } from "../core/state.js";
 import { labelName } from "./rows.js";
 
@@ -63,16 +63,29 @@ export async function buildKit(single = false) {
 const abHits = () => !!(S.mix.synthHits && !S.mix.synthHits.mute && S.mix.drums?.mute);
 export function toggleAB() { setAB(!abHits()); }
 
+// The drum stem and the transcription take each other's place in whatever else plays (the track tree routes the
+// other stems in when the drum stem is muted).
 export async function setAB(toHits) {
   if (!S.mix.drums || !S.mix.synthHits) return;
   if (toHits && !S.kit?.meta) await buildKit();
   const d = S.mix.drums, h = S.mix.synthHits;
+  S.abUsed = true;
   d.mute = toHits; h.mute = !toHits;
   for (const c of Object.values(S.mix)) if (c.solo && c !== d && c !== h) c.solo = false;
-  if (S.mix.mix) S.mix.mix.mute = true;
   applyMixer();
   kitButtons();
-  setStatus(toHits ? `正在听：识别结果（${kitReady() ? "用本曲的鼓声播放" : "合成音"}）· A 键切换` : "正在听：鼓轨原声 · A 键切换");
+  setStatus(toHits ? `正在听：识别结果（${kitReady() ? "用本曲的鼓声播放" : "合成音"}）代替鼓轨 · A 键切换` : "正在听：鼓轨原声 · A 键切换");
+}
+
+// once A/B is in use: every track either side needs, loaded and started with playback, so switching is only a gain
+// change (no restart)
+export function abBuffers() {
+  const d = S.mix.drums, h = S.mix.synthHits;
+  if (!S.abUsed || !d || !h) return [];
+  const keep = [d.mute, h.mute], ids = new Set();
+  for (const hits of [false, true]) { d.mute = hits; h.mute = !hits; for (const id of Object.keys(route())) ids.add(id); }
+  [d.mute, h.mute] = keep;
+  return [...ids];
 }
 
 export function kitButtons() {

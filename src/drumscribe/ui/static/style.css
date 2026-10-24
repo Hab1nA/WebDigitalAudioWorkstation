@@ -164,6 +164,10 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 .vfader { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 120px; accent-color: var(--ch, var(--accent)); margin: 0; }
 .vstrip { border-top: 3px solid var(--ch, var(--line)) !important; }
 .vstrip .cname { color: var(--ch, var(--text)); }
+/* the track tree in the console: what is inside a folder sits a little lower and darker */
+.vstrip.d1 { background: #1b1d22; }
+.vstrip.d2 { background: #18191e; }
+.vstrip.folder .faderwrap .meter { visibility: hidden; }
 .vstrip .db { font: var(--fs-xs) ui-monospace, monospace; color: var(--text); }
 .vstrip .ms { display: flex; gap: 3px; }
 .vstrip .ms button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: var(--r-s); padding: 0 6px;
@@ -387,6 +391,10 @@ body.view-library #library { display: block; }
 .lane.folder .label { flex: 1; padding: 2px 8px; flex-direction: row; justify-content: flex-start; background: #1b1d23; }
 .lane.folder .fold { background: none !important; border: 0 !important; color: var(--muted) !important; font-size: var(--fs-s) !important; padding: 0 !important; cursor: pointer; }
 .lane.folder .fold small { color: var(--muted); }
+/* the track tree: tracks inside a folder are indented (label padding) on a slightly darker header */
+.lane.wave.d1 .label { background: #1b1d22; }
+.lane.wave.d2 .label { background: #18191e; }
+.lane.wave .label .fold { background: none; border: 0; color: var(--muted); padding: 0 2px 0 0; font-size: var(--fs-s); cursor: pointer; }
 .lane.midi .label { background: #1d2230; }
 .abseg { display: inline-flex; }
 .abseg .tbtn { border-radius: 0 !important; margin-left: -1px; padding: 0 7px !important; }
