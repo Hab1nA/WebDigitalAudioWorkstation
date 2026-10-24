@@ -360,6 +360,10 @@ body.view-library #library { display: block; }
 .lane.folder .fold { background: none !important; border: 0 !important; color: var(--muted) !important; font-size: 12px !important; padding: 0 !important; cursor: pointer; }
 .lane.folder .fold small { color: var(--muted); }
 .lane.midi .label { background: #1d2230; }
+.abseg { display: inline-flex; }
+.abseg .tbtn { border-radius: 0 !important; margin-left: -1px; padding: 0 7px !important; }
+.abseg .tbtn:first-child { border-radius: 4px 0 0 4px !important; margin-left: 0; }
+.abseg .tbtn:last-child { border-radius: 0 4px 4px 0 !important; }
 .lane.midi canvas { cursor: pointer; }
 
 /* ---------------------------------------------------------------- MIDI editor (bottom panel) */

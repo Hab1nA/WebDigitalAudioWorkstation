@@ -6,7 +6,7 @@ import { dragSelection, ghostsOf, moveOne, rowLabel } from "./clip.js";
 import { addHit, canFindSimilar, clearSelection, deleteHit, labelKeys, openAddMenu, openBatchMenu, openLabelMenu, setSelection, toggleSelected } from "./edit.js";
 import { drawSnapGrid, gridSnap } from "./grid.js";
 import { toggleEditor } from "./editor.js";
-import { buildKit, kitButtons, toggleAB, toggleHatBank } from "./kit.js";
+import { buildKit, kitButtons, setAB, toggleHatBank } from "./kit.js";
 import { drawReviewMarks, RV_KIND, rvItems, rvOpen, rvRow, rvSuggestion } from "./review.js";
 import { experimental, groupOf, groupOpen, ROW_COLOR, ROW_LABEL, rowColor, saveGroups, teachOn, visRow, visRows } from "./rows.js";
 import { buildTemplateLane } from "./templates.js";
@@ -16,11 +16,12 @@ export const STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"];
 export function midiTrack() {
   // compact view of the drum MIDI track in the arrange area; double-click opens the editor
   const lane = makeLane("midi", `<div class="trk"><span class="name">鼓 MIDI</span>
-      <button class="tbtn" data-edit="1" title="在下方打开鼓 MIDI 编辑器（E）">编辑</button><button class="tbtn" data-kit="1">取样</button><button class="tbtn" data-ab="1" title="在鼓轨（A）和用本曲采样播放的识别结果（B）之间切换（A 键）">A/B</button></div>
-    <div class="trackhead" data-ch="synthHits"></div>`, 54, drawMidiCompact);
+      <button class="tbtn" data-edit="1" title="在下方打开鼓编辑器（E）">编辑</button><button class="tbtn" data-kit="1">取样</button></div>
+    <div class="trk"><span class="abseg" title="对比：鼓轨原声 ⇄ 识别结果（用本曲自己的鼓声播放，两边音量已对齐，听到的差别就是谱的差别）· A 键切换"><button class="tbtn" data-ab="a">原声</button><button class="tbtn" data-ab="b">识别</button></span></div>
+    <div class="trackhead" data-ch="synthHits"></div>`, 66, drawMidiCompact);
   lane.label.querySelector("[data-edit]").addEventListener("click", () => toggleEditor(true));
   lane.label.querySelector("[data-kit]").addEventListener("click", (e) => (e.altKey ? toggleHatBank() : buildKit(e.shiftKey)));
-  lane.label.querySelector("[data-ab]").addEventListener("click", () => toggleAB());
+  for (const b of lane.label.querySelectorAll("[data-ab]")) b.addEventListener("click", () => setAB(b.dataset.ab === "b"));
   kitButtons();
   lane.canvas.addEventListener("click", (e) => { if (!S.playing) seek(tOf(e.offsetX)); });
   lane.canvas.addEventListener("dblclick", () => toggleEditor(true));

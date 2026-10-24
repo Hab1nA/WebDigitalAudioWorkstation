@@ -57,18 +57,21 @@ export async function buildKit(single = false) {
   finally { kitButtons(); }
 }
 
-// A/B: the drum stem vs the transcription played with the song's samples (same level, so a difference is a
-// difference in content)
-export function toggleAB() {
+// A/B: the drum stem ("原声") vs the transcription played with the song's samples ("识别"; same level, so a
+// difference is a difference in content). The first switch to the transcription takes the samples (a few seconds).
+const abHits = () => !!(S.mix.synthHits && !S.mix.synthHits.mute && S.mix.drums?.mute);
+export function toggleAB() { setAB(!abHits()); }
+
+export async function setAB(toHits) {
+  if (!S.mix.drums || !S.mix.synthHits) return;
+  if (toHits && !S.kit?.meta) await buildKit();
   const d = S.mix.drums, h = S.mix.synthHits;
-  if (!d || !h) return;
-  const toHits = !d.mute || h.mute;
   d.mute = toHits; h.mute = !toHits;
   for (const c of Object.values(S.mix)) if (c.solo && c !== d && c !== h) c.solo = false;
   if (S.mix.mix) S.mix.mix.mute = true;
   applyMixer();
   kitButtons();
-  setStatus(toHits ? "B：识别结果（本曲采样）" : "A：鼓轨（原声）");
+  setStatus(toHits ? `正在听：识别结果（${kitReady() ? "用本曲的鼓声播放" : "合成音"}）· A 键切换` : "正在听：鼓轨原声 · A 键切换");
 }
 
 export function kitButtons() {
@@ -76,7 +79,7 @@ export function kitButtons() {
   if (b) {
     b.disabled = false;
     const k = S.kit?.song === S.songId ? S.kit : null;
-    b.textContent = "取样";
+    b.textContent = k?.meta ? "重新取样" : "取样";
     b.classList.toggle("on", !!k?.meta && !k.meta.stale);
     b.classList.toggle("hint", !!k?.meta?.stale);
     const single = k?.meta?.method === "typical" ? "（当前：每层最典型的一下）" : k?.meta ? "（当前：每层几十下的中值）" : "";
@@ -85,12 +88,10 @@ export function kitButtons() {
       + single + "\nShift + 点击：只用最典型的一下（不取中值），用来对比"
       + (k?.meta?.hat_bank ? `\nAlt + 点击：踩镲在「${k.meta.hat_bank.clusters.length} 种声音、每下挑最像的」和「每类一种」之间切换（不重新取样）` : "");
   }
-  const ab = document.querySelector("[data-ab]");
-  if (ab) {
-    const d = S.mix.drums, h = S.mix.synthHits;
-    ab.textContent = d && h && !h.mute && d.mute ? "B" : d && !d.mute && h?.mute ? "A" : "A/B";
-    ab.classList.toggle("on", !!(h && !h.mute));
-  }
+  // the 原声 | 识别 switch: lit on the side that plays alone (neither when both or none play)
+  const d = S.mix.drums, h = S.mix.synthHits;
+  document.querySelector("[data-ab=a]")?.classList.toggle("on", !!(d && h && !d.mute && h.mute));
+  document.querySelector("[data-ab=b]")?.classList.toggle("on", abHits());
 }
 
 function kitLayer(lab) {
