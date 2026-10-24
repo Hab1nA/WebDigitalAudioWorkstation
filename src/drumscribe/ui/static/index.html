@@ -51,7 +51,7 @@
     <h3>快捷键与操作</h3>
     <dl>
       <dt>空格</dt><dd>播放 / 暂停</dd><dt>Home</dt><dd>回到开头</dd><dt>L</dt><dd>循环开关（在小节栏上拖选设置范围）</dd>
-      <dt>[ ]</dt><dd>变速 −5% / +5%</dd><dt>C</dt><dd>节拍器</dd><dt>X</dt><dd>调音台</dd><dt>S</dt><dd>谱面</dd>
+      <dt>[ ]</dt><dd>变速 −5% / +5%</dd><dt>C</dt><dd>节拍器</dd><dt>X</dt><dd>调音台</dd><dt>S</dt><dd>谱面</dd><dt>⇧S</dt><dd>大谱面（多行，Esc 退出）</dd>
       <dt>E</dt><dd>鼓 MIDI 编辑器（或双击编排区的鼓 MIDI 轨）</dd><dt>R</dt><dd>待确认清单（↑↓ 选择试听 · Enter 再听 · Y 接受 · N 拒绝）</dd>
       <dt>⌘Z / ⇧⌘Z</dt><dd>撤销 / 重做</dd>
       <dt>+ − / ⌘ 滚轮</dt><dd>缩放</dd><dt>← → / 横向滑动 / ⇧ 滚轮</dt><dd>平移</dd>
@@ -75,6 +75,7 @@
       <select id="scoresrc" title="显示哪份谱：当前版本按它的音符生成，改动后自动更新；导入自 MuseScore 的版本还可以看原始谱（只读）"><option value="transcription">当前版本</option><option value="original">原始 MuseScore 谱（只读）</option></select>
       <span id="scoreinfo" class="hint"></span>
       <span style="margin-left:auto"></span>
+      <button data-a="page" title="大谱面：盖住编排区和编辑器，按窗口宽度多行显示整首谱，播放时一行行往下跟（Shift+S；Esc 退出）">⤢ 大谱面</button>
       <button data-a="fit" title="适应高度：谱面自动缩放到刚好填满面板高度（拖上边缘调高度）">适应高度</button>
       <button data-a="zoom-out" title="缩小谱面（关闭适应高度）">−</button><button data-a="zoom-in" title="放大谱面（关闭适应高度）">+</button>
       <label class="hint"><input type="checkbox" data-a="follow" checked> 跟随</label>

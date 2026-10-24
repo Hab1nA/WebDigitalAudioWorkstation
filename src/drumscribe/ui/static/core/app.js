@@ -3,7 +3,7 @@ import { redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { PARTS } from "./parts.js";
 import { initProcess, refreshProcess } from "./process.js";
-import { initScore, loadScore, scoreOpen, toggleScore } from "./score.js";
+import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
 import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
 import { buildLanes, render, resize } from "./timeline.js";
@@ -168,6 +168,7 @@ export function init() {
     if (e.target.tagName === "SELECT" && ["ArrowUp", "ArrowDown", "Enter", "Tab"].includes(e.key)) return;
     if (e.target.tagName === "SELECT") e.target.blur();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redoEdit() : undoEdit(); return; }
+    if (e.key === "Escape" && S.scorePage) { setScorePage(false); return; }
     if (PARTS.some((p) => p.onKey?.(e))) return; // a part's keys (drums: relabel, delete, review …)
     if (e.key === "Escape") { $("#keyshelp").hidden = true; return; }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
@@ -176,7 +177,7 @@ export function init() {
     else if (e.key === "Home") seek(0);
     else if (e.key === "l" || e.key === "L") toggleLoop();
     else if (e.key === "x" || e.key === "X") toggleConsole();
-    else if (e.key === "s" || e.key === "S") toggleScore();
+    else if (e.key === "s" || e.key === "S") e.shiftKey ? setScorePage(!S.scorePage) : toggleScore();
     else if (e.key === "[" || e.key === "]") {
       const rates = [...$("#rate").options].map((o) => Number(o.value));
       const i = rates.indexOf(S.rate) + (e.key === "]" ? 1 : -1);

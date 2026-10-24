@@ -2,7 +2,7 @@ import { loadPeaks } from "./app.js";
 import { currentTime, minusOne, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
 import { setGrid } from "./edits.js";
 import { PARTS } from "./parts.js";
-import { updateScore } from "./score.js";
+import { placeScorePage, updateScore } from "./score.js";
 import { buildSectionLane, drawOverview, sizeOverview, updateOverview } from "./sections.js";
 import { $, api, DPR, fmtTime, INSTR, redraw, S, setStatus, SRC_COLOR, STEM_TRACKS, tOf, TRACK_NAME, viewSec, xOf } from "./state.js";
 
@@ -163,6 +163,7 @@ export function buildLanes() {
 
 export function resize() {
   sizeOverview();
+  placeScorePage(); // the big score window ends above the mixer when that opens
   for (const l of S.lanes) {
     if (!l.canvas.isConnected) continue;
     const w = l.canvas.clientWidth, h = l.height;

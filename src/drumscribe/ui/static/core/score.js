@@ -4,9 +4,11 @@ import { resize } from "./timeline.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
 // The active version's score as MusicXML (or, for a version imported from MuseScore, the original score, read-only),
-// engraved by Verovio on one long line. Verovio's timemap gives every note's position in quarter notes; the server
-// maps quarter notes to audio time (the beat grid; for the original, the import's alignment). The cursor moves
-// between note onsets, so it follows the notation rather than a linear time scale.
+// engraved by Verovio: on one long line in the panel above the transport, or in rows filling a big window ("大谱面",
+// page mode: the panel covers the arrange view and the editor, Shift+S / Esc). Verovio's timemap gives every note's
+// position in quarter notes; the server maps quarter notes to audio time (the beat grid; for the original, the
+// import's alignment). The cursor moves between note onsets within each bar, so it follows the notation rather than
+// a linear time scale.
 
 export const VEROVIO_URL = "https://cdn.jsdelivr.net/npm/verovio@5.2.0/dist/verovio-toolkit-wasm.js";
 export let verovioTk = null;
@@ -32,6 +34,7 @@ export async function verovio() {
 export function toggleScore(force) {
   const el = $("#scorepanel");
   el.hidden = force === undefined ? !el.hidden : !force;
+  if (el.hidden && S.scorePage) setScorePage(false);
   $("#score-toggle").classList.toggle("on", !el.hidden);
   try { localStorage.setItem("drumscribe.score", el.hidden ? "0" : "1"); } catch {}
   resize();
@@ -42,6 +45,7 @@ export function scorePlaceholder(msg) {
   $("#scoresvg").innerHTML = `<div class="placeholder">${msg}</div>`;
   $("#scorenums").innerHTML = "";
   for (const id of ["#scoreloop", "#scorebar", "#scorecursor"]) $(id).style.display = "none";
+  $("#scoreloop").innerHTML = "";
 }
 
 // source: "transcription" (the active version, rewritten after every edit) or "original" (the MuseScore file an
@@ -50,7 +54,9 @@ export async function loadScore({ reload = false } = {}) {
   const id = S.songId;
   if (!id || (!reload && S.score && S.score.songId === id)) return;
   const want = S.scoreSource;
-  const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false, keepScroll: reload ? $("#scorebody").scrollLeft : null });
+  const body = $("#scorebody");
+  const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false,
+                          keepScroll: reload ? { left: body.scrollLeft, top: body.scrollTop } : null });
   if (!reload) scorePlaceholder("加载谱面…");
   try {
     const q = want ? `?source=${want}` : "";
@@ -91,14 +97,21 @@ export async function refreshScoreInfo() {
 }
 
 export function renderScore(tk, retried = false, fitPass = 0) {
-  const sc = S.score;
-  const scale = S.scoreFit ? S.scoreFitScale || S.scoreScale : S.scoreScale;
-  tk.setOptions({ breaks: "none", scale, adjustPageHeight: true, header: "none", footer: "none",
-                  pageMarginTop: 30, pageMarginBottom: 10, pageMarginLeft: 20, pageMarginRight: 200 });
+  const sc = S.score, page = !!S.scorePage, body = $("#scorebody");
+  const scale = page ? S.pageScale : S.scoreFit ? S.scoreFitScale || S.scoreScale : S.scoreScale;
+  // page mode: rows as wide as the window (Verovio's page width is in its own units: pixels * 100 / scale); every
+  // page of the one tall "page" (Verovio caps a page's height) is stacked
+  tk.setOptions(page
+    ? { breaks: "auto", scale, adjustPageHeight: true, header: "none", footer: "none", pageHeight: 60000,
+        pageWidth: Math.round(Math.max(400, body.clientWidth - 16) * 100 / scale),
+        pageMarginTop: 60, pageMarginBottom: 40, pageMarginLeft: Math.round(5400 / scale), pageMarginRight: 50, spacingSystem: 14 }
+    : { breaks: "none", scale, adjustPageHeight: true, header: "none", footer: "none",
+        pageMarginTop: 30, pageMarginBottom: 10, pageMarginLeft: 20, pageMarginRight: 200 });
   tk.loadData(prepareScoreXml(sc.xml));
   const mei = tk.getMEI();
   if (/head\.shape="(slash|square|rtriangle)"/.test(mei)) tk.loadData(mei.replace(/<note [^>]*>/g, fixNotehead));
-  $("#scoresvg").innerHTML = tk.renderToSVG(1);
+  const pages = page ? tk.getPageCount() : 1;
+  $("#scoresvg").innerHTML = Array.from({ length: pages }, (_, i) => tk.renderToSVG(i + 1)).join("");
   drawNoteheadMarks();
   const tm = tk.renderToTimemap({ includeMeasures: true });
   if (!Array.isArray(tm)) {
@@ -108,7 +121,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
     return renderScore(verovioTk, true, fitPass);
   }
   // fit to height: the engraving scales about linearly, so one corrective pass (two at most) lands on the panel height
-  if (S.scoreFit && fitPass < 2) {
+  if (!page && S.scoreFit && fitPass < 2) {
     const want = $("#scorebody").clientHeight - 6, got = $("#scoresvg svg")?.getBoundingClientRect().height || 0;
     if (want > 40 && got > 0 && Math.abs(got - want) / want > 0.04) {
       S.scoreFitScale = Math.max(SCORE_MIN, Math.min(SCORE_MAX, scale * want / got));
@@ -116,41 +129,71 @@ export function renderScore(tk, retried = false, fitPass = 0) {
     }
   }
   // positions in pixels, relative to the scrolling content
-  const inner = $("#scoreinner"), x0 = inner.getBoundingClientRect().left;
+  const ir = $("#scoreinner").getBoundingClientRect(), x0 = ir.left, y0 = ir.top;
   const rect = (id) => document.getElementById(id)?.getBoundingClientRect();
-  // a bar's extent = its staff lines (the measure group's own box can reach far outside the bar)
-  const barRect = (id) => document.getElementById(id)?.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
   const measures = [], byQ = new Map();
   for (const e of tm) {
     if (e.measureOn) {
-      const r = barRect(e.measureOn);
+      const el = document.getElementById(e.measureOn);
+      // a bar's extent = its staff lines (the measure group's own box can reach far outside the bar); its height =
+      // its row (system), so the highlight and the cursor cover the row's notes above and below the staff
+      const r = el?.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
+      const sys = el?.closest("g.system")?.getBoundingClientRect() || r;
       // bar number: the score's own (a multi-bar rest is one measure element spanning several numbers);
       // the transcription export numbers a pickup 0, while the timeline calls it bar 1, so count from 1 there
       const n = sc.source === "transcription" ? measures.length + 1 : Number(tk.getElementAttr(e.measureOn).n) || measures.length + 1;
-      if (r) measures.push({ q: e.qstamp, n, left: r.left - x0, right: r.right - x0 });
+      if (r) measures.push({ q: e.qstamp, n, left: r.left - x0, right: r.right - x0, staffTop: r.top - y0,
+                             top: Math.min(sys.top, r.top - 24) - y0, bottom: Math.max(sys.bottom, r.bottom + 24) - y0 });
     }
     for (const nid of e.on || []) {
       const r = rect(nid);
       if (r) byQ.set(e.qstamp, Math.min(byQ.get(e.qstamp) ?? Infinity, (r.left + r.right) / 2 - x0));
     }
   }
-  // measures without notes (repeat signs, rests): the cursor enters a little after the bar line
-  for (const m of measures) if (!byQ.has(m.q)) byQ.set(m.q, m.left + Math.min(14, (m.right - m.left) * 0.1));
-  const last = measures.at(-1);
-  if (last) byQ.set(last.q + 4, last.right);
-  // bar numbers (Verovio stacks them all at the start of a single-line score, so they are drawn here)
-  $("#scorenums").innerHTML = measures.map((mm) => `<span style="left:${mm.left + 2}px">${mm.n}</span>`).join("");
+  // each bar's own points (q -> x), from its bar line to the next bar's start at its right edge: the cursor never
+  // crosses from the end of a row back to the start of the next. A bar without notes (repeat signs, rests): the
+  // cursor enters a little after the bar line
   const points = [...byQ.entries()].sort((a, b) => a[0] - b[0]);
-  sc.pq = points.map((a) => a[0]);
-  sc.px = points.map((a) => a[1]);
+  measures.forEach((m, i) => {
+    const end = measures[i + 1]?.q ?? m.q + 4;
+    const own = points.filter(([q]) => q >= m.q - 1e-6 && q < end - 1e-6);
+    if (!own.length || own[0][0] > m.q + 1e-6) own.unshift([m.q, m.left + Math.min(14, (m.right - m.left) * 0.1)]);
+    own.push([end, m.right]);
+    m.pq = own.map((a) => a[0]);
+    m.px = own.map((a) => a[1]);
+    m.rowStart = i === 0 || Math.abs(measures[i - 1].staffTop - m.staffTop) > 2;
+  });
+  // bar numbers: drawn here (Verovio stacks them all at the start of a single-line score, and numbers a pickup 0);
+  // every bar on one line, the first bar of each row in rows
+  $("#scorenums").innerHTML = measures.filter((mm) => !page || mm.rowStart)
+    .map((mm) => page
+      ? `<span class="rownum" style="left:${mm.left - 46}px;top:${mm.staffTop + 2}px">${mm.n}</span>` // left margin: rehearsal marks sit above
+      : `<span style="left:${mm.left + 2}px">${mm.n}</span>`).join("");
   sc.qIdx = sc.info.quarter_times.map((_, i) => i);
   sc.measures = measures;
+  sc.page = page;
   sc.ready = true;
   sc.lastPos = null;
-  if (sc.keepScroll !== null && sc.keepScroll !== undefined) { $("#scorebody").scrollLeft = sc.keepScroll; sc.lastPos = currentTime(); }
+  sc.loopKey = null;
+  if (sc.keepScroll) { body.scrollLeft = sc.keepScroll.left; body.scrollTop = sc.keepScroll.top; sc.lastPos = currentTime(); }
   resize(); // the panel's height changed: the lanes above get the rest
   updateClock();
   updateScore(true);
+}
+
+function measureAtQ(q) {
+  const ms = S.score.measures;
+  let i = ms.length - 1;
+  while (i > 0 && ms[i].q > q + 1e-6) i--;
+  return ms[i];
+}
+
+// the bar at a pixel of the score (its row: the y; the nearest bar of that row: the x) and the quarter there
+function qAtPoint(x, y) {
+  const ms = S.score.measures, row = ms.filter((m) => y >= m.top && y <= m.bottom);
+  const off = (m) => (x < m.left ? m.left - x : x > m.right ? x - m.right : 0);
+  const m = (row.length ? row : ms).reduce((b, m) => (off(m) < off(b) ? m : b));
+  return interp(m.px, m.pq, x);
 }
 
 export function scoreBarAt(t) {
@@ -250,8 +293,18 @@ export function interp(xs, ys, x) {
 
 export function scoreQ(t) { return interp(S.score.info.quarter_times, S.score.qIdx, t); }
 export function scoreT(q) { return interp(S.score.qIdx, S.score.info.quarter_times, q); }
-export function scoreX(q) { return interp(S.score.pq, S.score.px, q); }
-export function scoreQAtX(x) { return interp(S.score.px, S.score.pq, x); }
+// where quarter q is drawn: its bar and the x in that bar's row
+export function scorePos(q) { const m = measureAtQ(q); return { m, x: interp(m.pq, m.px, q) }; }
+
+// the loop as one shaded box per bar it covers (a loop over several rows shades each row's part)
+function loopBoxes(qa, qb) {
+  return S.score.measures.map((m, i) => {
+    const end = S.score.measures[i + 1]?.q ?? m.q + 4;
+    if (end <= qa || m.q >= qb) return "";
+    const a = qa > m.q ? interp(m.pq, m.px, qa) : m.left, b = qb < end ? interp(m.pq, m.px, qb) : m.right;
+    return `<div class="lp" style="left:${a}px;width:${Math.max(0, b - a)}px;top:${m.top}px;height:${m.bottom - m.top}px"></div>`;
+  }).join("");
+}
 
 export function updateScore(force = false) {
   const sc = S.score;
@@ -259,23 +312,33 @@ export function updateScore(force = false) {
   const pos = currentTime();
   if (!force && pos === sc.lastPos && S.loop.a === sc.lastLoopA && S.loop.b === sc.lastLoopB && S.loop.on === sc.lastLoopOn) return;
   sc.lastLoopA = S.loop.a; sc.lastLoopB = S.loop.b; sc.lastLoopOn = S.loop.on;
-  const q = scoreQ(pos), x = scoreX(q);
+  if (!sc.measures.length) return;
+  const q = scoreQ(pos), { m, x } = scorePos(q);
   const cur = $("#scorecursor"), bar = $("#scorebar"), loop = $("#scoreloop");
-  cur.style.display = "block";
-  cur.style.left = `${x - 1}px`;
-  const m = sc.measures.findLast((mm) => mm.q <= q + 1e-6);
-  if (m) Object.assign(bar.style, { display: "block", left: `${m.left}px`, width: `${m.right - m.left}px` });
-  if (S.loop.a !== null) {
-    const la = scoreX(scoreQ(S.loop.a)), lb = scoreX(scoreQ(S.loop.b));
-    Object.assign(loop.style, { display: "block", left: `${la}px`, width: `${Math.max(0, lb - la)}px`, opacity: S.loop.on ? 1 : 0.4 });
-  } else loop.style.display = "none";
-  // follow: keep the cursor about a third from the left, unless the user just scrolled the score by hand
+  const row = { top: `${m.top}px`, height: `${m.bottom - m.top}px` };
+  Object.assign(cur.style, { display: "block", left: `${x - 1}px`, ...row });
+  Object.assign(bar.style, { display: "block", left: `${m.left}px`, width: `${m.right - m.left}px`, ...row });
+  const loopKey = S.loop.a === null ? "" : `${S.loop.a}|${S.loop.b}|${S.loop.on}`;
+  if (loopKey !== sc.loopKey) {
+    sc.loopKey = loopKey;
+    loop.innerHTML = S.loop.a === null ? "" : loopBoxes(scoreQ(S.loop.a), scoreQ(S.loop.b));
+    Object.assign(loop.style, { display: S.loop.a === null ? "none" : "block", opacity: S.loop.on ? 1 : 0.4 });
+  }
+  // follow, unless the user just scrolled the score by hand: on one line the cursor stays about a third from the
+  // left; in rows the current row stays about a third from the top (a smooth scroll when playing reaches a new row)
   const body = $("#scorebody");
   const moved = sc.lastPos === null || Math.abs(pos - sc.lastPos) > 0.5; // seek / start
   sc.lastPos = pos;
   if ($("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0) && (S.playing || moved || force)) {
-    const want = x - body.clientWidth / 3;
-    if (moved || force || Math.abs(body.scrollLeft - want) > 2) body.scrollLeft = want;
+    if (sc.page) {
+      const want = Math.max(0, m.top - body.clientHeight / 3);
+      if (moved || force) body.scrollTop = want;
+      else if (m.top !== sc.lastRowTop && Math.abs(body.scrollTop - want) > 2) body.scrollTo({ top: want, behavior: "smooth" });
+      sc.lastRowTop = m.top;
+    } else {
+      const want = x - body.clientWidth / 3;
+      if (moved || force || Math.abs(body.scrollLeft - want) > 2) body.scrollLeft = want;
+    }
   }
 }
 
@@ -288,7 +351,32 @@ function setScoreHeight(px) {
 }
 
 async function refit() {
-  if (S.scoreFit && S.score?.ready) renderScore(await verovio());
+  if (S.scoreFit && !S.scorePage && S.score?.ready) renderScore(await verovio());
+}
+
+// ---- page mode (大谱面): the panel as a big window between the toolbar and the transport (or the mixer)
+
+export function placeScorePage() {
+  const el = $("#scorepanel");
+  if (!S.scorePage) { el.style.top = el.style.bottom = ""; return; }
+  const top = $("#toolbar").getBoundingClientRect().bottom;
+  const below = [$("#console"), $("#transport")].filter((x) => x && !x.hidden).map((x) => x.getBoundingClientRect().top);
+  el.style.top = `${Math.round(top)}px`;
+  el.style.bottom = `${Math.round(window.innerHeight - Math.min(...below, window.innerHeight))}px`;
+}
+
+export async function setScorePage(on) {
+  S.scorePage = on;
+  $("#scorepanel").classList.toggle("page", on);
+  $("#scorepanel [data-a=page]").classList.toggle("on", on);
+  $("#scorepanel [data-a=page]").textContent = on ? "⤡ 退出大谱面" : "⤢ 大谱面";
+  placeScorePage();
+  if (on && !scoreOpen()) { toggleScore(true); return; } // loads and renders in rows
+  if (S.score?.ready) {
+    const tk = await verovio();
+    S.score.lastPos = null;
+    renderScore(tk);
+  }
 }
 
 function setFit(on) {
@@ -301,10 +389,12 @@ export function initScore() {
   try {
     const v = Number(localStorage.getItem("drumscribe.scorescale"));
     S.scoreScale = v >= SCORE_MIN && v <= SCORE_MAX ? v : 36;
+    const pv = Number(localStorage.getItem("drumscribe.pagescale"));
+    S.pageScale = pv >= SCORE_MIN && pv <= SCORE_MAX ? pv : 45;
     const h = Number(localStorage.getItem("drumscribe.scoreh"));
     if (h) setScoreHeight(h);
     setFit(localStorage.getItem("drumscribe.scorefit") !== "0"); // fit to height by default
-  } catch { S.scoreScale = 36; setFit(true); }
+  } catch { S.scoreScale = 36; S.pageScale = 45; setFit(true); }
   // drag the top edge to change the height; with fit-to-height the score is re-engraved when you let go
   $("#score-resize").addEventListener("mousedown", (e) => {
     const y0 = e.clientY, h0 = $("#scorebody").getBoundingClientRect().height;
@@ -325,13 +415,20 @@ export function initScore() {
   panel.addEventListener("mousedown", (e) => { if (e.target.closest("button, input")) e.preventDefault(); });
   panel.querySelector(".shead").addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
-    if (a === "zoom-in" || a === "zoom-out") {
+    if ((a === "zoom-in" || a === "zoom-out") && S.scorePage) {
+      // rows: a size of their own, remembered apart from the line's
+      S.pageScale = Math.max(SCORE_MIN, Math.min(SCORE_MAX, Math.round(S.pageScale * (a === "zoom-in" ? 1.15 : 1 / 1.15))));
+      try { localStorage.setItem("drumscribe.pagescale", String(S.pageScale)); } catch {}
+      if (S.score?.ready) renderScore(await verovio());
+    } else if (a === "zoom-in" || a === "zoom-out") {
       // manual zoom starts from whatever size is showing, and turns fit-to-height off
       const cur = S.scoreFit ? S.scoreFitScale || S.scoreScale : S.scoreScale;
       S.scoreScale = Math.max(SCORE_MIN, Math.min(SCORE_MAX, Math.round(cur * (a === "zoom-in" ? 1.15 : 1 / 1.15))));
       setFit(false);
       try { localStorage.setItem("drumscribe.scorescale", String(S.scoreScale)); } catch {}
       if (S.score?.ready) renderScore(await verovio());
+    } else if (a === "page") {
+      setScorePage(!S.scorePage);
     } else if (a === "fit") {
       setFit(!S.scoreFit);
       if (S.score?.ready) renderScore(await verovio());
@@ -339,19 +436,29 @@ export function initScore() {
   });
   // click a spot in the score: the playhead jumps there
   $("#scoreinner").addEventListener("click", (e) => {
-    if (!S.score?.ready) return;
-    const x = e.clientX - $("#scoreinner").getBoundingClientRect().left;
-    const t = scoreT(scoreQAtX(x));
+    if (!S.score?.ready || !S.score.measures.length) return;
+    const r = $("#scoreinner").getBoundingClientRect();
+    const t = scoreT(qAtPoint(e.clientX - r.left, e.clientY - r.top));
     seek(t);
     if (t < S.t0 || t > S.t0 + viewSec()) { S.t0 = Math.max(0, t - viewSec() * 0.15); redraw(); }
     updateScore(true);
   });
-  // scrolling the score by hand (any wheel direction scrolls it sideways) pauses following for a moment
+  // scrolling the score by hand pauses following for a moment; on one line any wheel direction scrolls sideways
   body.addEventListener("wheel", (e) => {
-    e.preventDefault();
     e.stopPropagation();
-    body.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!S.scorePage) {
+      e.preventDefault();
+      body.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    }
     if (S.score) S.score.manualUntil = performance.now() + 2500;
   }, { passive: false });
+  // rows follow the window's width: engraved again once resizing stops
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    placeScorePage();
+    if (!S.scorePage) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(async () => { if (S.scorePage && S.score?.ready) renderScore(await verovio()); }, 250);
+  });
   try { if (localStorage.getItem("drumscribe.score") === "1") toggleScore(true); } catch {}
 }

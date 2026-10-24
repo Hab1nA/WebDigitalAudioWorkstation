@@ -198,7 +198,14 @@ kbd { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid
 #scoresvg svg { display: block; }
 #scoresvg .placeholder { color: #666; padding: 18px 16px; font-size: 13px; cursor: default; }
 #scoreloop, #scorebar, #scorecursor { position: absolute; top: 0; bottom: 0; pointer-events: none; display: none; }
-#scoreloop { background: rgba(106, 168, 255, 0.10); border-left: 1px solid rgba(106,168,255,.5); border-right: 1px solid rgba(106,168,255,.5); }
+#scoreloop { left: 0; right: 0; }
+#scoreloop .lp { position: absolute; background: rgba(106, 168, 255, 0.10); border-left: 1px solid rgba(106,168,255,.5); border-right: 1px solid rgba(106,168,255,.5); }
+#scorepanel.page { position: fixed; left: 0; right: 0; z-index: 40; box-shadow: 0 -4px 24px #0008; }
+#scorepanel.page #scorebody { height: auto !important; flex: 1; min-height: 0; overflow-x: hidden; }
+#scorepanel.page #scoreinner { width: 100%; }
+#scorepanel.page #score-resize, #scorepanel.page [data-a=fit] { display: none; }
+#scorepanel.page #scoresvg g.mNum { display: none; }
+#scorepanel.page #scorenums span.rownum { width: 40px; text-align: right; font-size: 12px; }
 #scorebar { background: rgba(255, 196, 0, 0.16); }
 #scorecursor { width: 2px; background: #e5484d; }
 #transport button#score-toggle.on { color: #0d1117; background: var(--accent); border-color: var(--accent); }
