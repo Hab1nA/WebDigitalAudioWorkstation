@@ -4,8 +4,9 @@
 //   auto:   per beat, what the quantizer read there: triplets (3) → 1/8T, sextuplets (6) → 1/16T, 32nds (8) → 1/32,
 //           anything else → 1/16
 //   1/4 … 1/32, 1/4T … 1/32T: fixed, counted from the bar line (a 1/4T spans two beats: three per half bar)
-//   off:    no grid; the server snaps an added / dragged hit to the nearest onset in the drum stem (Alt does the same
-//           for one click)
+//   onset:  no grid; the server snaps an added / dragged hit to the nearest onset in the drum stem (Alt does the same
+//           for one click). Stored as "off" before 2026-10 (read as onset)
+//   free:   no snapping at all: the hit lands where it is dropped
 
 import { $, redraw, S, setStatus, xOf } from "../core/state.js";
 import { line } from "../core/timeline.js";
@@ -14,19 +15,20 @@ import { line } from "../core/timeline.js";
 export const GRIDS = [
   ["auto", "自动（跟着识别）", null], ["1/4", "1/4", 1], ["1/8", "1/8", 1 / 2], ["1/16", "1/16", 1 / 4], ["1/32", "1/32", 1 / 8],
   ["1/4T", "1/4 三连", 2 / 3], ["1/8T", "1/8 三连", 1 / 3], ["1/16T", "1/16 六连", 1 / 6], ["1/32T", "1/32 三连", 1 / 12],
-  ["off", "关（吸附起音）", null],
+  ["onset", "起音（吸附到最近的起音）", null], ["free", "自由（不吸附）", null],
 ];
 const STEP = Object.fromEntries(GRIDS.map(([v, , s]) => [v, s]));
 const AUTO_STEP = { 3: 1 / 3, 6: 1 / 6, 8: 1 / 8 };
 
 export const gridValue = () => S.grid || "auto";
-export const snapOn = () => gridValue() !== "off";
+export const snapOn = () => !["onset", "free"].includes(gridValue());
 
 export function initGrid() {
   const sel = $("#grid");
   sel.innerHTML = GRIDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
   let v = null;
-  try { v = localStorage.getItem("drumscribe.grid") || (localStorage.getItem("drumscribe.snap") === "0" ? "off" : null); } catch {}
+  try { v = localStorage.getItem("drumscribe.grid") || (localStorage.getItem("drumscribe.snap") === "0" ? "onset" : null); } catch {}
+  if (v === "off") v = "onset";
   S.grid = STEP[v] !== undefined ? v : "auto";
   sel.value = S.grid;
   sel.onchange = () => { sel.blur(); setSnapGrid(sel.value); };
@@ -36,7 +38,7 @@ export function setSnapGrid(v) {
   S.grid = v;
   $("#grid").value = v;
   try { localStorage.setItem("drumscribe.grid", v); } catch {}
-  setStatus(`网格：${GRIDS.find((g) => g[0] === v)[1]}（Q 切换 · 按住 Alt 临时不吸附）`);
+  setStatus(`吸附：${GRIDS.find((g) => g[0] === v)[1]}（Q 切换 · 按住 Alt 临时吸附到起音）`);
   redraw();
 }
 
@@ -118,8 +120,10 @@ function snapBeat(p) {
   return b0 + Math.round((p - b0) / s) * s;
 }
 
-// Snap a time to the grid (alt or "off": not snapped; the server then snaps to an onset). grid: on the grid
+// Snap a time to the grid. grid: t is final (on the grid, or "free"); false: the server snaps it to an onset
+// ("onset", or Alt held)
 export function gridSnap(t, alt = false) {
+  if (gridValue() === "free" && !alt) return { t: Math.round(t * 10000) / 10000, grid: true };
   if (!snapOn() || alt || !S.song?.bars?.length) return { t, grid: false };
   return { t: Math.round(timeAt(snapBeat(beatPos(t))) * 10000) / 10000, grid: true };
 }

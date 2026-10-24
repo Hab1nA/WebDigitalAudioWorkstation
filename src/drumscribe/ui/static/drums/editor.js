@@ -40,7 +40,19 @@ export function editorAvailable(on) {
   } else if (on && !editorOpen() && lowerPref() === "editor") toggleEditor(true);
 }
 
+// the roll's tool: "select" (the pointer) or "draw" (the pencil); remembered
+export function setTool(tool) {
+  S.tool = tool;
+  for (const b of document.querySelectorAll("#tools [data-tool]")) b.classList.toggle("on", b.dataset.tool === tool);
+  if (S.rollLane) S.rollLane.canvas.style.cursor = tool === "draw" ? "crosshair" : "";
+  try { localStorage.setItem("drumscribe.tool", tool); } catch {}
+}
+
 export function initEditor() {
+  let tool = "select";
+  try { tool = localStorage.getItem("drumscribe.tool") === "draw" ? "draw" : "select"; } catch {}
+  setTool(tool);
+  $("#tools").onclick = (e) => { const t = e.target.closest("[data-tool]")?.dataset.tool; if (t) setTool(t); };
   $("#editor-toggle").onclick = () => toggleEditor();
   $("#editor-close").onclick = () => toggleEditor(false);
   registerPane("editor", $("#editor"), $("#editor .edhead"), () => toggleEditor(false));

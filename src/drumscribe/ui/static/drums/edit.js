@@ -51,6 +51,8 @@ export function setLabel(hit, label, invertTeach = false) {
 }
 
 export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family }, "已删除"); }
+// add a kit piece at t: on the grid (or free) as it is, else the server snaps it to the nearest onset
+export function addHit(label, t, grid) { editOp({ op: "add", t, label, snap: !grid }, `已添加 ${S.song.label_names[label]}`); }
 export function openLabelMenu(hit, x, y) {
   closeLabelMenu();
   $("#tooltip").hidden = true;
@@ -216,7 +218,7 @@ export function openAddMenu(row, t, x, y, grid = false) {
   m.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.l) editOp({ op: "add", t, label: b.dataset.l, snap: !grid }, `已添加 ${S.song.label_names[b.dataset.l]}`);
+    if (b.dataset.l) addHit(b.dataset.l, t, grid);
     else if (b.dataset.play) playSnippets([t]);
   };
 }

@@ -6,7 +6,7 @@ import { $, S } from "../core/state.js";
 import { buildLanes } from "../core/timeline.js";
 import { copySelection, deleteSelection, duplicate, nudge, paste, reselect, selectAllInView, shiftRows } from "./clip.js";
 import { afterDrumEdit, batchKeys, beforeDrumEdit, beforeDrumPayload, clearSelection, closeLabelMenu, confirmBatch, deleteHit, findGaps, findSimilar, labelKeys, setLabel, showSameBars } from "./edit.js";
-import { editorAvailable, editorOpen, initEditor, toggleEditor } from "./editor.js";
+import { editorAvailable, editorOpen, initEditor, setTool, toggleEditor } from "./editor.js";
 import { cycleGrid, initGrid } from "./grid.js";
 import { drumChannels, kitReady, loadKit, refreshKitLevels, scheduleNotes, toggleAB } from "./kit.js";
 import { arrangeLanes, editorLanes } from "./lanes.js";
@@ -55,6 +55,7 @@ function onKey(e) {
     if (act) { e.preventDefault(); closeLabelMenu(); act(); return true; }
   }
   if (editing && !cmd && k === "q") { e.preventDefault(); cycleGrid(e.shiftKey); return true; }
+  if (editing && !cmd && k === "p") { e.preventDefault(); setTool(S.tool === "draw" ? "select" : "draw"); return true; }
   if (editing && S.sel.size) { // a selection takes the editing keys
     if (digit && digit !== "0") { // one hit (clicked): at once; several: say what happens first, Enter applies
       e.preventDefault();
