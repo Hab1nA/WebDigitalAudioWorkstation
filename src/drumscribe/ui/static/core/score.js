@@ -268,10 +268,16 @@ function measureAtQ(q) {
 
 // the bar at a pixel of the score (its row: the y; the nearest bar of that row: the x) and the quarter there
 function qAtPoint(x, y) {
-  const ms = S.score.measures, row = ms.filter((m) => y >= m.top && y <= m.bottom);
+  const ms = S.score.measures;
+  // Choose the nearest system first, including in the whitespace between systems.
+  // Falling back to horizontal distance over the entire score can jump to its first row.
+  const distanceY = (m) => Math.abs(y - (m.top + m.bottom) / 2);
+  const nearest = ms.reduce((b, m) => distanceY(m) < distanceY(b) ? m : b);
+  const row = ms.filter((m) => Math.abs(m.staffTop - nearest.staffTop) <= 2);
   const off = (m) => (x < m.left ? m.left - x : x > m.right ? x - m.right : 0);
-  const m = (row.length ? row : ms).reduce((b, m) => (off(m) < off(b) ? m : b));
-  return interp(m.px, m.pq, x);
+  const m = row.reduce((b, m) => (off(m) < off(b) ? m : b));
+  // The right barline belongs to this bar for selection, even at the end of a row.
+  return Math.min(interp(m.px, m.pq, x), m.pq.at(-1) - 1e-4);
 }
 
 
@@ -406,13 +412,13 @@ export function updateScore(force = false) {
   // stopped, and the timeline was panned or zoomed elsewhere (arrange view, editor): the score shows the same place
   const panned = !S.playing && sc.lastT0 !== S.t0;
   sc.lastT0 = S.t0;
-  if (panned && !moved && !force && $("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0)) {
+  if (!sc.selecting && panned && !moved && !force && $("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0)) {
     const at = scorePos(scoreQ(S.t0 + viewSec() * 0.05));
     if (sc.page) body.scrollTop = Math.max(0, at.m.top - body.clientHeight / 3);
     else body.scrollLeft = Math.max(0, at.x - 40);
     return;
   }
-  if ($("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0) && (S.playing || moved || force)) {
+  if (!sc.selecting && $("#scorepanel [data-a=follow]").checked && performance.now() > (sc.manualUntil || 0) && (S.playing || moved || force)) {
     if (sc.page) {
       const want = Math.max(0, m.top - body.clientHeight / 3);
       if (moved || force) body.scrollTop = want;
@@ -532,24 +538,39 @@ export function initScore() {
   // drag across bars: they become the loop (whole bars, as on the ruler); Shift+click a bar: stretch the loop to it
   $("#scoreinner").addEventListener("mousedown", (e) => {
     if (e.button !== 0 || !S.score?.ready || !S.score.measures.length) return;
-    const r0 = $("#scoreinner").getBoundingClientRect();
-    const qOf = (ev) => qAtPoint(ev.clientX - r0.left, ev.clientY - r0.top);
+    const sc = S.score;
+    const qOf = (ev) => {
+      const r = $("#scoreinner").getBoundingClientRect();
+      return qAtPoint(ev.clientX - r.left, ev.clientY - r.top);
+    };
     const x0 = e.clientX, y0 = e.clientY, q0 = qOf(e);
-    let dragging = false;
+    let dragging = false, pointer = e;
+    const select = () => {
+      if (dragging && S.score === sc && sc.ready) loopBars(q0, qOf(pointer));
+    };
     const move = (ev) => {
+      pointer = ev;
       if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
       dragging = true;
-      loopBars(q0, qOf(ev));
+      sc.selecting = true;
+      select();
     };
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
+      window.removeEventListener("blur", up);
+      body.removeEventListener("scroll", select);
+      sc.selecting = false;
       if (!dragging) return;
-      S.score.dragged = true; // the click that follows is not a seek
+      sc.manualUntil = performance.now() + 2500;
+      if (S.score !== sc) return;
+      sc.dragged = true; // the click that follows is not a seek
       if (S.playing) seek(S.loop.a);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
+    window.addEventListener("blur", up);
+    body.addEventListener("scroll", select);
     e.preventDefault();
   });
   $("#scoreinner").addEventListener("click", (e) => {
