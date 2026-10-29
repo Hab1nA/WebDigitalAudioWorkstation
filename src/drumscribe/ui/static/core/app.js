@@ -184,7 +184,7 @@ export function init() {
     if (e.key === "Escape" && S.scorePage) { setScorePage(false); return; }
     if (PARTS.some((p) => p.onKey?.(e))) return; // a part's keys (drums: relabel, delete, review …)
     if (e.key === "Escape") { $("#keyshelp").hidden = true; return; }
-    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    if (e.code === "Space") { e.preventDefault(); if (!e.repeat) togglePlay(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
     else if (e.key === "Home") seek(0);

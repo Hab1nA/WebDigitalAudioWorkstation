@@ -538,6 +538,9 @@ export function initScore() {
   // drag across bars: they become the loop (whole bars, as on the ruler); Shift+click a bar: stretch the loop to it
   $("#scoreinner").addEventListener("mousedown", (e) => {
     if (e.button !== 0 || !S.score?.ready || !S.score.measures.length) return;
+    // preventDefault below preserves the old control's focus. Explicitly move it
+    // to the score so Space cannot stay with a dropdown or a text field.
+    $("#scoreinner").focus({ preventScroll: true });
     const sc = S.score;
     const qOf = (ev) => {
       const r = $("#scoreinner").getBoundingClientRect();

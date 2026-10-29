@@ -18,6 +18,7 @@ function harness() {
         addEventListener(type, fn) { listeners.set(type, fn); },
         removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
         fire(type, event) { listeners.get(type)?.(event); },
+        focus(options) { context.document.activeElement = this; this.focusOptions = options; },
         getBoundingClientRect() { return { left: 0, top: -element('#scorebody').scrollTop }; },
       });
     }
@@ -82,4 +83,17 @@ test('reverse dragging and loss of window focus finish cleanly', () => {
   assert.equal(S.score.selecting, false);
   element('window').fire('mousemove', pointer(50, 50));
   assert.equal(S.loop.a, 8);
+});
+
+test('clicking or dragging the score takes focus from the previous control without scrolling', () => {
+  const { element, context, pointer } = harness();
+  for (const control of ['select', 'input']) {
+    context.document.activeElement = element(control);
+    element('#scorebody').scrollTop = 400;
+    element('#scoreinner').fire('mousedown', pointer(50, 50));
+    assert.equal(context.document.activeElement, element('#scoreinner'));
+    assert.equal(element('#scoreinner').focusOptions.preventScroll, true);
+    assert.equal(element('#scorebody').scrollTop, 400);
+    element('window').fire('mouseup');
+  }
 });
