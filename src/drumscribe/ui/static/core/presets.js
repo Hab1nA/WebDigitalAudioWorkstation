@@ -9,22 +9,31 @@ import { buildLanes, setFolder } from "./timeline.js";
 //   proof:    the drum editor, big, and the to-confirm list (a part's preset hook opens its own panes)
 //   practice: the big score (rows following playback), with loop, speed and "去掉鼓" at hand
 //   arrange:  every track, nothing below
-export const PRESETS = [["proof", "校对", "校对：大编辑器 + 待确认清单，逐个听、逐个改"],
-  ["practice", "练习", "练习：整页谱面跟着播放走；循环、变速、去掉自己的分轨（跟着练）都在手边"],
-  ["arrange", "编排", "编排：所有分轨展开，下方分区收起"]];
+export const PRESETS = [["arrange", "总览", "查看歌曲与分轨"],
+  ["proof", "编辑", "编辑音符与待确认"],
+  ["practice", "练习", "看谱、循环、变速与调音"],
+  ["perform", "演出", "触屏看谱（本地播放，尚未接入同步）"]];
+let previous = null;
 
 let applying = false;
 
 export function applyPreset(name) {
+  if (S.preset === name) return;
+  if (name === "perform") previous = { preset: S.preset, page: !!S.scorePage, lower: document.querySelector("#editor:not([hidden])") ? "editor" : document.querySelector("#console:not([hidden])") ? "console" : null };
+  document.body.classList.toggle("performing", name === "perform");
   applying = true;
-  if (name !== "practice" && S.scorePage) setScorePage(false);
+  if (!["practice", "perform"].includes(name) && S.scorePage) setScorePage(false);
   if (name === "arrange") {
     toggleScore(false);
     toggleConsole(false);
     for (const f of ["mix", ...PARTS.map((p) => p.tracks?.stem).filter(Boolean)]) setFolder(f, true);
   }
   for (const p of PARTS) p.preset?.(name);
-  if (name === "practice") setScorePage(true);
+  if (["practice", "perform"].includes(name)) {
+    for (const p of PARTS) p.preset?.("arrange");
+    toggleConsole(false);
+    setScorePage(true);
+  }
   buildLanes();
   applying = false;
   S.preset = name;
@@ -38,6 +47,20 @@ export function renderPresets() {
 export function initPresets() {
   $("#presets").innerHTML = PRESETS.map(([id, name, tip]) => `<button data-preset="${id}" title="${tip}">${name}</button>`).join("");
   $("#presets").onclick = (e) => { const p = e.target.closest("[data-preset]")?.dataset.preset; if (p) applyPreset(p); };
+  const main = document.createElement("span");
+  main.className = "seg";
+  main.innerHTML = '<button data-main="tracks">音轨</button><button data-main="score">谱面</button><button data-main="back">退出演出</button>';
+  $("#presets").after(main);
+  main.onclick = (e) => {
+    const action = e.target.dataset.main;
+    if (action === "back") {
+      const saved = previous;
+      applyPreset(saved?.preset || "arrange");
+      setScorePage(!!saved?.page);
+      if (saved?.lower === "console") toggleConsole(true);
+      if (saved?.lower === "editor") for (const p of PARTS) p.preset?.("proof");
+    } else if (action) setScorePage(action === "score");
+  };
   // a pane opened or closed by hand: the layout is no longer the preset's
-  window.addEventListener("ds:layout", () => { if (!applying && S.preset) { S.preset = null; renderPresets(); } });
+
 }

@@ -464,3 +464,17 @@ body.view-library #library { display: block; }
    things) */
 @media (max-width: 1500px) { #toolbar { gap: 10px; } #toolbar .txt, #preptext { display: none; } #prepbar { width: 70px; } #songtitle { max-width: 130px; } .verpick select { max-width: 130px; } }
 @media (max-width: 1180px) { #songtitle, #loopinfo, #lcd .lcdsub { display: none; } }
+
+/* The expanded score occupies the main region; lower tools keep their own space. */
+#scorepanel.page { position: relative; left: auto; right: auto; z-index: auto; box-shadow: none; flex: 1; min-height: 0; }
+.performing #review, .performing #review-toggle, .performing #export-revised, .performing #process-toggle,
+.performing #lowerzone, .performing #scoresecs, .performing #scoreloopinfo,
+.performing #scorepanel [data-minus], .performing #scorepanel [data-a=page],
+.performing #scoreinfo { display: none !important; }
+[data-main=back] { display: none; }
+.performing [data-main=back] { display: inline-flex; }
+.performing #scorebody { touch-action: pan-y pinch-zoom; }
+@media (pointer: coarse) {
+  .performing button, .performing select, .performing label { min-height: 44px; }
+  .performing #toolbar, .performing .shead { flex-wrap: wrap; height: auto; }
+}

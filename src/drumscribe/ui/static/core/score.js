@@ -40,7 +40,8 @@ export async function verovio() {
 export function toggleScore(force) {
   const el = $("#scorepanel");
   const open = force === undefined ? el.hidden : force;
-  if (open && el.hidden) paneOpening("score");
+  if (S.scorePage && force === undefined) { $("#scoreinner").focus(); return; }
+  if (open && el.hidden && !S.scorePage) paneOpening("score");
   el.hidden = !open;
   if (el.hidden && S.scorePage) setScorePage(false);
   $("#score-toggle").classList.toggle("on", !el.hidden);
@@ -448,18 +449,23 @@ async function refit() {
 export function placeScorePage() {
   const el = $("#scorepanel");
   if (!S.scorePage) { el.style.top = el.style.bottom = ""; return; }
-  const top = $("#toolbar").getBoundingClientRect().bottom, bottom = $("#statusbar").getBoundingClientRect().top;
-  el.style.top = `${Math.round(top)}px`;
-  el.style.bottom = `${Math.round(window.innerHeight - bottom)}px`;
+  el.style.top = el.style.bottom = "";
 }
 
 export async function setScorePage(on) {
   S.scorePage = on;
   $("#scorepanel").classList.toggle("page", on);
   $("#scorepanel [data-a=page]").classList.toggle("on", on);
-  $("#scorepanel [data-a=page]").innerHTML = `${icon(on ? "shrink" : "expand")} ${on ? "退出大谱面" : "大谱面"}`;
+  $("#scorepanel [data-a=page]").innerHTML = `${icon(on ? "shrink" : "expand")} ${on ? "还原谱面" : "展开谱面"}`;
+  const panel = $("#scorepanel");
+  $(on ? "#mainpane" : "#lowerzone").insertBefore(panel, $(on ? "#lowerzone" : "#console"));
+  $("#lanes").hidden = on;
+  $("#overview").style.display = on ? "none" : "";
+  $("#score-toggle").textContent = on ? "谱面 · 主区域" : "谱面";
   placeScorePage();
-  if (on && !scoreOpen()) { toggleScore(true); return; } // loads and renders in rows
+  if (on && !scoreOpen()) toggleScore(true);
+  if (!on && scoreOpen()) paneOpening("score");
+  placeTabs();
   if (S.score?.ready) {
     const tk = await verovio();
     S.score.lastPos = null;
@@ -537,6 +543,7 @@ export function initScore() {
   // click a spot in the score: the playhead jumps there
   // drag across bars: they become the loop (whole bars, as on the ruler); Shift+click a bar: stretch the loop to it
   $("#scoreinner").addEventListener("mousedown", (e) => {
+    if (S.preset === "perform") return;
     if (e.button !== 0 || !S.score?.ready || !S.score.measures.length) return;
     // preventDefault below preserves the old control's focus. Explicitly move it
     // to the score so Space cannot stay with a dropdown or a text field.
@@ -577,6 +584,7 @@ export function initScore() {
     e.preventDefault();
   });
   $("#scoreinner").addEventListener("click", (e) => {
+    if (S.preset === "perform") return;
     if (!S.score?.ready || !S.score.measures.length) return;
     if (S.score.dragged) { S.score.dragged = false; return; }
     if (e.shiftKey) { // stretch the loop (or start one at the playhead's bar) to the clicked bar
@@ -595,7 +603,7 @@ export function initScore() {
     updateScore(true);
   });
   // double-click a note: edit it (the part opens its editor there)
-  $("#scoreinner").addEventListener("dblclick", (e) => scoreNote(e, true));
+  $("#scoreinner").addEventListener("dblclick", (e) => { if (S.preset !== "perform") scoreNote(e, true); });
   // scrolling the score by hand pauses following for a moment; on one line any wheel direction scrolls sideways
   body.addEventListener("wheel", (e) => {
     e.stopPropagation();
@@ -606,6 +614,14 @@ export function initScore() {
     if (S.score) S.score.manualUntil = performance.now() + 2500;
   }, { passive: false });
   // rows follow the window's width: engraved again once resizing stops
+  let observedWidth = 0;
+  new ResizeObserver(() => {
+    const width = body.clientWidth;
+    if (!S.scorePage || !S.score?.ready || width === observedWidth) return;
+    observedWidth = width;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(async () => { if (S.scorePage && S.score?.ready) renderScore(await verovio()); }, 100);
+  }).observe(body);
   let resizeTimer = null;
   window.addEventListener("resize", () => {
     placeScorePage();
