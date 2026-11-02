@@ -318,7 +318,7 @@ def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str
                     f'<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>'
                     f"<per-minute>{bpm}</per-minute></metronome></direction-type><sound tempo=\"{bpm}\"/></direction>")
         if k in marks:
-            head += (f'<direction placement="above"><direction-type><rehearsal>{escape(marks[k])}</rehearsal>'
+            head += (f'<direction placement="above"><direction-type><rehearsal enclosure="rectangle">{escape(marks[k])}</rehearsal>'
                      f"</direction-type></direction>")
         body = _xml_voice_bar(bar, 1, full) + [f"<backup><duration>{DIV * n}</duration></backup>"] + _xml_voice_bar(bar, 2, full)
         implicit = ' implicit="yes"' if pickup else ""
