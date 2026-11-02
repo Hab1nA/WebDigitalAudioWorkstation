@@ -46,6 +46,22 @@ def song_tempo(song_dir: Path, tr: Transcription, beats_per_bar: int | None = No
     return tempo.build(tr.beats, tr.downbeats, hits, _audio_seconds(song_dir, tr), beats_per_bar=beats_per_bar)
 
 
+def _bars_with_subdivisions(tempo_bars: list[dict], drum_bars: list[dict]) -> list[dict]:
+    """Keep the song's complete beat map; drums supply only per-beat editing subdivisions.
+
+    The quantizer's last bar can be a partial bar. Replacing a tempo bar with it would
+    drop the remaining beats until the next bar, silencing the metronome there.
+    """
+    result = []
+    for i, bar in enumerate(tempo_bars):
+        merged = dict(bar)
+        if i < len(drum_bars):
+            subdivisions = drum_bars[i].get("subdivs", [])
+            merged["subdivs"] = (subdivisions + [0] * len(bar["beats"]))[:len(bar["beats"])]
+        result.append(merged)
+    return result
+
+
 def song_payload(song_dir: Path) -> dict:
     """Everything the viewer draws: the song (audio, bars over the whole song from its tempo map, the edit log) and
     the drum part (the active version's base with its edit log replayed on top)."""
@@ -56,8 +72,7 @@ def song_payload(song_dir: Path) -> dict:
     tm = song_tempo(song_dir, tr, state["beats_per_bar"], detected.hits)
     drums = view.payload(song_dir, base, tr, info, state, tm, detected)
     drum_bars, drum_end, hint = drums.pop("drum_bars"), drums.pop("drum_end"), drums.pop("tempo_hint")
-    # the tempo map's bars, with the drum quantizer's subdivisions where the drums reach (the drum bars are a prefix)
-    bar_list = drum_bars + tm.bar_list()[len(drum_bars):]
+    bar_list = _bars_with_subdivisions(tm.bar_list(), drum_bars)
     grid = {k: v for k, v in state.items() if k not in ("reviewed", "model")}
     marks = editlog.markers(editlog.load_tempo(song_dir), [b["start"] for b in bar_list])
     return {
