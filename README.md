@@ -48,6 +48,7 @@ MIDI 保留音频时间起点；跨越音频起点的弱起拍允许负的网格
 验证结果见 [网格对比报告](docs/grid-benchmark.md)。
 
 ## 文档
+- [docs/viewer.md](docs/viewer.md) — 界面说明；[docs/band-room.md](docs/band-room.md) — 乐队房间（每人手机上跟着看自己的声部）
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图
 - [docs/benchmark-findings.md](docs/benchmark-findings.md) — Benchmark 第一轮问题归纳（3 首手扒谱）
 - [docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲详细分析（`python -m drumscribe.dev.benchmark`）

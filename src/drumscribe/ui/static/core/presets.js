@@ -12,7 +12,7 @@ import { buildLanes, setFolder } from "./timeline.js";
 export const PRESETS = [["arrange", "总览", "查看歌曲与分轨"],
   ["proof", "编辑", "编辑音符与待确认"],
   ["practice", "练习", "看谱、循环、变速与调音"],
-  ["perform", "演出", "触屏看谱（本地播放，尚未接入同步）"]];
+  ["perform", "演出", "触屏看谱（这台设备自己播放）。要让乐队每人在自己的手机 / 平板上跟着看：「房间」"]];
 let previous = null;
 
 let applying = false;

@@ -1,0 +1,337 @@
+"""MusicXML helpers for band parts (ui/band.py): read a score, write its repeats out, measure it, pick one part.
+
+A band member's score (Guitar Pro / MuseScore / MusicXML, converted to MusicXML) is shown in the follow view
+(ui/static/follow.js) against the song's timeline. The timeline is linear, so the score is too: repeats, voltas and
+D.C. / D.S. / Coda / Fine jumps are written out in playing order ("unrolled"), measure k of the result being the k-th
+bar played. The structure (barlines, jumps, lengths) is read from the first part; every part is rebuilt in that order.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MAX_MEASURES = 4000  # a malformed repeat structure must not loop forever
+
+
+def read(path: Path) -> ET.Element:
+    """The <score-partwise> root of a .musicxml / .xml / compressed .mxl file."""
+    if path.suffix.lower() == ".mxl":
+        with zipfile.ZipFile(path) as z:
+            root = None
+            if "META-INF/container.xml" in z.namelist():
+                c = ET.fromstring(z.read("META-INF/container.xml"))
+                rf = c.find(".//{*}rootfile")
+                root = rf.get("full-path") if rf is not None else None
+            if not root:
+                root = next(n for n in z.namelist() if n.lower().endswith((".musicxml", ".xml")) and not n.startswith("META-INF"))
+            data = z.read(root)
+    else:
+        data = path.read_bytes()
+    el = ET.fromstring(data)
+    if el.tag.endswith("score-timewise"):
+        raise ValueError("只支持 partwise 的 MusicXML（MuseScore、Guitar Pro 导出的都是）")
+    if not el.tag.endswith("score-partwise"):
+        raise ValueError("不是 MusicXML 文件")
+    return el
+
+
+def write(root: ET.Element, path: Path) -> None:
+    path.write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8"))
+
+
+def part_list(root: ET.Element) -> list[dict]:
+    """[{id, name}] of the score's parts, in score order."""
+    out = []
+    for sp in root.iter("score-part"):
+        name = (sp.findtext("part-name") or "").strip() or (sp.findtext("part-abbreviation") or "").strip()
+        out.append({"id": sp.get("id"), "name": name or sp.get("id")})
+    return out
+
+
+def only_part(root: ET.Element, part_id: str) -> ET.Element:
+    """A copy of the score with just one part (and none of the part groups)."""
+    r = copy.deepcopy(root)
+    pl = r.find("part-list")
+    if pl is not None:
+        for el in list(pl):
+            if el.tag == "part-group" or (el.tag == "score-part" and el.get("id") != part_id):
+                pl.remove(el)
+    for p in r.findall("part"):
+        if p.get("id") != part_id:
+            r.remove(p)
+    if r.find("part") is None:
+        raise KeyError(part_id)
+    return r
+
+
+# ------------------------------------------------------------------ structure of one measure
+
+
+@dataclass
+class Measure:
+    length: float = 0.0  # quarter notes, from the notes in it (the longest voice)
+    time_q: float = 4.0  # the time signature in force, in quarter notes per bar
+    implicit: bool = False  # MusicXML's implicit="yes": a pickup / an incomplete bar not counted
+    forward: bool = False  # a forward repeat at its start
+    backward: int = 0  # a backward repeat at its end: how many times the section is played (0: none)
+    volta: frozenset[int] | None = None  # the endings it belongs to (1., 2. ...)
+    volta_group: int = -1
+    segno: bool = False
+    coda: bool = False  # the coda (the jump's target)
+    tocoda: bool = False  # "To Coda": after a D.C. / D.S. jump, go to the coda at the end of this bar
+    dacapo: bool = False
+    dalsegno: bool = False
+    fine: bool = False
+    words: list[str] = field(default_factory=list)
+
+
+def _int(s: str | None, default: int) -> int:
+    try:
+        return int(float(s)) if s is not None else default
+    except ValueError:
+        return default
+
+
+def measures(part: ET.Element) -> list[Measure]:
+    """The structure of every measure of a part (lengths from its notes; repeats, endings and jumps)."""
+    out: list[Measure] = []
+    divisions, time_q = 1, 4.0
+    volta: frozenset[int] | None = None
+    group, in_group = -1, False
+    for m in part.findall("measure"):
+        info = Measure(implicit=m.get("implicit") == "yes")
+        for a in m.findall("attributes"):
+            divisions = _int(a.findtext("divisions"), divisions) or divisions
+            t = a.find("time")
+            if t is not None and t.findtext("beats") and t.findtext("beat-type"):
+                try:
+                    beats = sum(float(x) for x in t.findtext("beats").split("+"))
+                    time_q = beats * 4 / float(t.findtext("beat-type"))
+                except ValueError:
+                    pass
+        info.time_q = time_q
+        # length: walk the voices (backup / forward move the cursor; chord notes do not advance it)
+        pos = longest = 0
+        for el in m:
+            if el.tag == "note":
+                if el.find("chord") is not None or el.find("grace") is not None:
+                    continue
+                pos += _int(el.findtext("duration"), 0)
+            elif el.tag == "backup":
+                pos -= _int(el.findtext("duration"), 0)
+            elif el.tag == "forward":
+                pos += _int(el.findtext("duration"), 0)
+            longest = max(longest, pos)
+        info.length = longest / divisions if longest else time_q
+        # barlines: repeats and endings
+        starts_volta = None
+        stops_volta = False
+        for b in m.findall("barline"):
+            r = b.find("repeat")
+            if r is not None:
+                if r.get("direction") == "forward":
+                    info.forward = True
+                elif r.get("direction") == "backward":
+                    info.backward = max(2, _int(r.get("times"), 2))
+            e = b.find("ending")
+            if e is not None:
+                kind = e.get("type")
+                if kind == "start":
+                    nums = frozenset(int(x) for x in re.findall(r"\d+", e.get("number") or "1")) or frozenset({1})
+                    starts_volta = nums
+                elif kind in ("stop", "discontinue"):
+                    stops_volta = True
+        if starts_volta is not None:
+            if not in_group:
+                group += 1
+                in_group = True
+            volta = starts_volta
+        info.volta = volta
+        info.volta_group = group if volta is not None else -1
+        if volta is None:
+            in_group = False
+        if stops_volta:
+            volta = None
+        # jumps: <sound> attributes (what MuseScore / Guitar Pro export), else the marks' own glyphs and words
+        for s in m.iter("sound"):
+            info.segno |= s.get("segno") is not None
+            info.coda |= s.get("coda") is not None
+            info.tocoda |= s.get("tocoda") is not None
+            info.dacapo |= s.get("dacapo") == "yes"
+            info.dalsegno |= s.get("dalsegno") is not None
+            info.fine |= s.get("fine") is not None
+        info.words = [w.text.strip() for w in m.iter("words") if w.text and w.text.strip()]
+        text = " ".join(info.words).lower()
+        has_sound = any(s.attrib.keys() & {"segno", "coda", "tocoda", "dacapo", "dalsegno", "fine"} for s in m.iter("sound"))
+        if not has_sound:
+            if re.search(r"\bto\s+coda\b", text):
+                info.tocoda = True
+            elif any(True for _ in m.iter("coda")):
+                info.coda = True
+            if any(True for _ in m.iter("segno")):
+                info.segno = True
+            if re.search(r"\bd\.?\s*c\.?(\s|$)|da\s+capo", text):
+                info.dacapo = True
+            if re.search(r"\bd\.?\s*s\.?(\s|$)|dal\s+segno", text):
+                info.dalsegno = True
+            if re.search(r"\bfine\b", text):
+                info.fine = True
+        out.append(info)
+    return out
+
+
+def play_order(ms: list[Measure]) -> list[int]:
+    """The measures in the order they are played. Repeats are played their number of times, each ending on its
+    pass; after a D.C. / D.S. jump repeats are not taken again (the common convention, MuseScore's default) and
+    the last ending of each group is played; To Coda and Fine apply only after the jump."""
+    n = len(ms)
+    if not n:
+        return []
+    group_last = {}
+    for m in ms:
+        if m.volta is not None:
+            group_last[m.volta_group] = max(group_last.get(m.volta_group, 0), max(m.volta))
+    segno = next((i for i, m in enumerate(ms) if m.segno), 0)
+    order: list[int] = []
+    i, rep_start, pass_no, jumped, by_repeat = 0, 0, 1, False, False
+    counts: dict[int, int] = {}
+    prev_volta = False
+    while i < n and len(order) < MAX_MEASURES:
+        m = ms[i]
+        if m.forward and not by_repeat:
+            rep_start, pass_no = i, 1
+        by_repeat = False
+        if m.volta is not None:
+            take = group_last[m.volta_group] in m.volta if jumped else pass_no in m.volta
+            if not take:
+                i += 1
+                continue
+        elif prev_volta:
+            pass_no = 1  # past the endings: a new section
+        prev_volta = m.volta is not None
+        order.append(i)
+        if jumped and m.fine:
+            break
+        if jumped and m.tocoda:
+            coda = next((k for k in range(i + 1, n) if ms[k].coda), None)
+            if coda is not None:
+                i = coda
+                continue
+        if m.backward and not jumped:
+            counts[i] = counts.get(i, 0) + 1
+            if counts[i] < m.backward:
+                pass_no += 1
+                i, by_repeat, prev_volta = rep_start, True, False
+                continue
+            counts[i] = 0
+            rep_start = i + 1
+            if i + 1 < n and ms[i + 1].volta is None:
+                pass_no = 1
+        if (m.dacapo or m.dalsegno) and not jumped:
+            jumped = True
+            i = 0 if m.dacapo else segno
+            rep_start, pass_no, prev_volta = i, 1, False
+            continue
+        i += 1
+    return order
+
+
+# ------------------------------------------------------------------ unroll
+
+
+_JUMP_ATTRS = ("segno", "coda", "tocoda", "dacapo", "dalsegno", "fine")
+
+
+def _attrs_state(part: ET.Element) -> list[dict[str, ET.Element]]:
+    """Per measure: the key / time / clef elements in force at its start (after its own <attributes>)."""
+    state: dict[str, ET.Element] = {}
+    out = []
+    for m in part.findall("measure"):
+        for a in m.findall("attributes"):
+            for tag in ("key", "time", "clef", "staves", "staff-details", "transpose"):
+                for el in a.findall(tag):
+                    k = tag if tag not in ("clef", "staff-details") else f"{tag}:{el.get('number', '1')}"
+                    state[k] = el
+        out.append(dict(state))
+    return out
+
+
+_JUMP_WORDS = re.compile(r"^\s*(d\.?\s*[cs]\.?|da\s+capo|dal\s+segno|to\s+coda|fine)\b", re.I)
+
+
+def _is_jump_mark(direction: ET.Element) -> bool:
+    """A direction that is only a jump mark: segno / coda glyphs or jump words, and nothing else (no rehearsal mark,
+    tempo, dynamics)."""
+    kinds = [el for dt in direction.findall("direction-type") for el in dt]
+    if not kinds:
+        return False
+    for el in kinds:
+        if el.tag in ("segno", "coda"):
+            continue
+        if el.tag == "words" and el.text and _JUMP_WORDS.match(el.text):
+            continue
+        return False
+    return True
+
+
+def unroll(root: ET.Element) -> tuple[ET.Element, list[Measure], list[int]]:
+    """The score written out in playing order: (new root, the measures' structure in the new order, the source
+    measure index of each). Repeat barlines, endings and jump marks are taken off the copies (the bars are written
+    out); a bar that follows a jump gets the key / time / clef in force where it came from, if they differ."""
+    parts = root.findall("part")
+    if not parts:
+        raise ValueError("谱里没有声部")
+    ms = measures(parts[0])
+    order = play_order(ms)
+    starts_short = pickup([ms[i] for i in order])
+    r = copy.deepcopy(root)
+    for src, dst in zip(parts, r.findall("part")):
+        src_ms = src.findall("measure")
+        states = _attrs_state(src)
+        for old in dst.findall("measure"):
+            dst.remove(old)
+        prev = None
+        for k, i in enumerate(order):
+            if i >= len(src_ms):
+                continue
+            m = copy.deepcopy(src_ms[i])
+            m.set("number", str(k + (0 if starts_short else 1)))  # a pickup is bar 0
+            if k > 0:
+                m.attrib.pop("implicit", None)
+            for b in list(m.findall("barline")):
+                for el in list(b):
+                    if el.tag in ("repeat", "ending"):
+                        b.remove(el)
+                if not [el for el in b if el.tag != "bar-style"]:
+                    m.remove(b)
+            for s in m.iter("sound"):
+                for a in _JUMP_ATTRS:
+                    s.attrib.pop(a, None)
+            # the jump marks themselves (segno, coda, "D.S. al Coda", "To Coda", "Fine"): already played out
+            for d in list(m.findall("direction")):
+                if _is_jump_mark(d):
+                    m.remove(d)
+            # a bar reached by a jump: restate what changed (key / time / clef) since the previous bar played
+            if prev is not None and i != prev + 1:
+                want, had = states[i], states[prev]
+                own = {el.tag for a in m.findall("attributes") for el in a}
+                missing = [el for key, el in want.items() if had.get(key) is not el and key.split(":")[0] not in own]
+                if missing:
+                    a = ET.Element("attributes")
+                    order_tags = ["key", "time", "staves", "clef", "staff-details", "transpose"]
+                    for el in sorted(missing, key=lambda e: order_tags.index(e.tag)):
+                        a.append(copy.deepcopy(el))
+                    m.insert(0, a)
+            dst.append(m)
+            prev = i
+    return r, [ms[i] for i in order], order
+
+
+def pickup(ms: list[Measure]) -> bool:
+    """Does the (unrolled) score start with a pickup bar: implicit, or shorter than its time signature?"""
+    return bool(ms) and len(ms) > 1 and (ms[0].implicit or ms[0].length < ms[0].time_q - 1e-6)

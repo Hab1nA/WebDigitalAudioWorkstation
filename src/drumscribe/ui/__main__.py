@@ -37,10 +37,16 @@ def main() -> None:
     os.environ["DRUMSCRIBE_LIBRARY"] = str(paths.WORK)
     print(f"曲目库：{paths.WORK}" + ("" if paths.WORK_FROM == "default" else f"（来自 {paths.WORK_FROM}）"), flush=True)
 
+    os.environ["DRUMSCRIBE_HOST"], os.environ["DRUMSCRIBE_PORT"] = args.host, str(args.port)
     import uvicorn
 
+    from . import room
     from .server import app
 
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        urls = room.join_urls()
+        print(f"乐队房间：其他设备打开 {urls[0] if urls else f'http://<这台电脑的地址>:{args.port}/follow'} 看谱（只读）", flush=True)
+        print(f"  在别的电脑上控制（master）：在地址后加 ?token={room.token()}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port)
 
 

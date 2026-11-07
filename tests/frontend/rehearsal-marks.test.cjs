@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const verovio = require('../../src/drumscribe/ui/static/vendor/verovio-toolkit-wasm.js');
 const ready = new Promise(resolve => { if (verovio.module.calledRun) resolve(); else verovio.module.onRuntimeInitialized = resolve; });
-const source = fs.readFileSync('src/drumscribe/ui/static/core/score.js', 'utf8');
+const source = fs.readFileSync('src/drumscribe/ui/static/core/engrave.js', 'utf8');
 const start = source.indexOf('export function prepareScoreXml(');
 const end = source.indexOf('\n// Drum noteheads', start);
 const context = vm.createContext({});

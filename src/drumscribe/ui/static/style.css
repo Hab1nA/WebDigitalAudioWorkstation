@@ -430,6 +430,36 @@ body.view-library #library { display: block; }
   overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); font-size: var(--fs-s); }
 #procpanel[hidden] { display: none; }
+/* the band room (core/room.js) */
+#room-toggle b { margin-left: 4px; font-size: var(--fs-xs); color: var(--ok); }
+#room-toggle b:empty { display: none; }
+#room-toggle.live { border-color: var(--ok); }
+#roompanel { position: fixed; top: 46px; right: 16px; z-index: 40; width: 460px; max-width: calc(100vw - 32px); max-height: calc(100vh - 120px);
+  overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); font-size: var(--fs-s); }
+#roompanel[hidden] { display: none; }
+#roompanel.busy { opacity: 0.6; pointer-events: none; }
+#roompanel h3 { margin: 0 0 8px; font-size: var(--fs); }
+#roompanel h3 small { color: var(--muted); font-weight: normal; margin-left: 8px; }
+#roompanel h4 { margin: 14px 0 6px; font-size: var(--fs-s); color: var(--muted); font-weight: 600; }
+#roompanel p { margin: 6px 0; }
+#roompanel .muted { color: var(--muted); }
+#roompanel .warn { color: var(--wrong); }
+#roompanel a { color: var(--accent); }
+#roompanel code { font-size: var(--fs-xs); background: var(--bg); padding: 1px 4px; border-radius: 3px; user-select: all; }
+#roompanel .sync { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
+#roompanel .sync .muted { display: block; margin-left: 22px; font-size: var(--fs-xs); }
+#roompanel .join { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+#roompanel .join .qr { width: 132px; height: 132px; flex: 0 0 auto; border-radius: 4px; image-rendering: pixelated; }
+#roompanel .join .url { font: 600 var(--fs-l) ui-monospace, Menlo, monospace; margin: 4px 0; user-select: all; word-break: break-all; }
+#roompanel .whos { display: flex; flex-wrap: wrap; gap: 6px; }
+#roompanel .who { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; }
+#roompanel .bandfile { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 6px; background: var(--panel); }
+#roompanel .bf-head { display: flex; gap: 8px; align-items: baseline; }
+#roompanel .bf-head .muted { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+#roompanel .bandfile label { display: block; margin-top: 6px; }
+#roompanel .bandfile input[type=number] { width: 60px; }
+#roompanel .tok { margin-top: 14px; font-size: var(--fs-xs); }
 #procpanel h3 { margin: 0 0 8px; font-size: var(--fs); }
 #procpanel h3 small { color: var(--muted); font-weight: normal; margin-left: 8px; }
 #procpanel table { width: 100%; border-collapse: collapse; }

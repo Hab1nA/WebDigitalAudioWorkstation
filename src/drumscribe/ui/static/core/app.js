@@ -6,6 +6,7 @@ import { lowerPref, placeTabs, registerPane } from "./lower.js";
 import { installPartTracks, PARTS } from "./parts.js";
 import { initPresets, leavePerform } from "./presets.js";
 import { initProcess, refreshProcess } from "./process.js";
+import { initRoom, roomSongChanged } from "./room.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
 import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
@@ -57,6 +58,7 @@ export async function loadSong(id, { keepView = false } = {}) {
   if (scoreOpen()) loadScore();
   watchImport(id);
   refreshProcess();
+  roomSongChanged();
 }
 
 // While steps of this song are queued or running (an import, or a re-run from the 「处理」 panel): say so, and reload
@@ -150,6 +152,7 @@ export function init() {
   $("#redo").onclick = () => redoEdit();
   $("#to-library").onclick = () => { location.hash = "library"; };
   initProcess();
+  initRoom();
   $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
   $("#tour-again").onclick = () => { $("#keyshelp").hidden = true; showTour(true); };
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#keyshelp, #keys-help")) $("#keyshelp").hidden = true; });

@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core import editlog, ingest, paths, steps
 from ..parts.drums import api as drums_api
-from . import data, jobs
+from . import band, data, jobs, room
 from .common import cache as _cache, song_dir as _song_dir, stretched as _stretched
 
 STATIC = Path(__file__).parent / "static"
@@ -41,6 +41,28 @@ app = FastAPI(title="drumscribe viewer")
 # viewer on another computer). Audio and range requests are left as they are (Starlette's exclusions)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 app.include_router(drums_api.router)  # the drum part's routes; parts are mounted before the static files
+app.include_router(band.router)  # band members' own scores, and what the follow view loads for a song
+app.include_router(room.router)  # the band room: shared playback position (room.py)
+
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def _remote_read_only(request: Request, call_next):
+    """Other devices on the network (--host 0.0.0.0: the band's phones) may look but not change anything: a request
+    that writes needs to come from this computer or carry the room token (room.py), as the full viewer opened with
+    ?token=… does."""
+    if request.method in WRITE_METHODS and not room.is_master(request.client.host if request.client else None,
+                                                               room.request_token(request)):
+        return Response('{"detail":"其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）"}', status_code=403,
+                        media_type="application/json")
+    return await call_next(request)
+
+
+@app.get("/follow")
+def follow_page():
+    """The follow view (static/follow.html): a read-only score for phones and tablets, following the room."""
+    return FileResponse(STATIC / "follow.html", headers={"Cache-Control": "no-cache"})
 
 
 def _source(song_id: str, src: str) -> Path:

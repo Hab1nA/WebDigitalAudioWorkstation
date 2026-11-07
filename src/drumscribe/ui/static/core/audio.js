@@ -428,7 +428,11 @@ export async function play() {
   A.timer = setInterval(schedule, 40);
   schedule();
   renderTransport();
+  transportChanged();
 }
+
+// playback started / stopped / moved: the band room (room.js) passes it on to the follow views
+export function transportChanged() { window.dispatchEvent(new Event("drumscribe:transport")); }
 
 export function stop() {
   const A = S.audio;
@@ -441,6 +445,7 @@ export function stop() {
   S.playing = false;
   renderTransport();
   redraw();
+  transportChanged();
   // something waiting for playback to end (a song refresh after its import finished); seek / restart play again at once
   if (S.afterStop) setTimeout(() => {
     if (S.playing || S.pending || !S.afterStop) return;
@@ -459,7 +464,7 @@ export function seek(t) {
   const v = viewSec(); // off screen (|<, Home, a score click): bring the timeline there too, as playback-follow does
   if (S.pos < S.t0 || S.pos > S.t0 + v) S.t0 = Math.max(0, S.pos - v * 0.15);
   updateClock();
-  if (was) play(); else redraw();
+  if (was) play(); else { redraw(); transportChanged(); }
 }
 
 // lookahead scheduler for synthesized voices and the metronome, aware of loop wrap-around

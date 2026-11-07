@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../../src/drumscribe/ui/static/core/score.js'), 'utf8');
+const engrave = fs.readFileSync(path.join(__dirname, '../../src/drumscribe/ui/static/core/engrave.js'), 'utf8');
 
 function harness() {
   const elements = new Map();
@@ -36,6 +37,7 @@ function harness() {
     renderTransport() {}, redraw() {}, sections: () => [],
     document: { querySelectorAll: () => [] }, barAt: () => 1,
     icon: () => '', seek: (t) => { S.pos = t; }, viewSec: () => 10 });
+  vm.runInContext(engrave.replace(/\bexport /g, ''), context);
   vm.runInContext(source.replace(/^import .*;\n/gm, '').replace(/\bexport /g, ''), context);
   // Register the actual production drag handler without initializing unrelated controls.
   const start = source.indexOf('  $("#scoreinner").addEventListener("mousedown"');

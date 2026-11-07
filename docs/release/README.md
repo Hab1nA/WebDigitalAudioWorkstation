@@ -40,8 +40,11 @@ https://github.com/CPJKU/beat_this/issues/20 里给了镜像。下载 `final0`�
 ```bash
 .venv/bin/python -m drumscribe.ui                     # 打开 http://127.0.0.1:8765
 .venv/bin/python -m drumscribe.ui --library ~/曲目库    # 曲目放到别的文件夹（会被记住）
-.venv/bin/python -m drumscribe.ui --host 0.0.0.0      # 让同一网络里的其他电脑也能打开
+.venv/bin/python -m drumscribe.ui --host 0.0.0.0      # 让同一网络里的其他电脑也能打开（只能看，不能改）
 ```
+
+**乐队一起看谱**：用 `--host 0.0.0.0` 启动，在歌里点工具栏「房间」，乐队成员扫码在手机 / 平板上看自己的声部，
+光标跟着你的播放走；每人的谱可以导入 Guitar Pro / MuseScore / MusicXML。见 [docs/band-room.md](docs/band-room.md)。
 
 在网页上「导入」一首歌（mp3 / m4a / flac / wav …）。拍点几十秒就好，可以先练；分轨和鼓谱在后台排队处理，
 顶栏的「⚙ 处理」可以看进度。界面的详细说明见 [docs/viewer.md](docs/viewer.md)。
