@@ -53,11 +53,11 @@ export function afterDrumEdit(op) {
 export function setLabel(hit, label, invertTeach = false) {
   const teach = teachOn() !== invertTeach;
   if (S.sel.has(hit)) { S.reselect = [{ t: hit.t, label }]; S.reselectSoft = S.softSel; } // it stays selected
-  editOp({ op: "label", t: hit.t, family: hit.family, label, teach },
+  editOp({ op: "label", t: hit.t, family: hit.family, from: hit.label, label, teach },
     `${labelName(label)}${teach ? "（作为样本）" : "（只改这一下）"}`);
 }
 
-export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family }, "已删除"); }
+export function deleteHit(hit) { editOp({ op: "delete", t: hit.t, family: hit.family, label: hit.label }, "已删除"); }
 // add a kit piece at t: on the grid (or free) as it is, else the server snaps it to the nearest onset
 export function addHit(label, t, grid) { editOp({ op: "add", t, label, snap: !grid }, `已添加 ${labelName(label)}`); }
 export function openLabelMenu(hit, x, y) {
@@ -152,8 +152,8 @@ function batchOp(label) {
   // label = null: delete. Hits that already carry the label are left out (nothing to change).
   const teach = teachOn();
   const hits = [...S.sel].filter((h) => label === null || h.label !== label);
-  const items = hits.map((h) => label === null ? { op: "delete", t: h.t, family: h.family }
-    : { op: "label", t: h.t, family: h.family, label, teach });
+  const items = hits.map((h) => label === null ? { op: "delete", t: h.t, family: h.family, label: h.label }
+    : { op: "label", t: h.t, family: h.family, from: h.label, label, teach });
   const what = label === null ? `删除 ${hits.length} 个音` : `把 ${hits.length} 个音改成 ${names(label)}${teach ? "（作为样本）" : "（只改这些）"}`;
   return { items, what, run: () => editOp({ op: "batch", items }, `已${what}（一步，可撤销）`) };
 }

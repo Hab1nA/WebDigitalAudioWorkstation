@@ -43,6 +43,8 @@ just no longer sees the hit. Its "current judgement" (prior) stays the detector'
 family matches, so the model does not take it as "the detector said tom".
 """
 
+import math
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,6 +104,40 @@ class Work:
     taught: bool = False
     locked: bool = False
     prior: str | None = None  # label before the user first relabelled it (the song model's "current judgement")
+    seq: int = 0  # place in the replay's list (_Hits)
+    dead: bool = False  # deleted (_Hits drops it at the end)
+
+
+class _Hits:
+    """The replay's hits in list order (an add goes at the end, a delete is marked and dropped at the end, so `seq`
+    is the list order), bucketed by time: finding the hit an op names looks at the few hits within MATCH of it, not
+    at all of them (a whole edit log replays on every edit)."""
+
+    def __init__(self, works: list[Work]):
+        self.all: list[Work] = []
+        self.buckets: dict[int, list[Work]] = defaultdict(list)
+        for w in works:
+            self.add(w)
+
+    def add(self, w: Work) -> None:
+        w.seq = len(self.all)
+        self.all.append(w)
+        self.buckets[math.floor(w.time / MATCH)].append(w)
+
+    def retime(self, w: Work, t: float) -> None:
+        old = self.buckets[math.floor(w.time / MATCH)]
+        old[:] = [x for x in old if x is not w]
+        w.time = t
+        self.buckets[math.floor(t / MATCH)].append(w)
+
+    def near(self, t: float) -> list[Work]:
+        """The live hits that can be within MATCH of t (two buckets either side: float rounding at bucket edges), in
+        list order."""
+        k = math.floor(t / MATCH)
+        return sorted((w for b in range(k - 2, k + 3) for w in self.buckets.get(b, ()) if not w.dead), key=lambda w: w.seq)
+
+    def alive(self) -> list[Work]:
+        return [w for w in self.all if not w.dead]
 
 
 def _relabel(w: "Work", label: str, teach: bool) -> None:
@@ -112,47 +148,47 @@ def _relabel(w: "Work", label: str, teach: bool) -> None:
     w.taught = teach
 
 
-def _find(items: list[Work], t: float, family: str | None, taken: set[int] = frozenset(), label: str | None = None) -> int | None:
+def _find(hits: _Hits, t: float, family: str | None, taken: set[int] = frozenset(), label: str | None = None) -> Work | None:
+    """The hit of family F nearest to t (within MATCH, its seq not taken); on a tie the later one in the list, unless
+    the earlier one has the item's own label."""
     best, bd = None, MATCH
-    for i, w in enumerate(items):
+    for w in hits.near(t):
         d = abs(w.time - t)
-        if d <= bd and i not in taken and (family is None or family_of_label(w.label) == family):
-            if d == bd and best is not None and label and items[best].label == label != w.label:
+        if d <= bd and w.seq not in taken and (family is None or family_of_label(w.label) == family):
+            if d == bd and best is not None and label and best.label == label != w.label:
                 continue  # the hit with the item's own label wins a tie
-            best, bd = i, d
+            best, bd = w, d
     return best
 
 
-def _apply_at_once(items: list[Work], batch: list[dict]) -> int:
+def _apply_at_once(hits: _Hits, batch: list[dict]) -> int:
     """A batch with add / move items: every item finds its hit in the state before the batch (each hit at most
     once), then all of them apply. Returns the number of items whose hit is gone."""
     stale, taken, found = 0, set(), []
     for it in batch:
         own = it.get("label") if it["op"] == "delete" else it.get("from")
-        i = None if it["op"] == "add" else _find(items, it["t"], it.get("family"), taken, own)
-        if it["op"] != "add" and i is None:
+        w = None if it["op"] == "add" else _find(hits, it["t"], it.get("family"), taken, own)
+        if it["op"] != "add" and w is None:
             stale += 1
-        if i is not None:
-            taken.add(i)
-        found.append(i)
-    gone = set()
-    for it, i in zip(batch, found):
+        if w is not None:
+            taken.add(w.seq)
+        found.append(w)
+    for it, w in zip(batch, found):
         if it["op"] == "add":
-            items.append(Work(it["t"], it["label"], 90, 1.0, source="added", locked=True))
-        elif i is None:
+            hits.add(Work(it["t"], it["label"], 90, 1.0, source="added", locked=True))
+        elif w is None:
             continue
         elif it["op"] == "delete":
-            gone.add(i)
+            w.dead = True
         elif it["op"] == "move":
-            _move(items[i], it)
+            _move(hits, w, it)
         elif it["op"] == "label":
-            _relabel(items[i], it["label"], bool(it.get("teach")))
-    items[:] = [w for i, w in enumerate(items) if i not in gone]
+            _relabel(w, it["label"], bool(it.get("teach")))
     return stale
 
 
-def _move(w: Work, op: dict) -> None:
-    w.time = op["to"]
+def _move(hits: _Hits, w: Work, op: dict) -> None:
+    hits.retime(w, op["to"])
     w.source = "moved" if w.source in ("base", "imported") else w.source
     if "label" in op and op["label"] != w.label:  # dragged to another row
         _relabel(w, op["label"], bool(op.get("teach")))
@@ -165,8 +201,8 @@ def apply(song_dir: Path, base: Transcription, version: str | None = None) -> tu
     log = load(song_dir, version)  # the version's drum ops
     # imported notes are the user's own: locked, so the song model takes them as set, never as the detector's guess
     imported = version_base(song_dir, version)["kind"] == "import"
-    items = [Work(h.time, current_label(h), h.velocity, h.confidence, source="imported" if imported else "base",
-                  locked=imported) for h in base.hits]
+    work = _Hits([Work(h.time, current_label(h), h.velocity, h.confidence, source="imported" if imported else "base",
+                        locked=imported) for h in base.hits])
     grid = grid_state(load_tempo(song_dir))  # tempo x2 / half, bar lines, meter: shared by all versions
     stale = 0
     reviewed: list[dict] = []
@@ -177,7 +213,7 @@ def apply(song_dir: Path, base: Transcription, version: str | None = None) -> tu
     for op in ops:
         kind = op["op"]
         if kind == "batch":
-            stale += _apply_at_once(items, op["items"])
+            stale += _apply_at_once(work, op["items"])
             continue
         if kind == "grid":  # lives in the tempo log (core/editlog.py)
             continue
@@ -188,51 +224,52 @@ def apply(song_dir: Path, base: Transcription, version: str | None = None) -> tu
                     if not it.get("accept"):
                         continue
                     if it.get("action") == "add":
-                        items.append(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
+                        work.add(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
                         continue
-                    i = _find(items, it["t"], it.get("family"))
-                    if i is None:
+                    w = _find(work, it["t"], it.get("family"))
+                    if w is None:
                         stale += 1
                     elif it.get("action") == "delete":
-                        items.pop(i)
+                        w.dead = True
                     else:
-                        _relabel(items[i], it["label"], bool(it.get("teach")))
+                        _relabel(w, it["label"], bool(it.get("teach")))
                     continue
                 if it["kind"] in ADD_KINDS:
                     if it.get("accept"):
                         # "to": the flag's time snapped to the onset (the flag's own "t" identifies the decision)
-                        items.append(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
+                        work.add(Work(it.get("to", it["t"]), it["label"], 90, 1.0, source="added", locked=True))
                     continue
                 if it["kind"] in RELABEL_KINDS:
                     # a song-model suggestion: either way the answer becomes a sample (accept = the suggested label,
                     # reject = the label it has), so every decision teaches the model a positive or a negative
-                    i = _find(items, it["t"], it.get("family"))
-                    if i is None:
+                    w = _find(work, it["t"], it.get("family"))
+                    if w is None:
                         stale += 1
                     else:
-                        _relabel(items[i], it["label"] if it.get("accept") else items[i].label, True)
+                        _relabel(w, it["label"] if it.get("accept") else w.label, True)
                     continue
                 if not it.get("accept"):
                     continue
-                i = _find(items, it["t"], it.get("family"))
-                if i is None:
+                w = _find(work, it["t"], it.get("family"))
+                if w is None:
                     stale += 1
                 else:
-                    items.pop(i)
+                    w.dead = True
             continue
         if kind == "add":
-            items.append(Work(op["t"], op["label"], 90, 1.0, source="added", locked=True))
+            work.add(Work(op["t"], op["label"], 90, 1.0, source="added", locked=True))
             continue
-        i = _find(items, op["t"], op.get("family"))
-        if i is None:
+        w = _find(work, op["t"], op.get("family"))
+        if w is None:
             stale += 1
             continue
         if kind == "delete":
-            items.pop(i)
+            w.dead = True
         elif kind == "move":
-            _move(items[i], op)
+            _move(work, w, op)
         elif kind == "label":
-            _relabel(items[i], op["label"], bool(op.get("teach")))
+            _relabel(w, op["label"], bool(op.get("teach")))
+    items = work.alive()
     items.sort(key=lambda w: w.time)
 
     # an imported version gets no song-model suggestions: its labels are the file's, not the detector's guesses

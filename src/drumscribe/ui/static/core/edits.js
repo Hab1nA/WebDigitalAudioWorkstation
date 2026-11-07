@@ -12,15 +12,29 @@ import { tourStep } from "./tour.js";
 // Edit requests run one at a time, in click order: two quick edits can no longer have the first one's (older)
 // response land last and wipe out the second. A response for a song the user has since left is dropped.
 let editQueue = Promise.resolve();
+// The edits made while a request is on its way wait here and go together in the next one (POST /edits/many: each
+// still its own undo step, one payload for all), so a run of quick edits waits for one or two round trips, not one
+// each. Anything else queued (undo, a search) closes the batch: later edits go after it.
+let pending = null;
+// the score is engraved again once the edits pause, not after each of a run of them
+const SCORE_DELAY = 600;
+let scoreTimer = null;
 
 export function applyPayload(request, msg) {
-  // request: a function starting the fetch (queued), or an already-started promise
+  pending = null;
+  return enqueue(request, msg);
+}
+
+function enqueue(request, msg) {
+  // request: a function starting the fetch (queued), or an already-started promise; msg: text or a function for it
   const song = S.songId;
   const run = async () => {
     if (song !== S.songId) return;
     try {
       const payload = await (typeof request === "function" ? request() : request);
       if (song !== S.songId) return;
+      const errors = payload.edit_errors || [];
+      delete payload.edit_errors;
       const keepT0 = S.t0, keepPps = S.pps;
       S.song = payload;
       for (const p of PARTS) p.beforePayload?.(); // drop state tied to the old payload (hover, selection)
@@ -28,16 +42,20 @@ export function applyPayload(request, msg) {
       buildLanes();
       updateStatusLine();
       for (const p of PARTS) p.afterPayload?.();
-      if (msg) setStatus(msg + " · " + $("#status").textContent);
+      const text = typeof msg === "function" ? msg() : msg;
+      if (text) setStatus(text + " · " + $("#status").textContent);
+      if (errors.length) setStatus(`${errors.length} 处修改没有生效：${errors.join("；")}`);
       // the active version's score follows every edit; another version (switched, imported) brings its own score. An
       // imported version shows its original score only until it is edited (the server's default), unless the
       // original was picked by hand: the edit brings the active version's score in. A closed score (the editor took
       // the lower zone) is marked stale and loads again when it opens
       const byDefault = S.score?.source === "original" && S.scoreSource !== "original";
       const changed = S.score && (S.score.source === "transcription" || byDefault || S.score.version !== payload.versions?.active);
-      if (changed && scoreOpen()) loadScore({ reload: true });
-      else if (changed) S.score.stale = true;
-      else if (scoreOpen()) refreshScoreInfo();
+      if (changed) {
+        S.score.stale = true;
+        clearTimeout(scoreTimer);
+        scoreTimer = setTimeout(() => { if (scoreOpen() && S.score?.stale) loadScore({ reload: true }); }, SCORE_DELAY);
+      } else if (scoreOpen()) refreshScoreInfo();
     } catch (err) {
       if (song === S.songId) setStatus(`错误：${err.message}`);
     }
@@ -51,7 +69,16 @@ export function editOp(op, msg) {
   if (op.op !== "grid") tourStep(op.op === "review" ? "review" : "edit");
   for (const p of PARTS) p.beforeEdit?.();
   setStatus("处理中…");
-  return applyPayload(() => postJSON("/edits", op), msg).then(() => { for (const p of PARTS) p.afterEdit?.(op); });
+  if (!pending) {
+    const batch = (pending = { ops: [], msg: null });
+    batch.done = enqueue(() => {
+      if (pending === batch) pending = null; // its request starts: later edits make the next batch
+      return batch.ops.length === 1 ? postJSON("/edits", batch.ops[0]) : postJSON("/edits/many", { ops: batch.ops });
+    }, () => batch.ops.length > 1 ? `${batch.msg || "已修改"}（连同前面共 ${batch.ops.length} 处修改）` : batch.msg);
+  }
+  pending.ops.push(op);
+  pending.msg = msg;
+  return pending.done.then(() => { for (const p of PARTS) p.afterEdit?.(op); });
 }
 
 export function undoEdit() { for (const p of PARTS) p.beforeEdit?.(); applyPayload(() => postJSON("/edits/undo"), "已撤销"); }

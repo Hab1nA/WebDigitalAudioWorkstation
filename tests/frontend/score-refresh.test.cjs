@@ -7,17 +7,22 @@ const vm = require('node:vm');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '../../src/drumscribe/ui/static/core', f), 'utf8');
 
-// edits.js applyPayload with its imports stubbed: the score is open or closed, loadScore records its calls
+// edits.js with its imports stubbed: the score is open or closed, loadScore records its calls; the score's delayed
+// reload runs when the test flushes the timers; requests resolve when the test says so
 function edits(score, { open, picked } = {}) {
-  const calls = [];
+  const calls = [], timers = [], requests = [];
   const S = { songId: 'song', score, scoreSource: picked, t0: 0, pps: 100 };
   const context = vm.createContext({
-    S, PARTS: [], buildLanes() {}, updateStatusLine() {}, setStatus() {}, $: () => ({ textContent: '' }),
+    S, PARTS: [], buildLanes() {}, updateStatusLine() {}, setStatus() {}, tourStep() {}, $: () => ({ textContent: '' }),
     scoreOpen: () => open, loadScore: (o) => calls.push(['load', JSON.stringify(o)]), refreshScoreInfo: () => calls.push(['info']),
+    setTimeout: (f) => timers.push(f), clearTimeout: () => timers.splice(0),
+    postJSON: (url, body) => new Promise((resolve) => requests.push({ url, body: body === undefined ? undefined : JSON.parse(JSON.stringify(body)), resolve })),
   });
   vm.runInContext(read('edits.js').replace(/^import .*;\n/gm, '').replace(/\bexport /g, ''), context);
-  return { S, calls, apply: () => context.applyPayload(Promise.resolve({ versions: { active: 'v1' } })) };
+  return { S, calls, context, requests, flush: () => timers.splice(0).forEach((f) => f()),
+    apply: () => context.applyPayload(Promise.resolve({ versions: { active: 'v1' } })) };
 }
+const tick = () => new Promise((r) => setImmediate(r));
 
 test('an edit while the score is closed marks it stale instead of leaving it as it was', async () => {
   const { S, calls, apply } = edits({ songId: 'song', source: 'transcription', version: 'v1' }, { open: false });
@@ -28,10 +33,35 @@ test('an edit while the score is closed marks it stale instead of leaving it as 
 
 test('an open score follows the edit; an unedited import\'s default original gives way to the edited version', async () => {
   for (const source of ['transcription', 'original']) {
-    const { calls, apply } = edits({ songId: 'song', source, version: 'v1' }, { open: true });
+    const { calls, apply, flush } = edits({ songId: 'song', source, version: 'v1' }, { open: true });
     await apply();
+    await apply();
+    assert.deepEqual(calls, [], 'engraved once the edits pause, not after each');
+    flush();
     assert.deepEqual(calls, [['load', '{"reload":true}']], source);
   }
+});
+
+test('edits made while a request is on its way go together in the next request, each one its own op', async () => {
+  const { context, requests } = edits(null);
+  const op = (t) => ({ op: 'delete', t, family: 'snare' });
+  const done = [context.editOp(op(1), 'a')];
+  await tick();
+  assert.deepEqual(requests.map((r) => r.url), ['/edits']);
+  done.push(context.editOp(op(2), 'b'), context.editOp(op(3), 'c'), context.editOp(op(4), 'd'));
+  requests[0].resolve({ versions: {} });
+  await tick();
+  assert.deepEqual(requests.map((r) => r.url), ['/edits', '/edits/many']);
+  assert.deepEqual(requests[1].body.ops.map((o) => o.t), [2, 3, 4]);
+  // an undo queued meanwhile closes the batch: an edit after it is not sent before it
+  context.editOp(op(5), 'e');
+  context.applyPayload(() => context.postJSON('/edits/undo'), 'undo');
+  context.editOp(op(6), 'f');
+  requests[1].resolve({ versions: {} });
+  for (let i = 0; i < 3; i++) { await tick(); requests.at(-1).resolve({ versions: {} }); }
+  assert.deepEqual(requests.slice(2).map((r) => [r.url, r.body?.t ?? r.body?.ops?.map((o) => o.t)]),
+    [['/edits', 5], ['/edits/undo', undefined], ['/edits', 6]]);
+  await Promise.all(done);
 });
 
 test('an original score picked by hand stays, with its note updated', async () => {

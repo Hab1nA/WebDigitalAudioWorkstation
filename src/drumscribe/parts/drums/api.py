@@ -30,7 +30,7 @@ def drum_op(d: Path, req) -> dict:
     """A drum op of POST /api/songs/<id>/edits (add / delete / move / label / review / batch), ready for the edit log:
     added / moved hits snapped to the nearest onset in the drum stem, the label a deleted / relabelled hit had
     recorded (samebars.py), review and batch items checked."""
-    op = {k: v for k, v in req.model_dump().items() if v is not None and k not in ("snap", "scale", "bar_shift", "meter", "name")}
+    op = {k: v for k, v in req.model_dump(by_alias=True).items() if v is not None and k not in ("snap", "scale", "bar_shift", "meter", "name")}
     if req.op in ("add", "move") and req.snap:
         key = "t" if req.op == "add" else "to"
         op[key] = _snap_onset(d, op[key])
@@ -213,6 +213,9 @@ def _record_label(song_dir: Path, *ops: dict) -> None:
     can be offered in similar bars (samebars.py); replay does not need it."""
     from . import revision
 
+    # the editor sends the labels it knows: the whole edit log need not be replayed to look them up
+    if all(op.get("label" if op["op"] == "delete" else "from") for op in ops if op["op"] in ("delete", "label")):
+        return
     tr, info, _ = revision.apply(song_dir, data.base_transcription(song_dir))
     hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
     for op in ops:

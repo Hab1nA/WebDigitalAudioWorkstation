@@ -17,11 +17,12 @@ import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..core import editlog, ingest, paths, steps
 from ..parts.drums import api as drums_api
@@ -36,6 +37,9 @@ SPEC_TILE_SEC = 30
 SPEC_BINS = 256
 
 app = FastAPI(title="drumscribe viewer")
+# the song payload (~500 KB of JSON after every edit), MusicXML, scripts: a few times smaller over a network (the
+# viewer on another computer). Audio and range requests are left as they are (Starlette's exclusions)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 app.include_router(drums_api.router)  # the drum part's routes; parts are mounted before the static files
 
 
@@ -323,10 +327,13 @@ def spec_tile(song_id: str, src: str, tile: int):
 
 
 class Op(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     op: str
     t: float | None = None
     to: float | None = None
     label: str | None = None
+    prior: str | None = Field(None, alias="from")  # label: the label the hit had (the editor sends it when it knows)
     family: str | None = None
     teach: bool | None = None
     scale: float | None = None
@@ -342,6 +349,30 @@ class Op(BaseModel):
 def add_edit(song_id: str, req: Op):
     """One op into the song's edit log: the song's own ("grid", "marker") here, a part's ops prepared by the part."""
     d = _song_dir(song_id)
+    _push_op(d, req)
+    return data.song_payload(d)
+
+
+class Ops(BaseModel):
+    ops: list[Op]
+
+
+@app.post("/api/songs/{song_id}/edits/many")
+def add_edits(song_id: str, req: Ops):
+    """Several ops, in order, each its own step in the edit log (one undo each), and one payload for all of them:
+    the viewer sends the edits made while the previous request was on its way. An op that fails is left out and
+    reported in "edit_errors"; the others still apply."""
+    d = _song_dir(song_id)
+    errors = []
+    for r in req.ops:
+        try:
+            _push_op(d, r)
+        except HTTPException as e:
+            errors.append(str(e.detail))
+    return {**data.song_payload(d), "edit_errors": errors}
+
+
+def _push_op(d: Path, req: Op) -> None:
     if req.op == "marker":
         if req.t is None:
             raise HTTPException(400, "marker needs t")
@@ -358,7 +389,6 @@ def add_edit(song_id: str, req: Op):
         editlog.push(d, op)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return data.song_payload(d)
 
 
 class VersionReq(BaseModel):

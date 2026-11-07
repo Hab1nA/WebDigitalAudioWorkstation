@@ -22,7 +22,21 @@ class GridFit:
     reason: str
 
 
+# fits by their inputs: the viewer fits the same detector hits on the same beats twice per payload (tempo map and
+# quantizer), and again after every edit
+_FITS: dict[tuple, GridFit | None] = {}
+
+
 def fit_constant_grid(tr: Transcription) -> GridFit | None:
+    key = (tuple(tr.beats), tuple((h.time, h.inst, h.confidence) for h in tr.hits if h.inst in ("kick", "snare")))
+    if key not in _FITS:
+        if len(_FITS) >= 16:
+            _FITS.pop(next(iter(_FITS)))
+        _FITS[key] = _fit_constant_grid(tr)
+    return _FITS[key]
+
+
+def _fit_constant_grid(tr: Transcription) -> GridFit | None:
     beats = np.asarray(tr.beats, dtype=float)
     if len(beats) < 2 or not np.all(np.isfinite(beats)) or np.any(np.diff(beats) <= 0):
         return None
