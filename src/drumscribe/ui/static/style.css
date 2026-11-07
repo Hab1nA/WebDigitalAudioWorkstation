@@ -473,6 +473,7 @@ body.view-library #library { display: block; }
 .performing #scoreinfo { display: none !important; }
 [data-main=back] { display: none; }
 .performing [data-main=back] { display: inline-flex; }
+.performing [data-main=tracks], .performing [data-main=score] { display: none; }
 .performing #scorebody { touch-action: pan-y pinch-zoom; }
 @media (pointer: coarse) {
   .performing button, .performing select, .performing label { min-height: 44px; }

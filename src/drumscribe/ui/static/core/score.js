@@ -292,9 +292,12 @@ function qAtPoint(x, y) {
 export function prepareScoreXml(xml) {
   // a rehearsal mark repeating the previous one comes from bars copied inside a measure repeat (MuseScore hides
   // it under the % sign); with the repeat written out only the first should show
-  let lastMark = null;
+  // a repeat runs from the bar marked "start" up to the bar marked "stop"; the bars in between carry no marker
+  let lastMark = null, repeating = false;
   xml = xml.replace(/<measure\b[^>]*>[\s\S]*?<\/measure>/g, (measure) => {
-    const repeated = /<measure-repeat\b/.test(measure);
+    if (/<measure-repeat\b[^>]*\btype="start"/.test(measure)) repeating = true;
+    else if (/<measure-repeat\b[^>]*\btype="stop"/.test(measure)) repeating = false;
+    const repeated = repeating;
     return measure.replace(/<direction\b[^>]*>(?:(?!<\/direction>)[\s\S])*?<rehearsal\b[^>]*>([^<]*)<\/rehearsal>[\s\S]*?<\/direction>/g, (direction, text) => {
       const dup = repeated && text.trim() === lastMark;
       lastMark = text.trim();

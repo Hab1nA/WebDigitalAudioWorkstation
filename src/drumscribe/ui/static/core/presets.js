@@ -53,14 +53,26 @@ export function initPresets() {
   $("#presets").after(main);
   main.onclick = (e) => {
     const action = e.target.dataset.main;
-    if (action === "back") {
-      const saved = previous;
-      applyPreset(saved?.preset || "arrange");
-      setScorePage(!!saved?.page);
-      if (saved?.lower === "console") toggleConsole(true);
-      if (saved?.lower === "editor") for (const p of PARTS) p.preset?.("proof");
-    } else if (action) setScorePage(action === "score");
+    if (action === "back") leavePerform();
+    else if (action) setScorePage(action === "score");
   };
-  // a pane opened or closed by hand: the layout is no longer the preset's
+  // a pane opened or closed by hand: the layout is no longer the preset's (performing hides the lower zone, so a
+  // pane toggled by key there changes nothing on screen and the preset stays)
+  window.addEventListener("ds:layout", () => {
+    if (!applying && S.preset && S.preset !== "perform") { S.preset = null; renderPresets(); }
+  });
+}
 
+// back from 演出 to the layout before it (its preset, or the hand-made layout when there was none)
+export function leavePerform() {
+  if (S.preset !== "perform") return;
+  const saved = previous || { preset: "arrange", page: false, lower: null };
+  applyPreset(saved.preset || "arrange");
+  applying = true;
+  if (!!S.scorePage !== saved.page) setScorePage(saved.page);
+  if (saved.lower === "console") toggleConsole(true);
+  if (saved.lower === "editor") for (const p of PARTS) p.preset?.("proof");
+  applying = false;
+  S.preset = saved.preset;
+  renderPresets();
 }

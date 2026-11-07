@@ -4,7 +4,7 @@ import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } f
 import { renderIcons } from "./icons.js";
 import { lowerPref, placeTabs, registerPane } from "./lower.js";
 import { installPartTracks, PARTS } from "./parts.js";
-import { initPresets } from "./presets.js";
+import { initPresets, leavePerform } from "./presets.js";
 import { initProcess, refreshProcess } from "./process.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
 import { initOverview } from "./sections.js";
@@ -181,6 +181,8 @@ export function init() {
     if (e.target.tagName === "SELECT" && ["ArrowUp", "ArrowDown", "Enter", "Tab"].includes(e.key)) return;
     if (e.target.tagName === "SELECT") e.target.blur();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redoEdit() : undoEdit(); return; }
+    // 演出: the score is all there is; Esc / ⇧S leave the preset instead of sending the score to the hidden lower zone
+    if (S.preset === "perform" && (e.key === "Escape" || (e.key === "S" && e.shiftKey))) { leavePerform(); return; }
     if (e.key === "Escape" && S.scorePage) { setScorePage(false); return; }
     if (PARTS.some((p) => p.onKey?.(e))) return; // a part's keys (drums: relabel, delete, review …)
     if (e.key === "Escape") { $("#keyshelp").hidden = true; return; }

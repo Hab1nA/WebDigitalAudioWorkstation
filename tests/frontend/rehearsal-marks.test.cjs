@@ -16,6 +16,13 @@ test('keeps legitimate repeated rehearsal names and removes measure-repeat copie
  const xml = measure('A1', 1) + measure('A1', 2) + measure('A1', 3).replace('<note>', '<attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style></attributes><note>');
  assert.equal((prepare(xml).match(/<rehearsal /g) || []).length, 2);
 });
+test('removes the copies in every bar of a multi-bar measure repeat, not just its first', () => {
+ const style = type => `<attributes><measure-style><measure-repeat type="${type}">${type === 'start' ? 1 : ''}</measure-repeat></measure-style></attributes><note>`;
+ const xml = measure('B1', 1) + measure('B1', 2).replace('<note>', style('start')) + measure('B1', 3) + measure('B1', 4)
+   + measure('C', 5).replace('<note>', style('stop')) + measure('C', 6);
+ const marks = (prepare(xml).match(/<rehearsal [^>]*>[^<]*/g) || []).map(m => m.replace(/.*>/, ''));
+ assert.deepEqual(marks, ['B1', 'C', 'C']);
+});
 test('bundled Verovio renders boxed Intro / A1 / B2 / C in both layouts', async () => {
  await ready;
  const names = ['Intro', 'A1', 'B2', 'C'];
