@@ -61,7 +61,11 @@ export function scorePlaceholder(msg) {
 // imported version came from); without a choice the server picks the original while the version is unedited
 export async function loadScore({ reload = false } = {}) {
   const id = S.songId;
-  if (!id || (!reload && S.score && S.score.songId === id)) return;
+  if (!id) return;
+  if (!reload && S.score?.songId === id) {
+    if (!S.score.stale) return;
+    reload = true; // edited while the score was closed
+  }
   const want = S.scoreSource;
   const body = $("#scorebody");
   const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false,

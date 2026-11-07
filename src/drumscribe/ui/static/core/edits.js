@@ -29,8 +29,14 @@ export function applyPayload(request, msg) {
       updateStatusLine();
       for (const p of PARTS) p.afterPayload?.();
       if (msg) setStatus(msg + " · " + $("#status").textContent);
-      // the active version's score follows every edit; another version (switched, imported) brings its own score
-      if (scoreOpen() && (S.score?.source === "transcription" || S.score?.version !== payload.versions?.active)) loadScore({ reload: true });
+      // the active version's score follows every edit; another version (switched, imported) brings its own score. An
+      // imported version shows its original score only until it is edited (the server's default), unless the
+      // original was picked by hand: the edit brings the active version's score in. A closed score (the editor took
+      // the lower zone) is marked stale and loads again when it opens
+      const byDefault = S.score?.source === "original" && S.scoreSource !== "original";
+      const changed = S.score && (S.score.source === "transcription" || byDefault || S.score.version !== payload.versions?.active);
+      if (changed && scoreOpen()) loadScore({ reload: true });
+      else if (changed) S.score.stale = true;
       else if (scoreOpen()) refreshScoreInfo();
     } catch (err) {
       if (song === S.songId) setStatus(`错误：${err.message}`);
