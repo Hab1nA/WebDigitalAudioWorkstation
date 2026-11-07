@@ -98,6 +98,10 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   border-radius: var(--r-s); padding: 0 6px; font-size: var(--fs-xs); cursor: pointer; }
 .lane .label button.on { color: var(--accent); border-color: var(--accent); }
 .lane canvas { flex: 1; display: block; min-width: 0; }
+/* the playhead over a lane's canvas (core/timeline.js placePlayheads): its own layer, moved by transform */
+.lane { position: relative; }
+.lane .ph { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: #ff5c5c; pointer-events: none;
+  visibility: hidden; will-change: transform; z-index: 1; }
 .lane.ruler canvas { cursor: pointer; }
 .lane.sections .label { background: #1b1d23; }
 .lane.sections canvas { cursor: pointer; }
@@ -253,6 +257,9 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #scoresvg svg { display: block; }
 #scoresvg .placeholder { color: #666; padding: 18px 16px; font-size: var(--fs); cursor: default; }
 #scoreloop, #scorebar, #scorecursor { position: absolute; top: 0; bottom: 0; pointer-events: none; display: none; }
+#scorebar, #scorecursor { bottom: auto; left: 0; will-change: transform; }
+/* the engraving paints once; nothing outside it (cursor, page layout) makes it paint again */
+#scoresvg { contain: layout paint; }
 #scoreloop { left: 0; right: 0; }
 #scoreloop .lp { position: absolute; background: rgba(106, 168, 255, 0.10); border-left: 1px solid rgba(106,168,255,.5); border-right: 1px solid rgba(106,168,255,.5); }
 /* score head: the song's sections (go there / loop them) and the loop range */
@@ -272,7 +279,7 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #scorepanel.page #scorenums span.rownum { width: 40px; text-align: right; font-size: var(--fs-s); }
 /* the current bar: soft edges, and it glides to the next bar instead of jumping */
 #scorebar { background: linear-gradient(90deg, rgba(255, 196, 0, 0) 0, rgba(255, 196, 0, 0.14) 14px, rgba(255, 196, 0, 0.14) calc(100% - 14px), rgba(255, 196, 0, 0) 100%);
-  transition: left 0.18s ease-out, width 0.18s ease-out, top 0.25s ease-out, height 0.25s ease-out; }
+  transition: transform 0.18s ease-out, width 0.18s ease-out, height 0.25s ease-out; }
 #scorecursor { width: 2px; background: #e5484d; }
 #scorenums { position: absolute; top: 2px; left: 0; pointer-events: none; }
 #scorenums span { position: absolute; font: var(--fs-xs) -apple-system, sans-serif; color: #8a8270; }

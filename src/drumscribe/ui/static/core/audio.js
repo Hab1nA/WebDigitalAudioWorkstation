@@ -195,10 +195,12 @@ export function toggleConsole(force) {
   resize();
 }
 
-// level meters: peak of each channel's analyser, falling at ~24 dB/s
+// level meters: peak of each channel's analyser, falling at ~24 dB/s; true while one is still falling back to
+// silence (the frame loop keeps going)
 export function updateMeters() {
   const A = S.audio;
-  if ($("#console").hidden || !A.ctx) return;
+  if ($("#console").hidden || !A.ctx) return false;
+  let live = false;
   S.meter ||= {};
   const buf = new Float32Array(512);
   for (const el of document.querySelectorAll(".vstrip")) {
@@ -215,7 +217,9 @@ export function updateMeters() {
     const bar = el.querySelector(".meter i");
     bar.style.height = `${((S.meter[id] + 60) / 60) * 100}%`;
     bar.classList.toggle("hot", S.meter[id] > -3);
+    live ||= S.meter[id] > -60;
   }
+  return live;
 }
 
 export function snapToBars(a, b) {
@@ -306,15 +310,18 @@ export function renderTransport() {
   $("#rate").classList.toggle("changed", S.rate !== 1);
 }
 
+// text that is already showing is not set again (each set lays the toolbar out anew, every frame of playback)
+const setText = (sel, text) => { const el = $(sel); if (el.textContent !== text) el.textContent = text; };
+
 export function updateClock() {
-  $("#clock").textContent = fmtTime(S.pos);
+  setText("#clock", fmtTime(S.pos));
   if (!S.song) return;
   // the LCD: bar.beat, then the tempo and meter of that bar
   const bar = S.song.bars[barIndexAt(S.pos)];
   const beat = bar ? Math.max(1, bar.beats.filter((t) => t <= S.pos + 1e-3).length) : 1;
-  $("#barclock").textContent = `${barAt(S.pos)}.${beat}`;
+  setText("#barclock", `${barAt(S.pos)}.${beat}`);
   const bpm = bar ? 60 / ((bar.end - bar.start) / bar.beats.length) : S.song.grid.bpm;
-  $("#lcdtempo").textContent = `${bpm ? Math.round(bpm) : "–"} BPM · ${S.song.grid.beats_per_bar}/4`;
+  setText("#lcdtempo", `${bpm ? Math.round(bpm) : "–"} BPM · ${S.song.grid.beats_per_bar}/4`);
 }
 
 export function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }
@@ -417,6 +424,7 @@ export async function play() {
   A.schedSong = S.pos;
   S.playFrom = S.pos;
   S.playing = true;
+  redraw(); // wakes the frame loop
   A.timer = setInterval(schedule, 40);
   schedule();
   renderTransport();

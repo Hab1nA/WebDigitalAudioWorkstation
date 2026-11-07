@@ -401,10 +401,15 @@ export function updateScore(force = false) {
   // the current section's button lights up as playback moves through the song
   const sec = sections().findIndex((s) => s.start <= pos + 1e-3 && pos < s.end);
   if (sec !== sc.lastSec) { sc.lastSec = sec; for (const b of document.querySelectorAll("#scoresecs [data-sec]")) b.classList.toggle("cur", Number(b.dataset.sec) === sec); }
+  // cursor and bar sit on their own compositor layers and move by transform: playback repaints nothing of the
+  // engraving under them; their size changes only from bar to bar
   const cur = $("#scorecursor"), bar = $("#scorebar"), loop = $("#scoreloop");
-  const row = { top: `${m.top}px`, height: `${m.bottom - m.top}px` };
-  Object.assign(cur.style, { display: "block", left: `${x - 1}px`, ...row });
-  Object.assign(bar.style, { display: "block", left: `${m.left}px`, width: `${m.right - m.left}px`, ...row });
+  const height = `${m.bottom - m.top}px`, width = `${m.right - m.left}px`;
+  if (cur.style.display !== "block") cur.style.display = bar.style.display = "block";
+  if (cur.style.height !== height) cur.style.height = bar.style.height = height;
+  if (bar.style.width !== width) bar.style.width = width;
+  cur.style.transform = `translate(${x - 1}px, ${m.top}px)`;
+  bar.style.transform = `translate(${m.left}px, ${m.top}px)`;
   const loopKey = S.loop.a === null ? "" : `${S.loop.a}|${S.loop.b}|${S.loop.on}`;
   if (loopKey !== sc.loopKey) {
     sc.loopKey = loopKey;

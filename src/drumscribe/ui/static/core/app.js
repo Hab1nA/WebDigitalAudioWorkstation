@@ -9,7 +9,7 @@ import { initProcess, refreshProcess } from "./process.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
 import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
-import { buildLanes, render, resize } from "./timeline.js";
+import { buildLanes, resize, wake } from "./timeline.js";
 import { showTour } from "./tour.js";
 
 // ------------------------------------------------------------------ data loading
@@ -224,7 +224,7 @@ export async function main() {
   init();
   S.cfg = await getJSON("/api/config");
   initLibrary({ onOpen: (id) => { location.hash = `song=${encodeURIComponent(id)}`; } });
-  requestAnimationFrame(render);
+  wake();
   await route();
 }
 

@@ -18,9 +18,12 @@ export function makeLane(cls, labelHTML, height, draw, extra = {}) {
   label.innerHTML = labelHTML;
   const canvas = document.createElement("canvas");
   canvas.style.height = `${height}px`;
-  el.append(label, canvas);
+  // the playhead: an element on its own layer over the canvas, moved by transform, so playback repaints no lane
+  const ph = document.createElement("i");
+  ph.className = "ph";
+  el.append(label, canvas, ph);
   (S.laneParent || $("#lanes")).append(el);
-  const lane = { el, label, canvas, height, draw, ...extra };
+  const lane = { el, label, canvas, ph, height, draw, ...extra };
   S.lanes.push(lane);
   return lane;
 }
@@ -215,21 +218,50 @@ export function resize() {
   redraw();
 }
 
+// The frame loop runs while something moves (playback, a redraw, the meters falling back) and then stops, so an idle
+// page draws nothing; redraw() and play() wake it.
+let frame = 0;
+export function wake() { if (!frame) frame = requestAnimationFrame(render); }
+
 export function render() {
+  frame = 0;
   if (S.playing) {
     S.pos = currentTime();
     stopAtEnd();
+    // the lanes are drawn again only when following turns the page
     if (S.follow) {
       const v = viewSec();
-      if (S.pos > S.t0 + v * 0.85 || S.pos < S.t0) S.t0 = Math.max(0, S.pos - v * 0.15);
+      if (S.pos > S.t0 + v * 0.85 || S.pos < S.t0) { S.t0 = Math.max(0, S.pos - v * 0.15); S.dirty = true; }
     }
     updateClock();
-    S.dirty = true;
   }
   if (S.dirty) drawAll();
+  else if (S.playing && overviewMoved()) drawOverview(); // the lanes only move their playheads
+  placePlayheads();
   updateScore();
-  updateMeters();
-  requestAnimationFrame(render);
+  const metering = updateMeters();
+  if (S.playing || S.dirty || metering) wake();
+}
+
+// the overview's playhead crossed a device pixel
+let overviewX = null;
+function overviewMoved() {
+  const x = Math.round((S.pos / (S.song?.duration || 1)) * $("#overview canvas").width);
+  if (x === overviewX) return false;
+  overviewX = x;
+  return true;
+}
+
+// every lane's playhead at the play position (hidden off screen, on a hidden lane or one without a canvas); the
+// canvas's place and width are measured when the lanes are drawn, so a frame reads no layout
+function placePlayheads() {
+  const x = Math.round(xOf(S.pos) * DPR) / DPR;
+  for (const l of S.lanes) {
+    const left = l.phLeft ?? -1, w = l.phW ?? 0;
+    const on = left >= 0 && w > 0 && x >= 0 && x <= w;
+    if (on !== l.phOn) { l.phOn = on; l.ph.style.visibility = on ? "visible" : "hidden"; }
+    if (on && x + left !== l.phX) { l.phX = x + left; l.ph.style.transform = `translateX(${l.phX}px)`; }
+  }
 }
 
 export function drawAll() {
@@ -237,10 +269,12 @@ export function drawAll() {
   S.dirty = false;
   drawOverview();
   for (const l of S.lanes) {
+    l.phLeft = l.canvas.isConnected ? l.canvas.offsetLeft : -1;
     if (!l.canvas.isConnected) continue;
     const c = l.canvas.getContext("2d");
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
     const w = l.canvas.clientWidth, h = l.height;
+    l.phW = w;
     c.clearRect(0, 0, w, h);
     l.draw(c, w, h, l);
     if (S.loop.a !== null) {
@@ -251,7 +285,6 @@ export function drawAll() {
         c.fillRect(xOf(S.loop.a), 0, (S.loop.b - S.loop.a) * S.pps, 4);
       }
     }
-    drawPlayhead(c, h);
   }
 }
 
@@ -278,13 +311,6 @@ export function line(c, x1, y1, x2, y2) {
   c.moveTo(Math.round(x1) + 0.5, y1);
   c.lineTo(Math.round(x2) + 0.5, y2);
   c.stroke();
-}
-
-export function drawPlayhead(c, h) {
-  const x = xOf(S.pos);
-  c.strokeStyle = "#ff5c5c";
-  c.lineWidth = 1;
-  line(c, x, 0, x, h);
 }
 
 export function drawRuler(c, w, h) {

@@ -1,4 +1,4 @@
-import { drawAll } from "./timeline.js";
+import { drawAll, wake } from "./timeline.js";
 
 // drumscribe viewer: every lane shares one horizontal timeline (t0 = left edge in seconds, pps = pixels per second).
 
@@ -46,6 +46,7 @@ export let redrawTimer = null;
 // rAF is paused while the page is hidden; a timer makes sure async loads still get painted.
 export const redraw = () => {
   S.dirty = true;
+  wake();
   clearTimeout(redrawTimer);
   redrawTimer = setTimeout(() => { if (S.dirty) drawAll(); }, 120);
 };
