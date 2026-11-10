@@ -114,6 +114,20 @@ export function dropRepeatedDynamics(xml) {
   });
 }
 
+// A part written twice, as notation and as tablature (Guitar Pro exports): its slurs (hammer-ons, pull-offs) are on
+// both staves. On the tab staff Verovio routes them around the rhythm stems it lays out there, which the follow view
+// hides (they repeat the notation's), so they come out as tall arches over nothing; the notation keeps its own.
+export function dropTabSlurs(xml) {
+  return xml.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (part) => {
+    const tab = [...part.matchAll(/<clef\b([^>]*)>\s*<sign>TAB<\/sign>/g)].map((m) => (m[1].match(/number="(\d+)"/) || [])[1] || "1");
+    if (!tab.length || !/<sign>(?!TAB)[A-Z]+<\/sign>/.test(part)) return part; // tablature only: keep them
+    return part.replace(/<note\b[\s\S]*?<\/note>/g, (n) => {
+      const staff = (n.match(/<staff>(\d+)<\/staff>/) || [])[1] || "1";
+      return tab.includes(staff) ? n.replace(/<slur\b[^>]*\/>/g, "") : n;
+    });
+  });
+}
+
 // ------------------------------------------------------------------ the engraver (Verovio in a worker)
 // The first visit downloads Verovio (7.7 MB, ~2.5 MB compressed) with a progress bar; later visits get it from the
 // browser's cache. Parsing and engraving run in engrave-worker.js, so a slow tablet keeps following and answering
@@ -197,7 +211,7 @@ async function render(req = F.req) {
       setLoad("read");
       // no instrument name before the first row: the header says which part this is, and the name would take the
       // room the row's bar number needs
-      const res = await engrave("load", { data: dropRepeatedDynamics(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>"))) });
+      const res = await engrave("load", { data: dropTabSlurs(dropRepeatedDynamics(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")))) });
       if (res.mei) await engrave("load", { data: res.mei.replace(/<note [^>]*>/g, fixNotehead) });
       F.loadedKey = loadKey;
     }
