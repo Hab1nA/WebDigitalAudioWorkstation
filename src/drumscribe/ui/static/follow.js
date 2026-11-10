@@ -96,7 +96,8 @@ function choose(scores) {
   const same = scores.find((s) => s.key === want.key) || scores.find((s) => norm(s.instrument) === norm(want.instrument));
   return (same || scores[0]).key;
 }
-const norm = (s) => String(s || "").trim().toLowerCase();
+// "Electric Bass (finger)" is the same instrument as "Electric Bass": what is in brackets does not count
+const norm = (s) => String(s || "").replace(/[(（][^)）]*[)）]/g, "").trim().toLowerCase();
 
 // A dynamic the same as the one before it in the part is dropped: Guitar Pro exports write "mf" into every bar
 // (sometimes twice), which buries the score under marks that say nothing new.
