@@ -7,11 +7,11 @@
 // timemap gives the bar and the x of that quarter, as in the workspace's score panel (core/score.js).
 
 import { connectRoom } from "./core/roomclient.js";
-import { drawNoteheadMarks, fixNotehead, interp, loadVerovio, prepareScoreXml } from "./core/engrave.js";
+import { drawNoteheadMarks, fixNotehead, interp, prepareScoreXml } from "./core/engrave.js";
 
 const $ = (s) => document.querySelector(s);
 const F = { songId: null, info: null, version: null, key: null, ready: false, ms: [], kq: [], kt: [], req: 0,
-            manualUntil: 0, lastRowTop: null, lastPos: null, lastPlaying: false, width: 0, tk: null };
+            manualUntil: 0, lastRowTop: null, lastPos: null, lastPlaying: false, width: 0, loadedKey: null };
 
 // ------------------------------------------------------------------ preferences (this device only)
 
@@ -67,7 +67,7 @@ const currentScore = () => F.info?.scores.find((s) => s.key === F.key);
 async function loadSong(id, { reload = false } = {}) {
   const req = ++F.req;
   F.songId = id;
-  if (!reload) { F.ready = false; message("加载谱面…"); }
+  if (!reload) { F.ready = false; setLoad(engine.worker ? "read" : engine.stage || "download", engine.stage === "download" ? engine.progress / 0.55 : 0); }
   let info;
   try {
     const r = await fetch(`/api/songs/${encodeURIComponent(id)}/follow`);
@@ -80,6 +80,7 @@ async function loadSong(id, { reload = false } = {}) {
   if (req !== F.req) return;
   F.info = info;
   F.version = info.version;
+  if (choose(info.scores) !== F.key) F.ready = false; // another score: the loading screen, not the old one
   F.key = choose(info.scores);
   renderTitle();
   renderParts();
@@ -97,39 +98,156 @@ function choose(scores) {
 }
 const norm = (s) => String(s || "").trim().toLowerCase();
 
-async function tk() {
-  if (F.tk) return F.tk;
-  await loadVerovio("vendor/verovio-toolkit-wasm.js");
-  return (F.tk = new window.verovio.toolkit());
+// ------------------------------------------------------------------ the engraver (Verovio in a worker)
+// The first visit downloads Verovio (7.7 MB, ~2.5 MB compressed) with a progress bar; later visits get it from the
+// browser's cache. Parsing and engraving run in engrave-worker.js, so a slow tablet keeps following and answering
+// taps while a song or a new size is being engraved.
+
+const engine = { worker: null, ready: null, calls: new Map(), seq: 0, progress: 0, stage: "" };
+
+function startEngine() {
+  engine.ready ||= (async () => {
+    setLoad("download", 0);
+    let total = 0;
+    try { total = (await (await fetch("/api/room/boot")).json()).engine_bytes || 0; } catch {}
+    // fetched here for the progress bar; the worker's importScripts then finds it in the HTTP cache
+    const r = await fetch(ENGINE_URL);
+    if (!r.ok) throw new Error(`排版引擎下载失败（${r.status}）`);
+    if (r.body && total) {
+      const reader = r.body.getReader();
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        got += value.length;
+        setLoad("download", Math.min(1, got / total));
+      }
+    } else await r.arrayBuffer();
+    setLoad("start");
+    const w = new Worker("engrave-worker.js");
+    await new Promise((res, rej) => {
+      w.onmessage = (e) => {
+        if (e.data.op === "ready") { res(); return; }
+        const c = engine.calls.get(e.data.id);
+        if (!c) return;
+        engine.calls.delete(e.data.id);
+        e.data.ok ? c.res(e.data) : c.rej(new Error(e.data.error));
+      };
+      w.onerror = (e) => rej(new Error(e.message || "排版引擎启动失败"));
+    });
+    engine.worker = w;
+    return w;
+  })().catch((e) => { engine.ready = null; throw e; });
+  return engine.ready;
 }
+const ENGINE_URL = "vendor/verovio-toolkit-wasm.js";
+
+async function engrave(op, payload) {
+  const w = await startEngine();
+  const id = ++engine.seq;
+  return new Promise((res, rej) => { engine.calls.set(id, { res, rej }); w.postMessage({ id, op, ...payload }); });
+}
+
+// the loading screen: one bar over the steps (download, start the engine, read the score, engrave)
+const STEPS = { download: [0, 0.55, "下载排版引擎"], start: [0.55, 0.7, "启动排版引擎"], read: [0.7, 0.78, "读取谱面"],
+                layout: [0.78, 1, "排版"] };
+function setLoad(step, frac = 0) {
+  const [a, b, text] = STEPS[step];
+  engine.stage = step;
+  engine.progress = a + (b - a) * frac;
+  if (F.ready) return; // a score is showing: the small badge says it (setBusy)
+  const pct = Math.round(engine.progress * 100);
+  const detail = step === "download" && frac > 0 ? ` ${Math.round(frac * 100)}%` : "…";
+  $("#msg").innerHTML = `<div class="loading"><div class="big">${esc(F.info?.title || "准备看谱")}</div>
+    <div class="pbar"><i style="width:${pct}%"></i></div><div>${text}${detail}</div>
+    ${step === "download" ? `<div class="hint">第一次打开要下载一次，之后会快很多</div>` : ""}</div>`;
+  $("#msg").classList.add("on");
+}
+const setBusy = (on) => $("#busy").classList.toggle("on", on);
+
+// ------------------------------------------------------------------ engraving a score
 
 async function render(req = F.req) {
   const sc = currentScore();
   if (!sc) return;
   const body = $("#body");
-  if (!F.ready) message("排版中…");
-  let xml, toolkit;
+  const loadKey = `${sc.url}|${F.version}`;
   try {
-    [toolkit, xml] = await Promise.all([tk(), fetch(sc.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })]);
+    if (F.loadedKey !== loadKey) {
+      const engineReady = startEngine();
+      const xml = await fetch(sc.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
+      await engineReady;
+      if (req !== F.req) return;
+      setLoad("read");
+      // no instrument name before the first row: the header says which part this is, and the name would take the
+      // room the row's bar number needs
+      const res = await engrave("load", { data: prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")) });
+      if (res.mei) await engrave("load", { data: res.mei.replace(/<note [^>]*>/g, fixNotehead) });
+      F.loadedKey = loadKey;
+    }
+    if (req !== F.req) return;
+    setLoad("layout");
+    if (F.ready) setBusy(true);
+    const width = body.clientWidth, left = 46; // px for the row's bar number
+    // pages about a screen high: the ones off screen are skipped when painting (content-visibility in follow.css)
+    const out = await engrave("render", { options: { breaks: "auto", scale, adjustPageHeight: true, header: "none", footer: "none",
+      pageWidth: Math.round(Math.max(300, width - 4) * 100 / scale), pageHeight: Math.round(Math.max(600, body.clientHeight) * 100 / scale),
+      pageMarginTop: 30, pageMarginBottom: 0, pageMarginLeft: Math.round(left * 100 / scale), pageMarginRight: 30, spacingSystem: 12 } });
+    if (req !== F.req) return;
+    if (!Array.isArray(out.timemap)) throw new Error("Verovio 没有返回时间表");
+    F.width = width;
+    place(sc, out);
   } catch (e) {
-    if (req === F.req) message(e.message, "谱面加载失败");
-    return;
+    if (req === F.req) { F.ready = false; message(e.message, "谱面加载失败"); }
+  } finally {
+    if (req === F.req) setBusy(false);
   }
-  if (req !== F.req) return;
-  F.width = body.clientWidth;
-  const left = 46; // px for the row's bar number
-  toolkit.setOptions({ breaks: "auto", scale, adjustPageHeight: true, header: "none", footer: "none", pageHeight: 60000,
-    pageWidth: Math.round(Math.max(300, F.width - 4) * 100 / scale), pageMarginTop: 40, pageMarginBottom: 40,
-    pageMarginLeft: Math.round(left * 100 / scale), pageMarginRight: 30, spacingSystem: 12 });
-  // no instrument name before the first row: the header says which part this is, and the name would take the
-  // room the row's bar number needs
-  toolkit.loadData(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")));
-  const mei = toolkit.getMEI();
-  if (/head\.shape="(slash|square|rtriangle)"/.test(mei)) toolkit.loadData(mei.replace(/<note [^>]*>/g, fixNotehead));
-  $("#svg").innerHTML = Array.from({ length: toolkit.getPageCount() }, (_, i) => toolkit.renderToSVG(i + 1)).join("");
+}
+
+// a note's x (its notehead's middle) from the engraving's own coordinates: one measurement per page instead of a
+// layout query per note (a song has over a thousand; on a small tablet that alone took half a second)
+let pageGeo = new WeakMap(); // page -> its transform, per engraving
+function noteX(id, left) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  const use = el.querySelector("g.notehead use") || el.querySelector("use");
+  const page = el.closest(".pg");
+  if (!use || !page) {
+    const r = el.getBoundingClientRect();
+    return (r.left + r.right) / 2 - left;
+  }
+  let g = pageGeo.get(page);
+  if (!g) {
+    const m = page.querySelector("g.page-margin")?.getScreenCTM(); // engraving units -> screen pixels
+    g = m ? { a: m.a, e: m.e - left } : null;
+    pageGeo.set(page, g);
+  }
+  if (!g) return null;
+  return g.e + (use.x.baseVal.value + NOTEHEAD_HALF) * g.a;
+}
+const NOTEHEAD_HALF = 113; // Verovio units: half a black notehead (its glyph is ~226 wide)
+
+// Verovio trims each page to its rows, so two rows on either side of a page break sit closer than two rows on one
+// page: each page after the first moves down by the difference (the usual row distance, from inside the pages)
+function evenPageBreaks(svg) {
+  const pages = [...svg.children];
+  const tops = pages.map((pg) => [...pg.querySelectorAll("g.system")]
+    .map((sys) => sys.querySelector("g.staff > path")?.getBoundingClientRect().top).filter((t) => t !== undefined));
+  const inside = tops.flatMap((t) => t.slice(1).map((y, i) => y - t[i])).sort((a, b) => a - b);
+  if (!inside.length) return;
+  const usual = inside[inside.length >> 1];
+  const shift = pages.map((_, i) => (i && tops[i].length && tops[i - 1].length ? Math.max(0, usual - (tops[i][0] - tops[i - 1].at(-1))) : 0));
+  pages.forEach((pg, i) => { if (shift[i] > 0.5) pg.style.marginTop = `${shift[i].toFixed(1)}px`; });
+}
+
+// the engraving into the page, and the bars measured on it
+function place(sc, { pages, timemap: tm }) {
+  const svg = $("#svg");
+  $("#inner").style.transform = "";
+  svg.innerHTML = pages.map((p) => `<div class="pg">${p}</div>`).join("");
+  pageGeo = new WeakMap();
+  evenPageBreaks(svg);
   drawNoteheadMarks("#svg");
-  const tm = toolkit.renderToTimemap({ includeMeasures: true });
-  if (!Array.isArray(tm)) { F.tk = null; message("Verovio 没有返回时间表", "排版失败"); return; }
   F.kq = sc.knots.map((k) => k[0]);
   F.kt = sc.knots.map((k) => k[1]);
   // measures, as core/score.js: the staff's extent, the row's height, the points (quarter -> x) inside the bar
@@ -144,9 +262,14 @@ async function render(req = F.req) {
                        top: Math.min(sys.top, r.top - 20) - ir.top, bottom: Math.max(sys.bottom, r.bottom + 20) - ir.top });
     }
     for (const nid of e.on || []) {
-      const r = document.getElementById(nid)?.getBoundingClientRect();
-      if (r) byQ.set(e.qstamp, Math.min(byQ.get(e.qstamp) ?? Infinity, (r.left + r.right) / 2 - ir.left));
+      const x = noteX(nid, ir.left);
+      if (x !== null) byQ.set(e.qstamp, Math.min(byQ.get(e.qstamp) ?? Infinity, x));
     }
+  }
+  // measured: from now on pages off screen are not painted (their size is kept, so nothing moves)
+  for (const pg of svg.children) {
+    pg.style.containIntrinsicSize = `auto ${Math.ceil(pg.getBoundingClientRect().height)}px`;
+    pg.classList.add("cv");
   }
   const points = [...byQ.entries()].sort((a, b) => a[0] - b[0]);
   ms.forEach((m, i) => {
@@ -249,6 +372,18 @@ for (const ev of ["touchstart", "wheel"]) body.addEventListener(ev, () => { F.ma
 body.addEventListener("touchmove", () => { F.manualUntil = performance.now() + 5000; }, { passive: true });
 $("#back").onclick = () => { F.manualUntil = 0; F.lastPos = null; F.lastRowTop = null; };
 
+// a new size: the score is stretched at once (a preview, on the compositor), then engraved again once the taps stop
+let shownScale = null, sizeTimer = null;
+function resized(was) {
+  if (!F.ready) return;
+  shownScale ??= was;
+  const inner = $("#inner");
+  inner.style.transformOrigin = "0 0";
+  inner.style.transform = `scale(${scale / shownScale})`;
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(async () => { shownScale = null; F.lastPos = null; await render(); }, 400);
+}
+
 // a new width (rotation, split screen): engrave again
 let resizeTimer = null;
 new ResizeObserver(() => {
@@ -268,6 +403,7 @@ function renderParts() {
 function openSheet(which) {
   $("#parts").hidden = which !== "parts";
   $("#settings").hidden = which !== "settings";
+  $("#fshelp").hidden = which !== "fshelp";
   $("#sheet").hidden = false;
 }
 $("#pick").onclick = () => { renderParts(); openSheet("parts"); };
@@ -287,9 +423,10 @@ $("#partlist").addEventListener("click", (e) => {
 $("#settings").addEventListener("click", (e) => {
   const a = e.target.closest("[data-a]")?.dataset.a;
   if (a === "smaller" || a === "bigger") {
+    const was = scale;
     scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.round(scale * (a === "bigger" ? 1.15 : 1 / 1.15))));
     pref.set("scale", scale);
-    if (F.ready) render();
+    resized(was);
   } else if (a === "dark" || a === "paper") setPaper(a === "paper");
 });
 $("#name").value = pref.get("name", "");
@@ -312,4 +449,33 @@ async function keepAwake() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
 document.addEventListener("click", keepAwake, { once: true });
 keepAwake();
-message("连接中…");
+startEngine().catch((e) => { if (!F.ready) message(e.message, "排版引擎加载失败"); });
+
+// ------------------------------------------------------------------ full screen
+// The browser's own bars take a lot of a small screen. Android Chrome and iPad Safari can show a page full screen
+// (the Fullscreen API, from a tap); iPhone Safari cannot, but a page added to the home screen opens without them
+// (follow.webmanifest, apple-mobile-web-app-capable). Standalone already: no button.
+
+const root = document.documentElement;
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const canFs = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone === true;
+$("#fs").hidden = standalone;
+function renderFs() {
+  $("#fs").classList.toggle("on", fsOn());
+  $("#fs").setAttribute("aria-label", fsOn() ? "退出全屏" : "全屏");
+}
+$("#fs").onclick = async () => {
+  if (!canFs) { openSheet("fshelp"); return; }
+  try {
+    if (fsOn()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else {
+      // a browser that neither enters nor refuses (some embedded views): explain the other way after a moment
+      const req = Promise.resolve((root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: "hide" }));
+      const late = new Promise((res) => setTimeout(() => res("late"), 1500));
+      if ((await Promise.race([req, late])) === "late" && !fsOn()) openSheet("fshelp");
+    }
+  } catch { if (!fsOn()) openSheet("fshelp"); }
+};
+document.addEventListener("fullscreenchange", renderFs);
+document.addEventListener("webkitfullscreenchange", renderFs);

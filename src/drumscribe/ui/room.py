@@ -188,6 +188,15 @@ async def stop(request: Request):
     return await _apply({"playing": False})
 
 
+@router.get("/boot")
+def boot():
+    """What the follow view needs before anything else: the size of the score engraver it downloads (Verovio,
+    served compressed, so the response's own length cannot drive a progress bar)."""
+    from .server import STATIC
+
+    return {"engine_bytes": (STATIC / "vendor" / "verovio-toolkit-wasm.js").stat().st_size}
+
+
 @router.get("/clock")
 def clock():
     """The server's time, for a clock estimate without the WebSocket."""
