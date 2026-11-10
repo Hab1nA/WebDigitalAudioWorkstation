@@ -104,6 +104,7 @@ def song_bars(d: Path) -> dict:
     full = max((len(b["beats"]) for b in bars), default=0)
     out = {"id": d.name, "title": p["title"], "duration": p["duration"], "bars": bars, "markers": p["markers"],
            "pickup": len(bars) > 1 and len(bars[0]["beats"]) < full, "version": p["versions"]["active"],
+           "first_bar": p["first_bar"], "first_bar_set": p["first_bar_set"],
            "versions": p["versions"]}
     with _bars_lock:
         _bars_cache[d.name] = (key, out)
@@ -111,8 +112,8 @@ def song_bars(d: Path) -> dict:
 
 
 def bar_one(song: dict) -> int:
-    """Index (into the song's bars) of the bar numbered 1: the first full bar."""
-    return 1 if song["pickup"] else 0
+    """Index (into the song's bars) of the bar numbered 1 (the song's numbering, core/editlog.py first_bar)."""
+    return 1 - song["first_bar"]
 
 
 def knots(measures: list[dict], pickup: bool, start_bar: int, bars: list[dict]) -> list[list[float]]:
@@ -235,7 +236,8 @@ def listing(d: Path) -> dict:
         m["start_bar"] = m["start_bar"] if m.get("start_bar") is not None else one
         m["measures_n"] = len(m.pop("measures", []))
         fs.append(m)
-    return {"files": fs, "bar_one": one, "bars": len(song["bars"]), "pickup": song["pickup"]}
+    return {"files": fs, "bar_one": one, "bars": len(song["bars"]), "pickup": song["pickup"],
+            "first_bar": song["first_bar"], "first_bar_set": song["first_bar_set"]}
 
 
 @router.get("/band")
@@ -340,4 +342,4 @@ def follow_info(song_id: str):
         for p in m["parts"]:
             scores.append({"key": f"{m['id']}:{p['id']}", "name": p["name"], "detail": m["label"], "instrument": p["name"],
                            "url": f"/api/songs/{song_id}/band/{m['id']}/score.musicxml?part={p['id']}", "knots": k})
-    return {**{k: song[k] for k in ("id", "title", "duration", "bars", "markers", "pickup", "version")}, "scores": scores}
+    return {**{k: song[k] for k in ("id", "title", "duration", "bars", "markers", "pickup", "version", "first_bar")}, "scores": scores}

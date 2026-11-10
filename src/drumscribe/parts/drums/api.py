@@ -381,10 +381,11 @@ def export_revised(song_id: str):
     tr.save(d / f"transcription.{tag}.json")
     bars = quantize(tr, grid["beats_per_bar"], grid_hits=data.detector_transcription(d).hits)
     marks = view.bar_marks(d, bars)
+    first = revision.first_bar(revision.load_tempo(d), [len(b.beats) for b in bars])
     write_midi(bars, d / f"drums.{tag}.mid", marks)
-    write_musicxml(bars, d / f"score.{tag}.musicxml", title=title, marks=marks)
+    write_musicxml(bars, d / f"score.{tag}.musicxml", title=title, marks=marks, first=first)
     ly = d / f"score.{tag}.ly"
-    write_lilypond(bars, ly, title=title, marks=marks)
+    write_lilypond(bars, ly, title=title, marks=marks, first=first)
     try:
         pdf = str(render_pdf(ly))
     except Exception as e:  # lilypond missing or failed: MIDI is still useful

@@ -50,7 +50,7 @@ from pathlib import Path
 
 
 from ...core.editlog import (MAIN, MARKER_NAME_MAX, BEATS_PER_BAR, IDLE, _flat, active_minutes, apply_grid,  # noqa: F401
-                             backup_path, check_version_name, create_version, edits_path, grid_state, load, load_tempo, markers, meter_of, push, redo, register_op, save, scaled_beats,
+                             backup_path, barnum_state, check_version_name, create_version, edits_path, first_bar, grid_state, load, load_tempo, markers, meter_of, push, redo, register_op, save, scaled_beats,
                              song_summary, summary, undo, version_base, versions)
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, LEVEL_FAMILIES, current_label, family_of_label, classify, features_at, levels_at

@@ -20,6 +20,9 @@ drops the redo history of both: exactly one undo stack across the two files.
     {"op": "marker", "t": s, "name": "A" | null}             a section (rehearsal mark) starting at the bar line
                                                              nearest t: set or rename it, null removes it. Kept as a
                                                              time, so it stays on its bar through grid edits
+    {"op": "barnum", "first": n | null}                      the number of the song's first bar (null: the default,
+                                                             0 for a pickup, else 1); absolute, the last one wins.
+                                                             Every bar number shown or exported follows it (first_bar)
 
 Songs from before versions kept everything in edits.json: reading splits it in memory (nothing is written by
 looking at a song); the first change writes the two logs, after copying edits.json to edits.json.pre-versions.
@@ -210,7 +213,15 @@ def _validate_grid(op: dict) -> None:
 
 register_op("grid", _validate_grid)
 
-TEMPO_OPS = ("grid", "marker")  # the song's ops, in the tempo log; the rest are the active version's
+def _validate_barnum(op: dict) -> None:
+    first = op.get("first")
+    if first is not None and (not isinstance(first, int) or isinstance(first, bool) or not -99 <= first <= 99):
+        raise ValueError("第一小节的编号要是 -99 到 99 的整数")
+
+
+register_op("barnum", _validate_barnum)
+
+TEMPO_OPS = ("grid", "marker", "barnum")  # the song's ops, in the tempo log; the rest are the active version's
 MARKER_NAME_MAX = 16
 
 
@@ -460,6 +471,24 @@ def markers(log: dict, bar_starts: list[float]) -> dict[int, str]:
         else:
             out.pop(i, None)
     return dict(sorted(out.items()))
+
+
+def barnum_state(log: dict) -> int | None:
+    """The first bar's number set by hand (the last "barnum" op in effect), or None for the default."""
+    first = None
+    for op in log["ops"][: log["head"]]:
+        if op["op"] == "barnum":
+            first = op.get("first")
+    return first
+
+
+def first_bar(log: dict, bar_beats: list[int]) -> int:
+    """The number of the song's first bar: set by hand ("barnum"), else 0 when that bar is a pickup (shorter than
+    the longest bar) and 1 otherwise, as printed scores number them. bar_beats: the beats in each bar."""
+    first = barnum_state(log)
+    if first is not None:
+        return first
+    return 0 if len(bar_beats) > 1 and bar_beats[0] < max(bar_beats) else 1
 
 
 def grid_state(log: dict) -> dict:

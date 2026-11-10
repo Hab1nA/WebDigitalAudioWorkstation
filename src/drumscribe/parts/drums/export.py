@@ -123,17 +123,20 @@ def _beat_voice(b: Beat, insts: list[str], rest: str) -> str:
     return f"\\tuplet {tup} {{ {body} }}" if tup else body
 
 
-def _voice(bars: list[Bar], insts: list[str], rest: str, marks: dict[int, str] | None = None) -> str:
+def _voice(bars: list[Bar], insts: list[str], rest: str, marks: dict[int, str] | None = None,
+           first: int | None = None) -> str:
     lines, prev_n = [], None
     for k, bar in enumerate(bars):
         mark = f'\\mark \\markup \\box "{_ly_str(marks[k])}" ' if marks and k in marks else ""
         n = len(bar.beats)
-        head = ""
+        # the song's bar numbers (first: bars[0]'s), set where the second bar starts: no doubt about how LilyPond
+        # counts a \partial bar
+        head = f"\\set Score.currentBarNumber = #{first + 1} " if first is not None and k == 1 else ""
         if k == 0 and len(bars) > 1 and n < len(bars[1].beats):
-            head = f"\\time {len(bars[1].beats)}/4 \\partial 4*{n} "
+            head += f"\\time {len(bars[1].beats)}/4 \\partial 4*{n} "
             prev_n = len(bars[1].beats)
         elif n != prev_n:
-            head = f"\\time {n}/4 "
+            head += f"\\time {n}/4 "
             prev_n = n
         lines.append(head + mark + " ".join(_beat_voice(b, insts, rest) for b in bar.beats) + " |")
     return "\n    ".join(lines)
@@ -143,7 +146,9 @@ def _ly_str(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def write_lilypond(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None) -> None:
+def write_lilypond(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None,
+                   first: int | None = None) -> None:
+    """first: the number of bars[0] (the song's numbering, core/editlog.py first_bar); None: LilyPond's own."""
     beat_lens = [b.end - b.start for bar in bars for b in bar.beats]
     bpm = round(60 / float(np.median(beat_lens))) if beat_lens else 120
     ly = f"""\\version "2.24.0"
@@ -151,7 +156,7 @@ def write_lilypond(bars: list[Bar], path: Path, title: str, marks: dict[int, str
 \\paper {{ #(set-paper-size "a4") }}
 up = \\drummode {{
     \\tempo 4 = {bpm}
-    {_voice(bars, UPPER, "r", marks)}
+    {_voice(bars, UPPER, "r", marks, first)}
 }}
 down = \\drummode {{
     {_voice(bars, LOWER, "s")}
@@ -292,9 +297,10 @@ def _xml_voice_bar(bar: Bar, voice: int, beats_per_bar: int) -> list[str]:
     return out
 
 
-def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None) -> None:
+def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None,
+                   first: int | None = None) -> None:
     """MusicXML 3.1 drum score: one percussion staff, hands in voice 1 (stems up), feet in voice 2 (stems down);
-    sections as rehearsal marks."""
+    sections as rehearsal marks. first: the number of bars[0] (the song's numbering); None: 0 for a pickup, else 1."""
     from xml.sax.saxutils import escape
 
     marks = marks or {}
@@ -310,7 +316,7 @@ def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str
     for k, bar in enumerate(bars):
         n = len(bar.beats)
         pickup = k == 0 and n < full
-        number = 0 if pickup else k + (0 if bars and len(bars[0].beats) < full else 1)
+        number = k + first if first is not None else 0 if pickup else k + (0 if bars and len(bars[0].beats) < full else 1)
         head = ""
         if k == 0:
             head = (f"<attributes><divisions>{DIV}</divisions><key><fifths>0</fifths></key>"

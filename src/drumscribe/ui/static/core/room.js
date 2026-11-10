@@ -6,6 +6,7 @@
 
 import { currentTime, loopActive } from "./audio.js";
 import { icon } from "./icons.js";
+import { editOp } from "./edits.js";
 import { connectRoom } from "./roomclient.js";
 import { $, S, setStatus } from "./state.js";
 import { barNo } from "./timeline.js";
@@ -117,7 +118,10 @@ function renderPanel() {
             <button class="icon" data-a="delete" title="删除这份谱（移到这首歌的 band/_deleted/，可以找回）">${icon("close")}</button></div>
           <div class="muted">声部：${f.parts.map((p) => esc(p.name)).join("、")}${f.unrolled ? ` · 反复已展开（${f.source_measures} → ${f.measures_n ?? ""}小节）` : ""}</div>
           <label>谱的第一小节 = 歌的第 <input type="number" data-a="start" value="${barNo(f.start_bar)}" step="1"> 小节${f.pickup ? "（弱起小节在它前面）" : ""}</label>
-        </div>`).join("") : `<p class="muted">还没有。每人可以导入自己的 Guitar Pro / MuseScore / MusicXML；一个 GP 文件里有几个声部就出现几个。</p>`)
+          ${barNo(f.start_bar) !== 1 ? `<div class="renum"><span class="warn">这份谱的小节号和歌的差 ${barNo(f.start_bar) - 1}。</span>
+            <button data-a="renumber" data-first="${1 - f.start_bar}" title="改这首歌的小节编号（所有版本、谱面、导出、跟随页一起改；可以撤销）">让歌的小节号跟这份谱一致</button></div>` : ""}
+        </div>`).join("")
+      + (b.first_bar_set ? `<p class="muted">这首歌的小节号是手动设的（第一小节 = ${b.first_bar}）。<button data-a="renumber-reset">恢复默认编号</button></p>` : "") : `<p class="muted">还没有。每人可以导入自己的 Guitar Pro / MuseScore / MusicXML；一个 GP 文件里有几个声部就出现几个。</p>`)
       + `<button data-a="import">${icon("plus")} 导入谱子…</button><input type="file" id="bandfile" accept="${BAND_EXT}" hidden>`;
   el.innerHTML = `
     <h3>乐队房间 <small>${a?.reachable ? "" : "仅本机"}</small></h3>
@@ -195,7 +199,12 @@ export function initRoom() {
   el.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "import") $("#bandfile").click();
-    else if (a === "delete") {
+    else if (a === "renumber" || a === "renumber-reset") {
+      const first = a === "renumber" ? Number(e.target.dataset.first) : null;
+      await editOp({ op: "barnum", first }, first === null ? "小节号：恢复默认" : `小节号：第一小节记为 ${first}`);
+      await loadBand();
+      renderPanel();
+    } else if (a === "delete") {
       const f = e.target.closest("[data-fid]");
       const label = f.querySelector("b").textContent;
       if (!confirm(`删除「${label}」？（移到这首歌的 band/_deleted/，可以找回）`)) return;

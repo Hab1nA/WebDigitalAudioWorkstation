@@ -1,6 +1,7 @@
 """The song's edit log (core/editlog.py): one log and undo history for the whole song; parts register their ops."""
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -25,6 +26,35 @@ class EditLogTest(unittest.TestCase):
         for bad in ({"op": "grid", "scale": 3}, {"op": "grid", "meter": 9}, {"op": "nope"}):
             with self.assertRaises(ValueError):
                 editlog.push(self.dir, bad)
+
+    def test_first_bar_number(self):
+        pickup, full = [2, 4, 4], [4, 4, 4]
+        log = lambda: editlog.load_tempo(self.dir)  # noqa: E731
+        self.assertEqual((editlog.first_bar(log(), pickup), editlog.first_bar(log(), full)), (0, 1))  # defaults
+        editlog.push(self.dir, {"op": "barnum", "first": -1})
+        self.assertEqual(editlog.first_bar(log(), pickup), -1)
+        self.assertEqual(editlog.load(self.dir)["ops"], [])  # a song op: in the tempo log, shared by all versions
+        editlog.push(self.dir, {"op": "barnum", "first": None})  # back to the default
+        self.assertEqual(editlog.first_bar(log(), pickup), 0)
+        editlog.undo(self.dir)
+        self.assertEqual(editlog.barnum_state(log()), -1)
+        for bad in ({"op": "barnum", "first": 1.5}, {"op": "barnum", "first": 500}, {"op": "barnum", "first": True}):
+            with self.assertRaises(ValueError):
+                editlog.push(self.dir, bad)
+
+    def test_exports_follow_the_song_numbering(self):
+        from drumscribe.parts.drums.export import write_lilypond, write_musicxml
+        from drumscribe.parts.drums.quantize import Bar, Beat
+
+        bars = [Bar([Beat(i, i + 1, 4, {}) for i in range(n)]) for n in (2, 4, 4)]
+        out = self.dir / "s.musicxml"
+        write_musicxml(bars, out, "t")
+        self.assertEqual(re.findall(r'<measure number="(-?\d+)"', out.read_text()), ["0", "1", "2"])
+        write_musicxml(bars, out, "t", first=1)
+        self.assertEqual(re.findall(r'<measure number="(-?\d+)"', out.read_text()), ["1", "2", "3"])
+        ly = self.dir / "s.ly"
+        write_lilypond(bars, ly, "t", first=-1)
+        self.assertIn("\\set Score.currentBarNumber = #0 ", ly.read_text())
 
     def test_parts_register_their_ops(self):
         from drumscribe.parts.drums import revision  # noqa: F401  registers add / delete / move / label / batch / review

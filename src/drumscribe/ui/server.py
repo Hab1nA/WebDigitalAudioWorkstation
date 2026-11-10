@@ -362,6 +362,7 @@ class Op(BaseModel):
     bar_shift: int | None = None
     meter: int | None = None  # grid: beats per bar set by hand (absent: detected)
     name: str | None = None  # marker: the section's name (absent: remove the marker)
+    first: int | None = None  # barnum: the number of the song's first bar (absent: back to the default)
     snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
     items: list[dict] | None = None  # review decisions (see revision.py)
     at_once: bool | None = None  # batch: its items take effect at once (see revision.py)
@@ -369,9 +370,11 @@ class Op(BaseModel):
 
 @app.post("/api/songs/{song_id}/edits")
 def add_edit(song_id: str, req: Op):
-    """One op into the song's edit log: the song's own ("grid", "marker") here, a part's ops prepared by the part."""
+    """One op into the song's edit log: the song's own ("grid", "marker", "barnum") here, a part's ops prepared by the part."""
     d = _song_dir(song_id)
     _push_op(d, req)
+    if req.op in editlog.TEMPO_OPS:
+        room.song_changed_sync(song_id)  # bars, sections or bar numbers: the follow views load the song again
     return data.song_payload(d)
 
 
@@ -391,6 +394,8 @@ def add_edits(song_id: str, req: Ops):
             _push_op(d, r)
         except HTTPException as e:
             errors.append(str(e.detail))
+    if any(r.op in editlog.TEMPO_OPS for r in req.ops):
+        room.song_changed_sync(song_id)
     return {**data.song_payload(d), "edit_errors": errors}
 
 
@@ -399,6 +404,8 @@ def _push_op(d: Path, req: Op) -> None:
         if req.t is None:
             raise HTTPException(400, "marker needs t")
         op = {"op": "marker", "t": round(req.t, 4), "name": " ".join((req.name or "").split()) or None}
+    elif req.op == "barnum":
+        op = {"op": "barnum", "first": req.first}
     elif req.op == "grid":
         op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
         if req.meter:
@@ -444,6 +451,7 @@ def undo_edit(song_id: str):
     from ..parts.drums import revision
 
     revision.undo(_song_dir(song_id))
+    room.song_changed_sync(song_id)  # it may have been a tempo op (bars, sections, numbers)
     return data.song_payload(_song_dir(song_id))
 
 
@@ -452,6 +460,7 @@ def redo_edit(song_id: str):
     from ..parts.drums import revision
 
     revision.redo(_song_dir(song_id))
+    room.song_changed_sync(song_id)  # it may have been a tempo op (bars, sections, numbers)
     return data.song_payload(_song_dir(song_id))
 
 

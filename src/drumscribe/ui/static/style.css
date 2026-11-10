@@ -459,6 +459,7 @@ body.view-library #library { display: block; }
 #roompanel .bf-head .muted { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
 #roompanel .bandfile label { display: block; margin-top: 6px; }
 #roompanel .bandfile input[type=number] { width: 60px; }
+#roompanel .renum { margin-top: 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #roompanel .tok { margin-top: 14px; font-size: var(--fs-xs); }
 #procpanel h3 { margin: 0 0 8px; font-size: var(--fs); }
 #procpanel h3 small { color: var(--muted); font-weight: normal; margin-left: 8px; }

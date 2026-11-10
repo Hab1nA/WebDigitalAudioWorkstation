@@ -74,7 +74,8 @@ def song_payload(song_dir: Path) -> dict:
     drum_bars, drum_end, hint = drums.pop("drum_bars"), drums.pop("drum_end"), drums.pop("tempo_hint")
     bar_list = _bars_with_subdivisions(tm.bar_list(), drum_bars)
     grid = {k: v for k, v in state.items() if k not in ("reviewed", "model")}
-    marks = editlog.markers(editlog.load_tempo(song_dir), [b["start"] for b in bar_list])
+    tempo_log = editlog.load_tempo(song_dir)
+    marks = editlog.markers(tempo_log, [b["start"] for b in bar_list])
     return {
         "id": song_dir.name,
         "title": display_title(song_dir),
@@ -86,6 +87,9 @@ def song_payload(song_dir: Path) -> dict:
         "grid": {**grid, "bpm": tm.bpm, "mode": tm.mode, "hint": hint},
         # sections (rehearsal marks): the bar each starts on (index into "bars") and its name
         "markers": [{"bar": i, "t": bar_list[i]["start"], "name": name} for i, name in marks.items()],
+        # the number of bars[0] (core/editlog.py first_bar): bar i is numbered first_bar + i everywhere
+        "first_bar": editlog.first_bar(tempo_log, [len(b["beats"]) for b in bar_list]),
+        "first_bar_set": editlog.barnum_state(tempo_log) is not None,
         **drums,
     }
 

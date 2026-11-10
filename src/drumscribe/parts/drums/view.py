@@ -177,7 +177,8 @@ def score_musicxml(song_dir: Path, source: str = "transcription") -> Path | None
     bars = revised_bars(song_dir)
     vs = revision.versions(song_dir)
     name = next(v["name"] for v in vs["versions"] if v["id"] == vs["active"])
-    write_musicxml(bars, out, f"{song.display_title(song_dir)}（{name}）", bar_marks(song_dir, bars))
+    first = revision.first_bar(revision.load_tempo(song_dir), [len(b.beats) for b in bars])
+    write_musicxml(bars, out, f"{song.display_title(song_dir)}（{name}）", bar_marks(song_dir, bars), first=first)
     return out
 
 

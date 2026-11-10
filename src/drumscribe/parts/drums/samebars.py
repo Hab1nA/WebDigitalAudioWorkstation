@@ -61,8 +61,9 @@ def time_at(bar: dict, p: int) -> float:
     return beats[j] + k / PER_BEAT * (beats[j + 1] - beats[j])
 
 
-def items(hits: list[dict], bars: list[dict], log: dict) -> list[dict]:
-    """Offers of the last fix in the bars that look like the edited one, most similar first."""
+def items(hits: list[dict], bars: list[dict], log: dict, first: int | None = None) -> list[dict]:
+    """Offers of the last fix in the bars that look like the edited one, most similar first. first: the number of
+    bars[0] (the song's numbering, core/editlog.py first_bar)."""
     if not bars:
         return []
     fixes = last_fixes(log)
@@ -77,8 +78,10 @@ def items(hits: list[dict], bars: list[dict], log: dict) -> list[dict]:
         where.setdefault(loc, []).append(h)
         patterns[loc[0]].add((loc[1], simple(h["label"])))
     out = []
-    # bar numbers as the score prints them: a partial first bar is the pickup, bar 0 (ui/static/core/timeline.js barNo)
-    first = 0 if len(bars) > 1 and len(bars[0]["beats"]) < max(len(b["beats"]) for b in bars) else 1
+    # bar numbers as the song shows them (ui/static/core/timeline.js barNo); without the song's: a partial first bar
+    # is the pickup, bar 0
+    if first is None:
+        first = 0 if len(bars) > 1 and len(bars[0]["beats"]) < max(len(b["beats"]) for b in bars) else 1
     for fx in fixes:
         loc = locate(bars, fx["t"])
         if loc is None:

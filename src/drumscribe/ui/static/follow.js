@@ -356,7 +356,7 @@ function barIndexAt(t) {
   if (i === -1) i = bars.length;
   return Math.max(0, i - 1);
 }
-const barNo = (i) => i + (F.info?.pickup ? 0 : 1);
+const barNo = (i) => i + (F.info?.first_bar ?? (F.info?.pickup ? 0 : 1)); // the song's numbering, as the master's
 
 function renderTitle() {
   $("#title").textContent = F.info?.title || (F.songId ? "加载中…" : "等待 master");

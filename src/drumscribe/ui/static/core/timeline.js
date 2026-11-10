@@ -466,7 +466,8 @@ export function hasPickup() {
   }
   return pickupCache.on;
 }
-export const barNo = (i) => i + (hasPickup() ? 0 : 1);
+// the song's numbering: bars[0] is numbered first_bar (0 for a pickup, else 1, unless set by hand: core/editlog.py)
+export const barNo = (i) => i + (S.song?.first_bar ?? (hasPickup() ? 0 : 1));
 
 // the index of the bar at t (the first bar before the song's first bar line, the last after its end)
 export function barIndexAt(t) {

@@ -294,7 +294,9 @@ def candidates(song_dir: Path, base: Transcription, hits: list[dict], beats: lis
     items += _gap_items(song_dir, hits, bars or [], decided, names or {})
     if log is not None:
         from . import samebars
-        items += samebars.items(hits, bars or [], log)
+        from .revision import first_bar, load_tempo
+        first = first_bar(load_tempo(song_dir), [len(b["beats"]) for b in bars]) if bars else None
+        items += samebars.items(hits, bars or [], log, first)
 
     def is_decided(it: dict) -> bool:
         return any(d["kind"] == it["kind"] and d.get("family") == it["family"] and abs(d["t"] - it["t"]) <= DECIDED
