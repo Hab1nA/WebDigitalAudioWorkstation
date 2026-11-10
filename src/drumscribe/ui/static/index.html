@@ -10,8 +10,10 @@
   <header id="toolbar">
     <div class="tgroup">
       <button id="to-library" title="回到曲目库"><i data-ic="back"></i><span class="txt"> 曲目库</span></button>
+      <div class="songid">
       <span id="songtitle"></span>
       <label class="verpick" title="谱子的版本：每个版本各自保存修改和撤销历史（比如完整版、给新人练的简化版、现场版）；速度、小节线、拍号所有版本共用。播放、谱面、导出都用当前版本。也可以从 MIDI / MuseScore 文件导入一个版本，照常修改"><select id="version"></select></label>
+      </div>
     </div>
     <span class="seg" id="presets"></span>
     <div class="tgroup">
@@ -41,16 +43,9 @@
     </div>
     <span class="spacer"></span>
     <div class="tgroup">
-      <button id="zoom-out" class="icon" title="缩小（-）"><i data-ic="minus"></i></button>
-      <button id="zoom-in" class="icon" title="放大（+）"><i data-ic="plus"></i></button>
-      <button id="follow" class="on" title="跟随播放头：播放时视图跟着走">跟随</button>
-    </div>
-    <div class="tgroup">
       <button id="review-toggle" title="待确认：识别结果里可能有错的地方，逐个试听后接受或拒绝（R）">待确认 <b id="review-count">0</b></button>
-      <button id="export-revised" class="primary" title="把当前版本写成 MIDI + MusicXML + PDF">导出</button>
       <button id="room-toggle" title="乐队房间：播放同步给大家的手机 / 平板，每人看自己的声部谱"><i data-ic="users"></i><span class="txt"> 房间</span><b id="room-count"></b></button>
-      <button id="process-toggle" class="icon" title="处理：节拍、分轨、鼓谱各步骤的状态；高级里可以换算法重新运行"><i data-ic="gear"></i></button>
-      <button id="keys-help" class="icon" title="快捷键与操作"><i data-ic="keyboard"></i></button>
+      <button id="export-revised" class="primary" title="把当前版本写成 MIDI + MusicXML + PDF">导出</button>
     </div>
   </header>
   <section id="library" hidden></section>
@@ -97,7 +92,17 @@
     </div>
     <aside id="review" hidden></aside>
   </div>
-  <footer id="statusbar"><span id="status"></span></footer>
+  <footer id="statusbar"><span id="status"></span>
+    <!-- the timeline's view (zoom, follow) and the occasional panels: out of the control bar, as a DAW's footer -->
+    <div class="sbtools">
+      <button id="zoom-out" class="icon" title="时间轴缩小（-）"><i data-ic="minus"></i></button>
+      <button id="zoom-in" class="icon" title="时间轴放大（+）"><i data-ic="plus"></i></button>
+      <button id="follow" class="on" title="跟随播放头：播放时视图跟着走">跟随</button>
+      <span class="sep"></span>
+      <button id="process-toggle" class="icon" title="处理：节拍、分轨、鼓谱各步骤的状态；高级里可以换算法重新运行"><i data-ic="gear"></i></button>
+      <button id="keys-help" class="icon" title="快捷键与操作"><i data-ic="keyboard"></i></button>
+    </div>
+  </footer>
   <div id="tooltip" hidden></div>
   <div id="procpanel" hidden></div>
   <div id="roompanel" hidden></div>

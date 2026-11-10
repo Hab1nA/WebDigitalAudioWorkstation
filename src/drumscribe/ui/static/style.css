@@ -53,7 +53,16 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #toolbar button:disabled, .lzhead button:disabled, #lzbar button:disabled { opacity: 0.35; cursor: default; }
 #toolbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 #to-library { color: var(--muted) !important; }
-.verpick select { max-width: 180px; }
+/* the song: its title over its version, so both fit in one control's width */
+.songid { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.2; }
+#songtitle { font-size: var(--fs-s); font-weight: 600; color: var(--text); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+#toolbar .songid select { height: 18px; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-xs);
+  max-width: 220px; margin-left: -3px; }
+#toolbar .songid select:hover { color: var(--text); }
+#presets button { padding: 0 8px; }
+#presetpick { display: none; }
+#leave-perform { display: none; }
+.performing #leave-perform { display: inline-flex; }
 /* LCD: bar.beat large, time / tempo / meter small */
 #lcd { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; background: #101115; border: 1px solid var(--line);
   border-radius: var(--r); font-variant-numeric: tabular-nums; cursor: default; position: relative; }
@@ -82,9 +91,17 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .lzresize { height: 5px; margin-top: -4px; cursor: ns-resize; flex: 0 0 auto; }
 .lzresize:hover { background: var(--accent); }
 
-#statusbar { flex: 0 0 auto; height: 24px; display: flex; align-items: center; padding: 0 12px; background: var(--panel);
+#statusbar { flex: 0 0 auto; height: 26px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 12px; background: var(--panel);
   border-top: 1px solid var(--line); font-size: var(--fs-s); color: var(--muted); }
-#status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#statusbar .sbtools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+#statusbar .sbtools .sep { width: 1px; height: 14px; background: var(--line); margin: 0 6px; }
+#statusbar button { height: 20px; min-width: 22px; padding: 0 6px; background: transparent; color: var(--muted); border: 1px solid transparent;
+  border-radius: var(--r-s); font: inherit; font-size: var(--fs-xs); cursor: pointer; display: inline-flex; align-items: center; }
+#statusbar button svg.ic { width: 13px; height: 13px; }
+#statusbar button:hover { color: var(--text); border-color: var(--line); }
+#statusbar button.on { color: var(--accent); }
+.performing #statusbar .sbtools { display: none; }
 
 #workspace { flex: 1; display: flex; min-height: 0; }
 #mainpane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
@@ -423,10 +440,10 @@ body.view-library #library { display: block; }
 #editorlanes { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
 #editorlanes .lane.ruler { position: sticky; top: 0; z-index: 5; }
 
-#keyshelp { position: fixed; top: 46px; right: 16px; z-index: 40; width: 460px; max-width: calc(100vw - 32px); background: var(--panel-2);
+#keyshelp { position: fixed; bottom: 34px; right: 16px; max-height: calc(100vh - 90px); overflow: auto; z-index: 40; width: 460px; max-width: calc(100vw - 32px); background: var(--panel-2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 12px; box-shadow: 0 10px 30px #000a; font-size: var(--fs-s); }
 #keyshelp[hidden] { display: none; }
-#procpanel { position: fixed; top: 46px; right: 16px; z-index: 40; width: 620px; max-width: calc(100vw - 32px); max-height: calc(100vh - 120px);
+#procpanel { position: fixed; bottom: 34px; right: 16px; z-index: 40; width: 620px; max-width: calc(100vw - 32px); max-height: calc(100vh - 90px);
   overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); font-size: var(--fs-s); }
 #procpanel[hidden] { display: none; }
@@ -500,8 +517,12 @@ body.view-library #library { display: block; }
 
 /* narrower windows (last in the file, so it wins): button texts go first, then the song title (tooltips still name
    things) */
-@media (max-width: 1500px) { #toolbar { gap: 10px; } #toolbar .txt, #preptext { display: none; } #prepbar { width: 70px; } #songtitle { max-width: 130px; } .verpick select { max-width: 130px; } }
-@media (max-width: 1180px) { #songtitle, #loopinfo, #lcd .lcdsub { display: none; } }
+@media (max-width: 1500px) { #toolbar { gap: 10px; } #toolbar .txt, #preptext { display: none; } #prepbar { width: 70px; }
+  #songtitle, #toolbar .songid select { max-width: 150px; } }
+@media (max-width: 1180px) { #loopinfo, #lcd .lcdsub { display: none; } #songtitle, #toolbar .songid select { max-width: 120px; } }
+/* the four presets as one dropdown */
+@media (max-width: 1100px) { #presets { display: none; } #presetpick { display: inline-block; } }
+@media (max-width: 960px) { #toolbar { gap: 6px; } #songtitle, #toolbar .songid select { max-width: 90px; } }
 
 /* The expanded score occupies the main region; lower tools keep their own space. */
 #scorepanel.page { position: relative; left: auto; right: auto; z-index: auto; box-shadow: none; flex: 1; min-height: 0; }
@@ -509,9 +530,6 @@ body.view-library #library { display: block; }
 .performing #lowerzone, .performing #scoresecs, .performing #scoreloopinfo,
 .performing #scorepanel [data-minus], .performing #scorepanel [data-a=page],
 .performing #scoreinfo { display: none !important; }
-[data-main=back] { display: none; }
-.performing [data-main=back] { display: inline-flex; }
-.performing [data-main=tracks], .performing [data-main=score] { display: none; }
 .performing #scorebody { touch-action: pan-y pinch-zoom; }
 @media (pointer: coarse) {
   .performing button, .performing select, .performing label { min-height: 44px; }

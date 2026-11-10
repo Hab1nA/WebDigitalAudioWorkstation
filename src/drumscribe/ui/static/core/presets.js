@@ -40,22 +40,29 @@ export function applyPreset(name) {
   renderPresets();
 }
 
+let pick = null;
+
 export function renderPresets() {
   for (const b of document.querySelectorAll("#presets [data-preset]")) b.classList.toggle("on", b.dataset.preset === S.preset);
+  if (pick) pick.value = S.preset || "";
 }
 
 export function initPresets() {
   $("#presets").innerHTML = PRESETS.map(([id, name, tip]) => `<button data-preset="${id}" title="${tip}">${name}</button>`).join("");
   $("#presets").onclick = (e) => { const p = e.target.closest("[data-preset]")?.dataset.preset; if (p) applyPreset(p); };
-  const main = document.createElement("span");
-  main.className = "seg";
-  main.innerHTML = '<button data-main="tracks">音轨</button><button data-main="score">谱面</button><button data-main="back">退出演出</button>';
-  $("#presets").after(main);
-  main.onclick = (e) => {
-    const action = e.target.dataset.main;
-    if (action === "back") leavePerform();
-    else if (action) setScorePage(action === "score");
-  };
+  // a narrow window: the same presets as one dropdown (style.css shows one or the other)
+  pick = document.createElement("select");
+  pick.id = "presetpick";
+  pick.title = "工作区预设";
+  pick.innerHTML = `<option value="" disabled>自定义</option>` + PRESETS.map(([id, name]) => `<option value="${id}">${name}</option>`).join("");
+  pick.onchange = () => { if (pick.value) applyPreset(pick.value); pick.blur?.(); };
+  $("#presets").after(pick);
+  // 演出 hides most of the bar; its way back (to the layout before it) sits where the presets are
+  const back = document.createElement("button");
+  back.id = "leave-perform";
+  back.textContent = "退出演出";
+  back.onclick = () => leavePerform();
+  pick.after?.(back);
   // a pane opened or closed by hand: the layout is no longer the preset's (performing hides the lower zone, so a
   // pane toggled by key there changes nothing on screen and the preset stays)
   window.addEventListener("ds:layout", () => {
