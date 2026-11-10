@@ -39,7 +39,7 @@ XML_EXT = (".musicxml", ".xml", ".mxl")
 EXT = MUSESCORE_EXT + XML_EXT
 MAX_BYTES = 50 * 1024**2
 ET_ERRORS = (musicxml.ET.ParseError, KeyError, StopIteration)
-BUILD = 2  # how linear.musicxml is made (core/musicxml.py); a file built by an older version is built again
+BUILD = 3  # how linear.musicxml is made (core/musicxml.py); a file built by an older version is built again
 
 
 def band_dir(d: Path) -> Path:

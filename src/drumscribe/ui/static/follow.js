@@ -98,6 +98,22 @@ function choose(scores) {
 }
 const norm = (s) => String(s || "").trim().toLowerCase();
 
+// A dynamic the same as the one before it in the part is dropped: Guitar Pro exports write "mf" into every bar
+// (sometimes twice), which buries the score under marks that say nothing new.
+export function dropRepeatedDynamics(xml) {
+  return xml.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (part) => {
+    let last = null;
+    return part.replace(/<direction\b[^>]*>(?:(?!<\/direction>)[\s\S])*<\/direction>/g, (dir) => {
+      const m = dir.match(/<dynamics\b[^>]*>\s*<([a-z-]+)/);
+      if (!m) return dir;
+      const kinds = dir.match(/<direction-type>/g).length;
+      if (m[1] === last && kinds === 1) return "";
+      last = m[1];
+      return dir;
+    });
+  });
+}
+
 // ------------------------------------------------------------------ the engraver (Verovio in a worker)
 // The first visit downloads Verovio (7.7 MB, ~2.5 MB compressed) with a progress bar; later visits get it from the
 // browser's cache. Parsing and engraving run in engrave-worker.js, so a slow tablet keeps following and answering
@@ -181,14 +197,14 @@ async function render(req = F.req) {
       setLoad("read");
       // no instrument name before the first row: the header says which part this is, and the name would take the
       // room the row's bar number needs
-      const res = await engrave("load", { data: prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")) });
+      const res = await engrave("load", { data: dropRepeatedDynamics(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>"))) });
       if (res.mei) await engrave("load", { data: res.mei.replace(/<note [^>]*>/g, fixNotehead) });
       F.loadedKey = loadKey;
     }
     if (req !== F.req) return;
     setLoad("layout");
     if (F.ready) setBusy(true);
-    const width = body.clientWidth, left = 46; // px for the row's bar number
+    const width = body.clientWidth, left = 60; // px for the row's bar number (and a brace joining two staves)
     // pages about a screen high: the ones off screen are skipped when painting (content-visibility in follow.css)
     const out = await engrave("render", { options: { breaks: "auto", scale, adjustPageHeight: true, header: "none", footer: "none",
       pageWidth: Math.round(Math.max(300, width - 4) * 100 / scale), pageHeight: Math.round(Math.max(600, body.clientHeight) * 100 / scale),
@@ -201,6 +217,21 @@ async function render(req = F.req) {
     if (req === F.req) { F.ready = false; message(e.message, "谱面加载失败"); }
   } finally {
     if (req === F.req) setBusy(false);
+  }
+}
+
+// bars without a start of their own: spread evenly between the known ones (bars of one length, as such runs are);
+// after the last known one, that bar's length again
+export function fillMeasureQ(ms) {
+  const known = ms.map((m, i) => (m.q === null ? -1 : i)).filter((i) => i >= 0);
+  if (!known.length) { ms.forEach((m, i) => (m.q = i * 4)); return; }
+  for (let i = 0; i < known[0]; i++) ms[i].q = ms[known[0]].q - (known[0] - i) * 4;
+  for (let k = 0; k < known.length; k++) {
+    const a = known[k], b = known[k + 1];
+    if (b === undefined) {
+      const len = k ? (ms[a].q - ms[known[k - 1]].q) / (a - known[k - 1]) : 4;
+      for (let i = a + 1; i < ms.length; i++) ms[i].q = ms[a].q + (i - a) * len;
+    } else for (let i = a + 1; i < b; i++) ms[i].q = ms[a].q + (ms[b].q - ms[a].q) * (i - a) / (b - a);
   }
 }
 
@@ -248,24 +279,32 @@ function place(sc, { pages, timemap: tm }) {
   pageGeo = new WeakMap();
   evenPageBreaks(svg);
   drawNoteheadMarks("#svg");
+  // notation and tablature together (a Guitar Pro bass / guitar part): the tab's rhythm stems repeat the notation's
+  svg.classList.toggle("tabboth", !!svg.querySelector("g.tabGrp") && !!svg.querySelector("g.notehead"));
+  for (const b of svg.querySelectorAll("g.beam")) if (b.querySelector(":scope > g.tabGrp")) b.classList.add("tabbeam");
   F.kq = sc.knots.map((k) => k[0]);
   F.kt = sc.knots.map((k) => k[1]);
   // measures, as core/score.js: the staff's extent, the row's height, the points (quarter -> x) inside the bar
   const ir = $("#inner").getBoundingClientRect();
-  const ms = [], byQ = new Map();
+  const ms = [], byQ = new Map(), measureQ = new Map();
   for (const e of tm) {
-    if (e.measureOn) {
-      const el = document.getElementById(e.measureOn);
-      const r = el?.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
-      const sys = el?.closest("g.system")?.getBoundingClientRect() || r;
-      if (r) ms.push({ q: e.qstamp, left: r.left - ir.left, right: r.right - ir.left, staffTop: r.top - ir.top,
-                       top: Math.min(sys.top, r.top - 20) - ir.top, bottom: Math.max(sys.bottom, r.bottom + 20) - ir.top });
-    }
+    if (e.measureOn) measureQ.set(e.measureOn, e.qstamp);
     for (const nid of e.on || []) {
       const x = noteX(nid, ir.left);
       if (x !== null) byQ.set(e.qstamp, Math.min(byQ.get(e.qstamp) ?? Infinity, x));
     }
   }
+  // every bar of the engraving, in order. The timemap only names a bar where something starts in it, so a bar held
+  // over from the one before (a tied whole note, common in bass parts) gets its start from its neighbours
+  for (const el of svg.querySelectorAll("g.measure")) {
+    const r = el.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
+    if (!r) continue;
+    const sys = el.closest("g.system")?.getBoundingClientRect() || r;
+    ms.push({ q: measureQ.get(el.id) ?? null, left: r.left - ir.left, rowLeft: Math.min(r.left, sys.left) - ir.left,
+              right: r.right - ir.left, staffTop: r.top - ir.top,
+              top: Math.min(sys.top, r.top - 20) - ir.top, bottom: Math.max(sys.bottom, r.bottom + 20) - ir.top });
+  }
+  fillMeasureQ(ms);
   // measured: from now on pages off screen are not painted (their size is kept, so nothing moves)
   for (const pg of svg.children) {
     pg.style.containIntrinsicSize = `auto ${Math.ceil(pg.getBoundingClientRect().height)}px`;
@@ -283,7 +322,7 @@ function place(sc, { pages, timemap: tm }) {
     m.n = barNo(barIndexAt(qTime(m.q) + 0.05)); // the song's bar numbers, as the master's screen shows
   });
   $("#nums").innerHTML = ms.filter((m) => m.rowStart)
-    .map((m) => `<span style="left:${m.left - 44}px;top:${m.staffTop + 2}px">${m.n}</span>`).join("");
+    .map((m) => `<span style="left:${Math.max(0, m.rowLeft - 46)}px;top:${m.staffTop + 2}px">${m.n}</span>`).join("");
   F.ms = ms;
   F.ready = ms.length > 0;
   F.lastPos = null;

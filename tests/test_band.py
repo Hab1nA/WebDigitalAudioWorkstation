@@ -108,6 +108,22 @@ class BandTest(unittest.TestCase):
         self.assertFalse([w for w in out.iter("words") if "D.S." in (w.text or "")])
         self.assertEqual([r.text for r in out.iter("rehearsal")], ["B", "B"])
 
+    def test_unroll_fills_empty_bars_with_rests(self):
+        root = ET.fromstring(
+            '<score-partwise><part-list><score-part id="P1"><part-name>Bass</part-name></score-part></part-list>'
+            '<part id="P1"><measure number="1"><attributes><divisions>2</divisions><staves>2</staves>'
+            '<time><beats>3</beats><beat-type>4</beat-type></time></attributes></measure>'
+            '<measure number="2"><note><pitch><step>C</step><octave>2</octave></pitch><duration>6</duration></note></measure>'
+            '</part></score-partwise>')
+        out, ms, _ = musicxml.unroll(root)
+        first, second = out.find("part").findall("measure")
+        rests = first.findall("note")
+        self.assertEqual([n.findtext("staff") for n in rests], ["1", "2"])
+        self.assertEqual([n.findtext("duration") for n in rests], ["6", "6"])
+        self.assertEqual(first.find("backup/duration").text, "6")
+        self.assertEqual(len(second.findall("note")), 1)  # bars with notes are left alone
+        self.assertEqual([m.length for m in ms], [3, 3])
+
     def test_lengths_and_pickup(self):
         root = score(["dur=1", "", ""])
         ms = musicxml.measures(root.find("part"))

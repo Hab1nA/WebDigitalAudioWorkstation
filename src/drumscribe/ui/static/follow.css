@@ -44,6 +44,7 @@ svg { display: block; }
 #svg .pg.cv { content-visibility: auto; }
 #svg .hollow { stroke: var(--score-bg); }
 #svg g.mNum { display: none; }
+#svg.tabboth g.tabDurSym, #svg.tabboth g.tabbeam > polygon { display: none; }
 #rowbar, #cursor { position: absolute; left: 0; top: 0; pointer-events: none; display: none; will-change: transform; }
 #rowbar { background: var(--rowbar); border-radius: 4px; }
 #cursor { width: 3px; background: var(--cursor); border-radius: 2px; }

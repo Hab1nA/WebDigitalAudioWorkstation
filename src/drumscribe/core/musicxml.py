@@ -279,6 +279,39 @@ def _is_jump_mark(direction: ET.Element) -> bool:
     return True
 
 
+def _measure_shape(part: ET.Element) -> list[tuple[int, int, float]]:
+    """Per measure: (divisions, staves, bar length in quarters from the time signature) in force in it."""
+    divisions, staves, time_q, out = 1, 1, 4.0, []
+    for m in part.findall("measure"):
+        for a in m.findall("attributes"):
+            divisions = _int(a.findtext("divisions"), divisions) or divisions
+            staves = _int(a.findtext("staves"), staves) or staves
+            t = a.find("time")
+            if t is not None and t.findtext("beats") and t.findtext("beat-type"):
+                try:
+                    time_q = sum(float(x) for x in t.findtext("beats").split("+")) * 4 / float(t.findtext("beat-type"))
+                except ValueError:
+                    pass
+        out.append((divisions, staves, time_q))
+    return out
+
+
+def _fill_empty(m: ET.Element, divisions: int, staves: int, time_q: float) -> None:
+    """A bar with no notes at all (Guitar Pro exports write silent bars this way) gets a whole-bar rest on each
+    staff. Verovio gives an empty bar no length, so every bar after it would be placed too early in time."""
+    dur = str(max(1, round(time_q * divisions)))
+    for k in range(1, staves + 1):
+        if k > 1:
+            b = ET.SubElement(m, "backup")
+            ET.SubElement(b, "duration").text = dur
+        n = ET.SubElement(m, "note")
+        ET.SubElement(n, "rest", measure="yes")
+        ET.SubElement(n, "duration").text = dur
+        ET.SubElement(n, "voice").text = str(1 + 4 * (k - 1))
+        if staves > 1:
+            ET.SubElement(n, "staff").text = str(k)
+
+
 def unroll(root: ET.Element) -> tuple[ET.Element, list[Measure], list[int]]:
     """The score written out in playing order: (new root, the measures' structure in the new order, the source
     measure index of each). Repeat barlines, endings and jump marks are taken off the copies (the bars are written
@@ -293,6 +326,7 @@ def unroll(root: ET.Element) -> tuple[ET.Element, list[Measure], list[int]]:
     for src, dst in zip(parts, r.findall("part")):
         src_ms = src.findall("measure")
         states = _attrs_state(src)
+        shape = _measure_shape(src)
         for old in dst.findall("measure"):
             dst.remove(old)
         prev = None
@@ -327,6 +361,8 @@ def unroll(root: ET.Element) -> tuple[ET.Element, list[Measure], list[int]]:
                     for el in sorted(missing, key=lambda e: order_tags.index(e.tag)):
                         a.append(copy.deepcopy(el))
                     m.insert(0, a)
+            if m.find("note") is None:  # an empty bar: a bar's rest on every staff (see _fill_empty)
+                _fill_empty(m, *shape[i])
             dst.append(m)
             prev = i
     return r, [ms[i] for i in order], order
