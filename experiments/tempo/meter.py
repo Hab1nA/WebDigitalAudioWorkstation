@@ -12,6 +12,8 @@ import numpy as np
 from drumscribe.core import tempo
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.ui import data
+from drumscribe.core import song as core_song
+from drumscribe.parts.drums import view as drum_view
 
 M = (2, 3, 4, 5, 6, 7)  # shown; tempo.METERS are the ones detected
 
@@ -23,8 +25,8 @@ def consistency(grid, downbeats):
 
 
 rng = np.random.default_rng(0)
-for d in data.song_dirs():
-    tr = data.base_transcription(d)
+for d in core_song.song_dirs():
+    tr = drum_view.base_transcription(d)
     beats, downbeats = tempo.load_beats(d)
     grid = tempo.build(beats, downbeats, tr.hits, data._audio_seconds(d, tr)).beats
     c = consistency(grid, downbeats)

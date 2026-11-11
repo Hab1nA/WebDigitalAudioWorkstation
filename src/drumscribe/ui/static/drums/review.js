@@ -8,6 +8,7 @@ import { playSnippets, sampleTimes, samplesHTML } from "./edit.js";
 import { experimental, EXPERIMENTAL_KINDS, labelName, setTeach, teachOn } from "./rows.js";
 import { onTemplateButton } from "./templates.js";
 import { ask, notifyError } from "../core/ui.js";
+import { esc } from "../core/api.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
 // Suggested edits (doubt / missed / off-beat kick hats) to audition and accept or reject; every decision, single
@@ -29,7 +30,6 @@ export const RV_GROUPS = [["all", "全部"], ["similar", "找相似"], ["gap", "
 export const RV_SRC = [["drums", "鼓轨"], ["sub", "对应子轨"], ["mix", "原曲"]];
 export const RV_PRE = 0.6, RV_POST = 0.5; // audition window around the flagged time (s)
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const rvKey = (it) => `${it.kind}|${it.family}|${it.t}`;
 // a kind this page does not know yet (e.g. a newer server): shown plainly instead of breaking the list
 const rvKind = (it) => RV_KIND[it.kind] || { label: it.kind, color: "#8a90a0" };

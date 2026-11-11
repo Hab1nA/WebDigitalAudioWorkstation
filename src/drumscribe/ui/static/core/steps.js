@@ -1,7 +1,7 @@
 // Processing steps of a song (steps.py) and the task queue (ui/jobs.py), shared by the library page and the
 // workspace's 「处理」 panel: each step's state, time estimates, and the chips that show them.
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+import { esc } from "./api.js";
 
 export const STATE_NAME = {
   done: "完成", running: "处理中", queued: "排队中", waiting: "等待上一步", failed: "失败", cancelled: "已取消",

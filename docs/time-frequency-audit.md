@@ -24,7 +24,7 @@
 7. 参考谱可能有细分标注错误；不同时间块可能仍包含重复乐句。这是开发集上的受控诊断，不是独立新歌验收、音色物理真值或显著性检验。
 8. 少量样本由参考标签帮助挑选，实际用户需要先确认各类样本。3 次重复用于观察教学样本变化，不是 3 套独立歌曲数据。
 
-原始结果：[第一轮 JSON](time-frequency-audit-results.json)、[嗵鼓补充 JSON](time-frequency-audit-hires-results.json)。JSON 中 n 含 3 次抽样的重复测试，应除以 3 得到该曲实际被评事件数。
+原始结果：[第一轮 JSON](../experiments/stage6/results/time-frequency-audit-results.json)、[嗵鼓补充 JSON](../experiments/stage6/results/time-frequency-audit-hires-results.json)。JSON 中 n 含 3 次抽样的重复测试，应除以 3 得到该曲实际被评事件数。
 
 ## 第一轮结果
 

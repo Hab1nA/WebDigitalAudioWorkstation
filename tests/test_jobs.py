@@ -40,7 +40,7 @@ class QueueTest(unittest.TestCase):
         self.song.mkdir()
         (self.song / "title.txt").write_text("My Song\n")
         (self.song / steps.STEPS_JSON).write_text(json.dumps({"settings": {"drums": True}, "steps": {}}))
-        self.patches = [mock.patch.object(jobs, "WORK", self.work), mock.patch.object(jobs, "TASKS", self.work / "_tasks.json"),
+        self.patches = [mock.patch.object(jobs.paths, "WORK", self.work),
                         mock.patch.object(jobs, "ROOT", self.work),
                         mock.patch.object(jobs, "_command", lambda t: [sys.executable, "-u", "-c", FAKE, t["step"],
                                                                        str(self.work / t["song"]), t["algo"]])]

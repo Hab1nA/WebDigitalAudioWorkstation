@@ -11,7 +11,8 @@ import numpy as np
 from drumscribe.dev.analyze import load_reference
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.parts.drums.quantize import quantize
-from drumscribe.ui import data
+from drumscribe.core import song as core_song
+from drumscribe.core import paths as lib_paths
 
 TOL = 0.03
 MATCH = 0.05
@@ -22,10 +23,10 @@ def main() -> None:
     songs = json.loads(Path("benchmark/songs.json").read_text())
     total: dict[str, list[int]] = {}
     for s in songs:
-        d = data.WORK / Path(s["audio"]).stem
+        d = lib_paths.WORK / Path(s["audio"]).stem
         if not d.exists():
             continue
-        tr = Transcription.load(data.transcription_path(d))
+        tr = Transcription.load(core_song.transcription_path(d))
         ref = load_reference(Path(s["reference"]), tr, s.get("mask"))
         ref_cym = np.array(sorted(t for t, p in ref.notes if p in CYM))
         beats = np.array([b.start for bar in quantize(tr) for b in bar.beats])

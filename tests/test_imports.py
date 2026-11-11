@@ -40,6 +40,43 @@ class ImportsTest(unittest.TestCase):
                             problems.append(f"{p.relative_to(PKG)}:{node.lineno}: {base} has no {a.name}")
         self.assertEqual(problems, [])
 
+    def test_layers(self):
+        """core knows no part and no UI; a part knows no UI except its routes (api.py, mounted by ui/server.py). The
+        exceptions core has, on purpose, are listed here (docs/architecture.md): a new one has to be added here."""
+        allowed = {
+            # the constant-tempo grid is fitted on kick / snare hits; the drum steps' runners (inside functions)
+            ("core/tempo.py", "parts"), ("core/steps.py", "parts"),
+        }
+        problems = []
+        for p in sorted(PKG.rglob("*.py")):
+            rel = p.relative_to(PKG).as_posix()
+            layer = rel.split("/")[0]
+            mod = ".".join(p.relative_to(PKG.parent).with_suffix("").parts)
+            pkg = mod[: -len(".__init__")] if p.name == "__init__.py" else mod.rsplit(".", 1)[0]
+            tree = ast.parse(p.read_text())
+            typing_only = {id(n) for node in ast.walk(tree) if isinstance(node, ast.If)
+                           and getattr(node.test, "id", None) == "TYPE_CHECKING" for n in ast.walk(node)}
+            for node in ast.walk(tree):
+                if id(node) in typing_only:
+                    continue
+                if isinstance(node, ast.ImportFrom):
+                    names = [importlib.util.resolve_name("." * node.level + (node.module or ""), pkg) if node.level
+                             else node.module or ""]
+                elif isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                else:
+                    continue
+                for name in names:
+                    parts = name.split(".")
+                    if parts[0] != "drumscribe" or len(parts) < 2:
+                        continue
+                    target = parts[1]
+                    bad = (layer == "core" and target in ("parts", "ui")) or (
+                        layer == "parts" and target == "ui" and p.name != "api.py")
+                    if bad and (rel, target) not in allowed:
+                        problems.append(f"{rel}:{node.lineno} imports {name}")
+        self.assertEqual(problems, [])
+
 
 if __name__ == "__main__":
     unittest.main()

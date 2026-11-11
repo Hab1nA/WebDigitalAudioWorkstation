@@ -1,6 +1,6 @@
 """The HTTP paths the viewer uses most, through the real app: loading a song, an edit with undo / redo, a refused
-op, importing an audio file, deleting a song. Each test gets its own library in a temporary folder (every module
-that keeps its own copy of the library path is pointed there), with one small song: 12 s of silence and 20 hits."""
+op, importing an audio file, deleting a song. Each test gets its own library in a temporary folder (core/paths.py's
+WORK, which every module reads when it needs it), with one small song: 12 s of silence and 20 hits."""
 
 import json
 import shutil
@@ -13,8 +13,8 @@ import numpy as np
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from drumscribe.core import ingest, song
-from drumscribe.ui import data, jobs
+from drumscribe.core import ingest, paths
+from drumscribe.ui import events, jobs
 from drumscribe.ui.server import app
 
 SONG = "song-1"
@@ -38,10 +38,7 @@ class HttpTest(unittest.TestCase):
     def setUp(self):
         self.lib = Path(tempfile.mkdtemp())
         self.song = make_song(self.lib)
-        for p in (mock.patch.object(data, "WORK", self.lib), mock.patch.object(ingest, "WORK", self.lib),
-                  mock.patch.object(song, "WORK", self.lib),
-                  mock.patch.object(jobs, "WORK", self.lib), mock.patch.object(jobs, "TASKS", self.lib / "_tasks.json"),
-                  mock.patch.object(jobs, "_tasks", [])):
+        for p in (mock.patch.object(paths, "WORK", self.lib), mock.patch.object(jobs, "_tasks", [])):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(shutil.rmtree, self.lib, ignore_errors=True)
@@ -60,7 +57,7 @@ class HttpTest(unittest.TestCase):
     def test_unknown_song(self):
         self.assertEqual(self.c.get("/api/songs/nope").status_code, 404)
         self.assertEqual(self.c.get("/api/songs/_trash").status_code, 404)
-        self.assertEqual(self.c.post("/api/songs/nope/edits", json={"op": "delete", "t": 0.5}).status_code, 404)
+        self.assertEqual(self.c.post("/api/songs/nope/edits", json={"op": "delete", "t": 0.5, "family": "kick"}).status_code, 404)
 
     def test_edit_undo_redo(self):
         h = self.hits()[0]
@@ -79,9 +76,22 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(len(self.hits(r.json())), 19)
         self.assertEqual(len(self.hits()), 19)  # kept: a fresh load replays the log
 
+    def test_writes_are_announced(self):
+        sent = []
+        with mock.patch.object(events, "publish", sent.append):
+            h = self.hits()[0]
+            r = self.c.post(f"/api/songs/{SONG}/edits", json={"op": "delete", "t": h["t"], "family": h["family"],
+                                                               "label": h["label"]})
+            self.c.post(f"/api/songs/{SONG}/edits", json={"op": "bogus"})  # refused: nothing to announce
+            self.c.post(f"/api/library/{SONG}/title", json={"title": "New"})
+        self.assertEqual(sent[0], {"type": "song", "id": SONG, "rev": r.json()["rev"]})  # the payload's own rev
+        self.assertEqual([m["type"] for m in sent], ["song", "library"])
+        self.assertGreater(r.json()["rev"], 0)
+
     def test_refused_op_changes_nothing(self):
-        r = self.c.post(f"/api/songs/{SONG}/edits", json={"op": "bogus"})
-        self.assertEqual(r.status_code, 400)
+        for bad in ({"op": "bogus"}, {"op": "delete", "t": 1.0}, {"op": "grid", "meter": 9}, {"op": "marker"}):
+            r = self.c.post(f"/api/songs/{SONG}/edits", json=bad)
+            self.assertIn(r.status_code, (400, 422), bad)  # 422: not an op; 400: an op the edit log refuses
         self.assertEqual(self.c.get(f"/api/songs/{SONG}").json()["edits"]["total"], 0)
 
     def test_edits_many_reports_failures(self):

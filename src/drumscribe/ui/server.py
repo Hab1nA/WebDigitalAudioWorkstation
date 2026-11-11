@@ -28,11 +28,14 @@ from PIL import Image
 from starlette.datastructures import Headers
 from starlette.websockets import WebSocketClose
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Literal, Union
+
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ..core import editlog, ingest, paths, steps
+from ..core import song as core_song
 from ..parts.drums import api as drums_api
-from . import band, data, jobs, room
+from . import band, data, events, jobs, room
 from .common import cache as _cache, file_lock, song_dir as _song_dir, stretched as _stretched, write_atomic
 
 STATIC = Path(__file__).parent / "static"
@@ -45,7 +48,7 @@ SPEC_BINS = 256
 @asynccontextmanager
 async def _lifespan(_app):
     """The import workers run while the server does (not in tests: TestClient without `with` skips this)."""
-    problem = paths.check_library(data.WORK)  # never mkdir a library on a disconnected drive
+    problem = paths.check_library(paths.WORK)  # never mkdir a library on a disconnected drive
     if problem:
         print(f"曲目库不可用：{problem}", flush=True)
     else:
@@ -64,6 +67,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 app.include_router(drums_api.router)  # the drum part's routes; parts are mounted before the static files
 app.include_router(band.router)  # band members' own scores, and what the follow view loads for a song
 app.include_router(room.router)  # the band room: shared playback position (room.py)
+app.include_router(events.router)  # what changed, pushed to the open pages (instead of polling)
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -78,7 +82,24 @@ async def _remote_read_only(request: Request, call_next):
         detail = ("拒绝了来自其他网页的修改请求" if host in room.LOOPBACK
                   else "其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）")
         return JSONResponse({"detail": detail}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    if request.method in WRITE_METHODS and response.status_code < 400:
+        _announce(request)
+    return response
+
+
+def _announce(request: Request) -> None:
+    """A write went through: tell the open pages (events.py) what may have changed. A song's write (an edit, undo,
+    another version …) sends its revision; pages that already show it skip it. The library's: its list."""
+    path, song_id = request.url.path, request.path_params.get("song_id")  # path_params: set by the route matched
+    if path.startswith("/api/songs/") and song_id:
+        try:
+            d = _song_dir(song_id)
+        except HTTPException:  # deleted meanwhile
+            return
+        events.publish({"type": "song", "id": d.name, "rev": data.song_rev(d)})
+    elif path.startswith("/api/library/") and not path.startswith("/api/library/tasks"):
+        events.publish({"type": "library"})  # tasks announce themselves (jobs.py)
 
 
 class _HostGuard:
@@ -130,14 +151,14 @@ def songs():
 def library():
     """Every song (imported, importing, or whose import failed) with its latest import job; and the job list."""
     songs = []
-    for d in data.song_dirs():
+    for d in core_song.song_dirs():
         try:
             e = data.library_entry(d)
             e["steps"] = steps.status(d)
             e["settings"] = steps.settings(d)
             e["managed"] = (d / steps.STEPS_JSON).exists()
         except Exception as err:  # one broken song must not hide the others
-            e = {"id": d.name, "title": data.display_title(d), "broken": f"{type(err).__name__}: {err}"[:200],
+            e = {"id": d.name, "title": core_song.display_title(d), "broken": f"{type(err).__name__}: {err}"[:200],
                  "stages": {}, "steps": {}, "edits": {"ops": 0, "minutes": 0}, "touched": d.stat().st_mtime,
                  "created": d.stat().st_mtime}
         songs.append(e)
@@ -148,11 +169,11 @@ def library():
 def _location() -> dict:
     """Where the library is and how much room is left there (the page shows it; --library changes it)."""
     try:
-        free = shutil.disk_usage(data.WORK).free / 1e9
+        free = shutil.disk_usage(paths.WORK).free / 1e9
     except OSError:
         free = None
-    return {"path": str(data.WORK), "from": paths.WORK_FROM, "free_gb": round(free, 1) if free is not None else None,
-            "problem": paths.check_library(data.WORK)}
+    return {"path": str(paths.WORK), "from": paths.WORK_FROM, "free_gb": round(free, 1) if free is not None else None,
+            "problem": paths.check_library(paths.WORK)}
 
 
 @app.get("/api/library/tasks")
@@ -213,9 +234,9 @@ class TitleReq(BaseModel):
 
 @app.post("/api/library/{song_id}/title")
 def library_rename(song_id: str, req: TitleReq):
-    """Rename = change the shown name only (title.txt); the work dir and song id stay (see data.display_title)."""
+    """Rename = change the shown name only (title.txt); the work dir and song id stay (see core_song.display_title)."""
     try:
-        return {"id": song_id, "title": data.set_title(_song_dir(song_id), req.title)}
+        return {"id": song_id, "title": core_song.set_title(_song_dir(song_id), req.title)}
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -231,7 +252,7 @@ async def library_import(request: Request, name: str):
         ingest.check_disk()
     except ingest.IngestError as e:
         raise HTTPException(507, str(e))
-    incoming = data.WORK / "_incoming"
+    incoming = paths.WORK / "_incoming"
     incoming.mkdir(parents=True, exist_ok=True)
     upload = incoming / f"{uuid.uuid4().hex}{Path(fname).suffix.lower()}.part"
     try:
@@ -272,11 +293,11 @@ def library_delete(song_id: str):
         jobs.forget_song(song_id)
     except ValueError as e:
         raise HTTPException(409, str(e))
-    trash = data.WORK / "_trash"
+    trash = paths.WORK / "_trash"
     trash.mkdir(exist_ok=True)
     dest = trash / f"{d.name}@{time.strftime('%Y%m%d-%H%M%S')}"
     shutil.move(str(d), str(dest))
-    return {"ok": True, "trash": str(dest.relative_to(data.WORK))}
+    return {"ok": True, "trash": str(dest.relative_to(paths.WORK))}
 
 
 class JobRef(BaseModel):
@@ -303,7 +324,7 @@ def library_task(action: str, ref: JobRef):
 @app.get("/api/songs/{song_id}")
 def song(song_id: str):
     d = _song_dir(song_id)
-    if not data.has_beats(d):
+    if not core_song.has_beats(d):
         raise HTTPException(409, "这首歌还没处理到可以打开的阶段")
     payload = data.song_payload(d)
     payload["busy"] = jobs.busy(song_id)
@@ -383,24 +404,28 @@ def spec_tile(song_id: str, src: str, tile: int):
 # ------------------------------------------------------------------ edit log (revisions)
 
 
-class Op(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+class GridOp(BaseModel):
+    op: Literal["grid"]
+    scale: float = 1  # tempo x2 / half
+    bar_shift: int = 0  # bar lines moved by beats
+    meter: int | None = None  # beats per bar set by hand (absent: detected)
 
-    op: str
-    t: float | None = None
-    to: float | None = None
-    label: str | None = None
-    prior: str | None = Field(None, alias="from")  # label: the label the hit had (the editor sends it when it knows)
-    family: str | None = None
-    teach: bool | None = None
-    scale: float | None = None
-    bar_shift: int | None = None
-    meter: int | None = None  # grid: beats per bar set by hand (absent: detected)
-    name: str | None = None  # marker: the section's name (absent: remove the marker)
-    first: int | None = None  # barnum: the number of the song's first bar (absent: back to the default)
-    snap: bool = True  # snap added / moved hits to the nearest onset in the drum stem
-    items: list[dict] | None = None  # review decisions (see revision.py)
-    at_once: bool | None = None  # batch: its items take effect at once (see revision.py)
+
+class MarkerOp(BaseModel):
+    op: Literal["marker"]
+    t: float  # where the section starts (its bar)
+    name: str | None = None  # absent: remove the marker
+
+
+class BarnumOp(BaseModel):
+    op: Literal["barnum"]
+    first: int | None = None  # the number of the song's first bar (absent: back to the default)
+
+
+# one op of POST /edits: the song's own (the tempo log) or a part's; "op" says which model applies. What the edit
+# log stores is checked there (core/editlog.py's validators, which parts register); these say what a request carries
+Op = Annotated[Union[GridOp, MarkerOp, BarnumOp, *drums_api.OPS], Field(discriminator="op")]
+OP = TypeAdapter(Op)
 
 
 @app.post("/api/songs/{song_id}/edits")
@@ -414,7 +439,7 @@ def add_edit(song_id: str, req: Op):
 
 
 class Ops(BaseModel):
-    ops: list[Op]
+    ops: list[dict]  # each parsed on its own (OP): a malformed one is reported, the others still apply
 
 
 @app.post("/api/songs/{song_id}/edits/many")
@@ -423,29 +448,36 @@ def add_edits(song_id: str, req: Ops):
     the viewer sends the edits made while the previous request was on its way. An op that fails is left out and
     reported in "edit_errors"; the others still apply."""
     d = _song_dir(song_id)
-    errors = []
-    for r in req.ops:
+    errors, done = [], []
+    for raw in req.ops:
         try:
+            r = OP.validate_python(raw)
             _push_op(d, r)
+            done.append(r)
+        except ValidationError as e:
+            errors.append(_op_error(raw, e))
         except HTTPException as e:
             errors.append(str(e.detail))
-    if any(r.op in editlog.TEMPO_OPS for r in req.ops):
+    if any(r.op in editlog.TEMPO_OPS for r in done):
         room.song_changed_sync(song_id)
     return {**data.song_payload(d), "edit_errors": errors}
 
 
-def _push_op(d: Path, req: Op) -> None:
+def _op_error(raw, e: ValidationError) -> str:
+    """A malformed op of /edits/many, in a line: which op, which fields."""
+    what = raw.get("op") if isinstance(raw, dict) else None
+    return f"{what or 'op'}: " + "; ".join(f"{'.'.join(map(str, x['loc'][1:]))} {x['msg']}".strip() for x in e.errors())
+
+
+def _push_op(d: Path, req) -> None:
+    """One parsed op (Op) into the edit log; what it stores is checked there (ValueError -> 400)."""
     if req.op == "marker":
-        if req.t is None:
-            raise HTTPException(400, "marker needs t")
         op = {"op": "marker", "t": round(req.t, 4), "name": " ".join((req.name or "").split()) or None}
     elif req.op == "barnum":
         op = {"op": "barnum", "first": req.first}
     elif req.op == "grid":
-        op = {"op": "grid", "scale": req.scale or 1, "bar_shift": req.bar_shift or 0}
+        op = {"op": "grid", "scale": int(req.scale) if float(req.scale).is_integer() else req.scale, "bar_shift": req.bar_shift}
         if req.meter:
-            if not 2 <= req.meter <= 7:
-                raise HTTPException(400, "每小节 2–7 拍")
             op["meter"] = req.meter
     else:
         op = drums_api.drum_op(d, req)

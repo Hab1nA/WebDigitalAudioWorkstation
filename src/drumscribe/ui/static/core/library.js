@@ -3,12 +3,13 @@
 // then queues its processing steps (steps.py / ui/jobs.py): beats first (seconds — the song can be opened for practice
 // then), stems, and the drum steps. Heavy steps run one at a time; light ones beside them.
 
+import { live, on } from "./events.js";
 import { icon } from "./icons.js";
 import { activity, advanced, chipsHTML, setAdvanced, songSteps } from "./steps.js";
 import { ask } from "./ui.js";
+import { esc, get, post, upload } from "./api.js";
 
 const $ = (sel) => document.querySelector(sel);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const fmtDur = (s) => (s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 
 const SORTS = {
@@ -33,6 +34,18 @@ export function libraryOpen() { return document.body.classList.contains("view-li
 
 export function initLibrary({ onOpen }) {
   L.onOpen = onOpen;
+  // pushed by the server (core/events.js): the task list as it changes (repainted as is; a task that started or
+  // ended can change the songs too: the list is read again), the library's list, a song's edits (its statistics)
+  on("tasks", (m) => {
+    if (!libraryOpen()) return;
+    if (m.status) { refreshSoon(); return; }
+    L.tasks = m.tasks;
+    renderQueue();
+    renderSongs();
+  });
+  on("library", () => { if (libraryOpen()) refreshSoon(); });
+  on("reconnect", () => { if (libraryOpen()) refreshSoon(); });
+  on("song", (m) => { delete L.stats[m.id]; if (libraryOpen()) loadStats(); });
   const el = $("#library");
   el.innerHTML = `
     <div class="libhead">
@@ -91,10 +104,17 @@ export function hideLibrary() {
   clearTimeout(L.timer);
 }
 
+// a burst of events (several tasks ending together) reads the list once, and never two reads at a time
+let refreshing = null, again = false;
+function refreshSoon() {
+  if (refreshing) { again = true; return; }
+  refreshing = refresh().finally(() => { refreshing = null; if (again) { again = false; refreshSoon(); } });
+}
+
 async function refresh() {
   clearTimeout(L.timer);
   try {
-    const r = await (await fetch("/api/library")).json();
+    const r = await get("/api/library");
     Object.assign(L, { songs: r.songs, tasks: r.tasks, catalog: r.catalog, limits: r.limits || {} });
     renderLocation(r.location);
   } catch (err) {
@@ -103,8 +123,9 @@ async function refresh() {
   renderQueue();
   renderSongs();
   loadStats();
-  // poll while something is being processed
-  if (libraryOpen() && L.tasks.some((t) => t.status === "queued" || t.status === "running")) L.timer = setTimeout(refresh, 2000);
+  // while something is being processed the server says what changes (events); a slow look as well, for when the
+  // event stream is down
+  if (libraryOpen() && L.tasks.some((t) => t.status === "queued" || t.status === "running")) L.timer = setTimeout(refresh, live() ? 30000 : 2000);
 }
 
 function loadStats() {
@@ -114,7 +135,7 @@ function loadStats() {
     const s = todo.shift();
     if (!s) return;
     L.statsLoading.add(s.id);
-    fetch(`/api/library/${encodeURIComponent(s.id)}/stats`).then((r) => (r.ok ? r.json() : null)).then((st) => {
+    get(`/api/library/${encodeURIComponent(s.id)}/stats`).catch(() => null).then((st) => {
       L.statsLoading.delete(s.id);
       if (st) { L.stats[s.id] = st; renderCard(s.id); }
       next();
@@ -240,10 +261,9 @@ async function importFiles(files) {
     box.innerHTML = `<div class="jtop"><b>${esc(f.name)}</b><span class="jstatus">上传并检查中…</span></div>`;
     $("#libnotice").append(box);
     try {
-      const r = await fetch(`/api/library/import?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `服务器错误 ${r.status}`);
+      await upload(`/api/library/import?name=${encodeURIComponent(f.name)}`, f);
     } catch (err) {
-      notice(f.name, `没有导入：${err.message === "Failed to fetch" ? "连不上服务器" : err.message}`);
+      notice(f.name, `没有导入：${err.message}`);
     } finally {
       box.remove();
     }
@@ -252,13 +272,7 @@ async function importFiles(files) {
 }
 
 async function taskAction(action, id) {
-  await fetch(`/api/library/tasks/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-}
-
-async function post(url) {
-  const r = await fetch(url, { method: "POST" });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `服务器错误 ${r.status}`);
-  return r.json();
+  try { await post(`/api/library/tasks/${action}`, { id }); } catch (err) { notice(id, err.message); }
 }
 
 async function onClick(e) {
@@ -316,10 +330,7 @@ async function rename(id) {
   const title = await ask({ title: "重命名", text: "留空恢复成文件夹名", value: titleOf(s), ok: "保存" });
   if (title == null) return;
   try {
-    const r = await fetch(`/api/library/${encodeURIComponent(id)}/title`, { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-    s.title = (await r.json()).title;
+    s.title = (await post(`/api/library/${encodeURIComponent(id)}/title`, { title })).title;
     renderSongs();
   } catch (err) {
     notice(titleOf(s), `重命名失败：${err.message}`);

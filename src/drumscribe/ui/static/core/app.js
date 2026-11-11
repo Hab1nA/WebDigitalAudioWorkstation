@@ -13,6 +13,7 @@ import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js"
 import { buildLanes, resize, wake } from "./timeline.js";
 import { showTour } from "./tour.js";
 import { addCommands, initPlatformKeys, notifyError, openPalette } from "./ui.js";
+import { live, on } from "./events.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -69,6 +70,7 @@ let importTimer = null;
 const STEP_NAME = { beats: "节拍", stems: "分轨", drums: "鼓谱识别", drumsep: "鼓内分离", fine: "细分" };
 function watchImport(id, force = false) {
   clearTimeout(importTimer);
+  importWatch = null;
   if (!S.song.busy && !force) return;
   let seen = null; // tasks of this song already finished when the watch started (ids: no clock comparisons)
   const refresh = (msg) => {
@@ -76,10 +78,12 @@ function watchImport(id, force = false) {
     if (!S.playing) reload();
     else { S.afterStop = reload; setStatus("后台又处理好了一部分：停止播放后自动刷新"); }
   };
-  const tick = async () => {
+  // tasks: the list an event brought (core/events.js), else it is read
+  const tick = async (tasks) => {
     if (S.songId !== id) return;
-    let r;
-    try { r = await getJSON("/api/library/tasks"); } catch { importTimer = setTimeout(tick, 10000); return; }
+    clearTimeout(importTimer);
+    let r = tasks && { tasks };
+    if (!r) try { r = await getJSON("/api/library/tasks"); } catch { importTimer = setTimeout(tick, 10000); return; }
     const mine = r.tasks.filter((t) => t.song === id);
     const active = mine.filter((t) => t.status === "queued" || t.status === "running");
     const ended = mine.filter((t) => !["queued", "running"].includes(t.status));
@@ -91,7 +95,8 @@ function watchImport(id, force = false) {
     if (active.length) {
       const run = active.filter((t) => t.status === "running").map((t) => `${STEP_NAME[t.step] || t.step}${t.progress != null ? ` ${Math.round(t.progress * 100)}%` : ""}`);
       if (!S.playing && !S.afterStop) setStatus(`后台还在处理（${run.join("、") || "排队中"}），处理好的部分会自动加进来；现在可以先练习`);
-      importTimer = setTimeout(tick, 4000);
+      importWatch = tick;
+      importTimer = setTimeout(tick, live() ? 30000 : 4000); // events drive it; this is for when the stream is down
       return;
     }
     const bad = ended.find((t) => t.status !== "done" && !seen.has(t.id));
@@ -100,6 +105,9 @@ function watchImport(id, force = false) {
   tick();
 }
 window.addEventListener("ds:tasks", () => { if (S.songId) watchImport(S.songId, true); });
+// the song's import / processing, as the server reports it
+let importWatch = null;
+on("tasks", (m) => { if (importWatch && !libraryOpen()) importWatch(m.tasks); });
 
 // the status line: the first part that has something to say about the song (drums: hits, reference score), else
 // the song's bars and tempo

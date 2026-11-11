@@ -8,7 +8,7 @@ used). Part 2: the same beats with a linear tempo drift of 0.5-3 % added must be
 docs/tempo-map.md.
 """
 import numpy as np, librosa, sys
-from drumscribe.ui import data
+from drumscribe.core import song as core_song
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.core.grid import fit_constant_grid
 
@@ -45,8 +45,8 @@ def onset_align(audio, period, off, sr=22050, hop=128):
         if s > best[1]: best = (d, s)
     return best[0]
 
-for d in data.song_dirs():
-    tr = Transcription.load(data.transcription_path(d))
+for d in core_song.song_dirs():
+    tr = Transcription.load(core_song.transcription_path(d))
     fit = fit_constant_grid(tr)
     p, o, coh, cov, wmin, ok = fit_beats(tr.beats)
     def dph(off):
@@ -56,8 +56,8 @@ for d in data.song_dirs():
     print(f"{d.name[:24]:26} drum {60/fit.period:8.3f} | beats {60/p:8.3f} {'ACC' if ok else 'rej'} coh {coh:.2f} cov {cov:.2f} wmin {wmin:.2f} | Δtempo {abs(p/fit.period-1)*100:.3f}% Δphase raw {dph(o):6.1f}ms aligned {dph(o+shift):6.1f}ms")
 
 print("---- drift negatives (tempo changes linearly by ±x% over the song)")
-for d in data.song_dirs():
-    tr = Transcription.load(data.transcription_path(d))
+for d in core_song.song_dirs():
+    tr = Transcription.load(core_song.transcription_path(d))
     t = np.asarray(tr.beats); T = t[-1]
     row = []
     for drift in (0.005, 0.01, 0.02, 0.03):

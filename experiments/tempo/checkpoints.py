@@ -16,12 +16,14 @@ from drumscribe.core import tempo
 from drumscribe.core.grid import fit_constant_grid
 from drumscribe.parts.drums.quantize import smooth_grid
 from drumscribe.ui import data
+from drumscribe.core import song as core_song
+from drumscribe.parts.drums import view as drum_view
 
 CKPTS = ["final0", "final1", "final2", "small0"]
 models = {c: File2Beats(checkpoint_path=c, device="cpu", dbn=False) for c in CKPTS}
 rows = {c: [] for c in CKPTS}
-for d in data.song_dirs():
-    tr = data.base_transcription(d)
+for d in core_song.song_dirs():
+    tr = drum_view.base_transcription(d)
     fit = fit_constant_grid(tr)
     ref = fit.offset + np.arange(int(np.ceil((0 - fit.offset) / fit.period)), int((max(h.time for h in tr.hits) - fit.offset) / fit.period)) * fit.period
     audio = str(data.mix_path(d))

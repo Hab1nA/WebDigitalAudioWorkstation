@@ -133,10 +133,11 @@ def benchmark_song(s: dict) -> None:
 def gmw() -> None:
     from drumscribe.parts.drums import revision
     from drumscribe.parts.drums.events import Transcription
-    from drumscribe.ui import data
+    from drumscribe.core import song as core_song
+    from drumscribe.core import paths as lib_paths
 
-    d = data.WORK / GMW
-    tr, info, _ = revision.apply(d, Transcription.load(data.transcription_path(d)))
+    d = lib_paths.WORK / GMW
+    tr, info, _ = revision.apply(d, Transcription.load(core_song.transcription_path(d)))
     lab = np.array([i["label"] for i in info])
     src = np.array([i["source"] for i in info])
     t = np.array([h.time for h in tr.hits])

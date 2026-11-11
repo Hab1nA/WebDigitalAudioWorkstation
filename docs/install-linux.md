@@ -5,7 +5,7 @@ drumscribe 一直在 Apple Silicon Mac 上开发和使用。这份文档说明�
 > **验证状态**：本文写于没有 Linux / CUDA 的 Mac 上。Mac 上验证过的：统一的设备选择（`DRUMSCRIBE_DEVICE`）、
 > 强制 CPU 时完整流水线的结果、自检命令本身。**CUDA 路径和 Linux 上的安装步骤是按各库的代码和文档推断的，还没在真机上跑过**：
 > 第一次在 Linux 上装好后先跑 `python -m drumscribe.doctor --gpu-test`，有问题把输出贴回来。
-> 用户的经验：WSL2 + RTX 2070（8 GB）上用 CUDA 跑 BS-RoFormer，显存够用。待验证清单在 [TODO_linux_verify.md](../TODO_linux_verify.md)。
+> 用户的经验：WSL2 + RTX 2070（8 GB）上用 CUDA 跑 BS-RoFormer，显存够用。待验证清单在 [TODO_linux_verify.md](notes/TODO_linux_verify.md)。
 
 ## 快速步骤（Ubuntu 24.04 / WSL2 Ubuntu 24.04）
 

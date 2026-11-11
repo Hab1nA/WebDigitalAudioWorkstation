@@ -27,7 +27,7 @@ class NewSongTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.work = self.tmp / "work"
-        self.patch = mock.patch.object(ingest, "WORK", self.work)
+        self.patch = mock.patch.object(ingest.paths, "WORK", self.work)
         self.patch.start()
 
     def tearDown(self):

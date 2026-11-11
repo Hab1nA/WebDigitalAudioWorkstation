@@ -43,9 +43,10 @@ def gap_depths(env: np.ndarray, times: list[float], all_onsets: np.ndarray) -> n
 def song_samples(song_dir: Path) -> None:
     from drumscribe.parts.drums import revision
     from drumscribe.parts.drums.events import Transcription
-    from drumscribe.ui import data
+    from drumscribe.core import song as core_song
+    from drumscribe.core import paths as lib_paths
 
-    tr, info, _ = revision.apply(song_dir, Transcription.load(data.transcription_path(song_dir)))
+    tr, info, _ = revision.apply(song_dir, Transcription.load(core_song.transcription_path(song_dir)))
     env = hf_env(next(song_dir.glob("drums*.wav")))
     onsets = np.array(sorted({round(h.time, 3) for h in tr.hits}))
     by = {}
@@ -66,13 +67,14 @@ def song_samples(song_dir: Path) -> None:
 def benchmark() -> None:
     from drumscribe.dev.analyze import load_reference
     from drumscribe.parts.drums.events import Transcription
-    from drumscribe.ui import data
+    from drumscribe.core import song as core_song
+    from drumscribe.core import paths as lib_paths
 
     ref_lab = {42: "hh_closed", 44: "hh_pedal", 46: "hh_open", 49: "crash", 57: "crash", 51: "ride", 59: "ride", 53: "ride", 52: "china"}
     pooled = {}
     for s in json.loads(Path("benchmark/songs.json").read_text()):
-        d = data.WORK / Path(s["audio"]).stem
-        tr = Transcription.load(data.transcription_path(d))
+        d = lib_paths.WORK / Path(s["audio"]).stem
+        tr = Transcription.load(core_song.transcription_path(d))
         ref = load_reference(Path(s["reference"]), tr, s.get("mask"))
         env = hf_env(next(d.glob("drums*.wav")))
         onsets = np.array(sorted({round(h.time, 3) for h in tr.hits}))

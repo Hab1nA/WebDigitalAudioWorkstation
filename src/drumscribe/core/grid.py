@@ -5,11 +5,15 @@ supply a constant-tempo hypothesis; independent time windows decide whether it
 is safe to use. Variable-tempo material falls back to the tracked grid.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..parts.drums.events import Transcription
+if TYPE_CHECKING:  # the drum hits are only read here (their times and classes): no import of the part at run time
+    from ..parts.drums.events import Transcription
 
 
 @dataclass

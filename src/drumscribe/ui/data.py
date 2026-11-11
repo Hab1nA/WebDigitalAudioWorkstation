@@ -1,23 +1,18 @@
 """Assemble everything the viewer shows for one song from the work dir (no recomputation of models): the song's own
 data (core/song.py: audio, stems; core/tempo.py: bars) plus each part's (parts/drums/view.py).
 
-The drum names (rows, labels …) are re-exported here: experiments and tests use them as `data.COARSE`,
-`data.transcription_path` and so on. The dev data set's reference scores are matched in by dev/reference.py.
+Names live where they are defined (core/song.py, parts/drums/view.py …); import them from there. The dev data set's
+reference scores are matched in by dev/reference.py.
 """
 
 from pathlib import Path
 
-from ..core import editlog, ingest, paths, song, tempo
-from ..core.song import (DEFAULT_TAG, INSTRUMENT_STEMS, _stem_part, display_title, has_beats, has_transcription,  # noqa: F401
-                         set_title, song_dirs, title_path, transcription_path)
+from ..core import editlog, ingest, song, tempo
+from ..core.song import display_title, has_beats, has_transcription, song_dirs, transcription_path
 from ..parts.drums import revision, view
 from ..parts.drums.events import Transcription
-from ..parts.drums.view import (COARSE, COARSE_ROW, GROUPS, LABEL_NAME, ROWS, _row,  # noqa: F401
-                                base_transcription, detector_transcription, score_info, score_musicxml)
+from ..parts.drums.view import base_transcription, detector_transcription
 
-WORK = paths.WORK
-_mtime = song.mtime
-_revised_bars = view.revised_bars
 
 
 def mix_path(song_dir: Path, tr: Transcription | None = None) -> Path:
@@ -78,6 +73,7 @@ def song_payload(song_dir: Path) -> dict:
     marks = editlog.markers(tempo_log, [b["start"] for b in bar_list])
     return {
         "id": song_dir.name,
+        "rev": song_rev(song_dir),  # the edits this payload shows (events.py: a page that has it skips a "song" event)
         "title": display_title(song_dir),
         "duration": max(drum_end, bar_list[-1]["end"] if bar_list else 0, _audio_seconds(song_dir, tr)) + 2,
         "sources": list(audio_sources(song_dir, tr)),
@@ -95,6 +91,12 @@ def song_payload(song_dir: Path) -> dict:
 
 
 # ------------------------------------------------------------------ library (song list page)
+
+
+def song_rev(song_dir: Path) -> float:
+    """The song's edit revision: changes whenever its edits do (the active version's log, the tempo log, the
+    version picked). The time of the last change."""
+    return _edits_mtime(song_dir)
 
 
 def _edits_mtime(song_dir: Path) -> float:

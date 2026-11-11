@@ -1,4 +1,5 @@
 import { drawAll, wake } from "./timeline.js";
+import { get, post } from "./api.js";
 
 // drumscribe viewer: every lane shares one horizontal timeline (t0 = left edge in seconds, pps = pixels per second).
 
@@ -53,15 +54,7 @@ export const redraw = () => {
 
 export function setStatus(msg) { $("#status").textContent = msg || ""; }
 
-export async function getJSON(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return r.json();
-}
+// requests: core/api.js; here the open song's (paths relative to /api/songs/<id>)
+export const getJSON = get;
 export const api = (path) => `/api/songs/${encodeURIComponent(S.songId)}${path}`;
-
-export async function postJSON(path, body) {
-  const r = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-  return r.json();
-}
+export const postJSON = (path, body) => post(api(path), body || {});

@@ -5,6 +5,7 @@ import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, TRACK_NAME, TRACK_TRE
 import { barAt, barIndexAt, resize } from "./timeline.js";
 import { tourStep } from "./tour.js";
 import { notifyError } from "./ui.js";
+import { on } from "./events.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
 
@@ -256,6 +257,9 @@ export function prepare(rate) {
   return job; // [[channel id, AudioBuffer], ...]
 }
 
+const stretchProgress = {}; // "song|track@rate" -> 0..1, as the server renders it
+on("stretch", (m) => { stretchProgress[`${m.song}|${m.key}@${m.rate}`] = m.p; });
+
 export function showPrep(rate, ids, job) {
   const el = $("#prep"), bar = $("#prepbar"), txt = $("#preptext");
   const dur = S.song?.duration || 240;
@@ -265,10 +269,16 @@ export function showPrep(rate, ids, job) {
   el.hidden = false;
   clearInterval(S.prepTimer);
   const what = rate === 1 ? "加载音频" : `变速 ${Math.round(rate * 100)}% 处理中`;
+  const song = S.songId;
   const tick = () => {
     const e = (performance.now() - t0) / 1000;
-    bar.value = Math.min(0.95, e / expected);
-    txt.textContent = `${what}（${ids.length} 条音轨）· 约剩 ${Math.max(1, Math.round(expected - e))} 秒`;
+    // the server's own progress for the tracks it is stretching (core/events.js); an estimate until they report
+    // (and for tracks already rendered, which only download)
+    const real = ids.map((id) => stretchProgress[`${song}|${id}@${rate}`]).filter((p) => p != null);
+    const p = real.length ? real.reduce((a, b) => a + b, 0) / real.length : null;
+    const left = p != null && p > 0.05 ? (e / p) * (1 - p) : expected - e;
+    bar.value = Math.min(0.95, p ?? e / expected);
+    txt.textContent = `${what}（${ids.length} 条音轨）· 约剩 ${Math.max(1, Math.round(left))} 秒`;
     el.title = txt.textContent; // narrow windows show only the bar
   };
   tick();

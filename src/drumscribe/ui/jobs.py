@@ -23,11 +23,12 @@ import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 
-from ..core import ingest, steps
-from ..core.paths import ROOT, WORK
+from ..core import ingest, paths, steps
+from ..core.paths import ROOT
+from . import events
 
-TASKS = WORK / "_tasks.json"
 AUDIO_EXT = (".flac", ".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif")
 LANES = {"heavy": 1, "light": 2}  # workers per lane
 LOG_LINES = 40
@@ -43,17 +44,32 @@ _started = False
 _stopping = False
 
 
+def _tasks_file() -> Path:
+    return paths.WORK / "_tasks.json"
+
+
 def _save() -> None:
-    WORK.mkdir(parents=True, exist_ok=True)
-    tmp = TASKS.with_name(TASKS.name + ".tmp")
+    """A task was added, started, ended or changed state: kept on disk (a restart carries on) and told to the open
+    pages. Call with _lock held."""
+    paths.WORK.mkdir(parents=True, exist_ok=True)
+    f = _tasks_file()
+    tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(_tasks, ensure_ascii=False, indent=1))
-    tmp.replace(TASKS)
+    tmp.replace(f)
+    _publish(status=True)
+
+
+def _publish(status: bool) -> None:
+    """The task list to the open pages (events.py); status=False: only progress moved (not written to disk: the
+    list in memory is what pages read). Call with _lock held."""
+    events.publish({"type": "tasks", "status": status,
+                    "tasks": [{**t, "log": t.get("log", [])[-12:]} for t in _tasks]})
 
 
 def _load() -> None:
     global _tasks
     try:
-        _tasks = json.loads(TASKS.read_text()) if TASKS.exists() else []
+        _tasks = json.loads(_tasks_file().read_text()) if _tasks_file().exists() else []
     except ValueError:
         _tasks = []
     for t in _tasks:
@@ -71,7 +87,7 @@ def start() -> None:
             return
         _started = True
         _load()
-    for d in sorted(WORK.iterdir()) if WORK.is_dir() else []:
+    for d in sorted(paths.WORK.iterdir()) if paths.WORK.is_dir() else []:
         if d.is_dir() and not d.name.startswith("_") and (d / steps.STEPS_JSON).exists():
             plan(d.name)
     for lane, n in LANES.items():
@@ -96,12 +112,12 @@ def stop() -> None:
 
 
 def _title(song_id: str) -> str:
-    p = WORK / song_id / "title.txt"
+    p = paths.WORK / song_id / "title.txt"
     return (p.read_text().strip() if p.exists() else "") or song_id
 
 
 def _new(song_id: str, step: str, algo: str, reason: str) -> dict:
-    meta = ingest.load_song_json(WORK / song_id) or {}
+    meta = ingest.load_song_json(paths.WORK / song_id) or {}
     t = {"id": uuid.uuid4().hex[:8], "song": song_id, "title": _title(song_id), "step": step, "algo": algo,
          "lane": steps.STEPS[step].lane, "reason": reason, "duration": meta.get("duration"), "status": "queued",
          "created": time.time(), "started": None, "finished": None, "progress": None, "log": [], "error": None,
@@ -116,7 +132,7 @@ def plan(song_id: str) -> list[dict]:
     """Queue every step of the song that is missing or stale, that is turned on, and that is not already queued /
     running or waiting for the user after a failure. Steps whose inputs are not ready yet are queued too: the
     workers start them when their inputs are done."""
-    song_dir = WORK / song_id
+    song_dir = paths.WORK / song_id
     if not song_dir.is_dir():
         return []
     st = steps.status(song_dir)
@@ -146,7 +162,7 @@ def plan(song_id: str) -> list[dict]:
 def rerun(song_id: str, step: str, algo: str | None = None) -> dict:
     """Run a step again (possibly with another algorithm); what depends on it becomes stale and follows by itself."""
     st = steps.STEPS[step]
-    algo = algo or steps.algo(WORK / song_id, step)
+    algo = algo or steps.algo(paths.WORK / song_id, step)
     if algo not in st.algos:
         raise ValueError(f"「{st.name}」没有算法 {algo}")
     with _wake:
@@ -253,13 +269,13 @@ def _runnable(t: dict) -> bool:
     """Its inputs are done and current, and nothing it depends on is still queued or running. A queued step that
     turned out to have nothing to do (no drums found) is dropped here."""
     deps = steps.STEPS[t["step"]].deps
-    if steps.status(WORK / t["song"])[t["step"]]["state"] in ("skip", "off"):
+    if steps.status(paths.WORK / t["song"])[t["step"]]["state"] in ("skip", "off"):
         t.update(status="skipped", finished=time.time())
         _save()
         return False
     if any(o["song"] == t["song"] and o["step"] in deps and o["status"] in ACTIVE for o in _tasks):
         return False
-    return steps.ready(WORK / t["song"], t["step"])
+    return steps.ready(paths.WORK / t["song"], t["step"])
 
 
 def priority(t: dict) -> tuple:
@@ -290,7 +306,7 @@ def _worker(lane: str) -> None:
 
 
 def _command(t: dict) -> list[str]:
-    return [sys.executable, "-u", "-m", "drumscribe.core.steps", "run", t["step"], str(WORK / t["song"]), "--algo", t["algo"]]
+    return [sys.executable, "-u", "-m", "drumscribe.core.steps", "run", t["step"], str(paths.WORK / t["song"]), "--algo", t["algo"]]
 
 
 def _run(t: dict) -> None:
@@ -325,7 +341,7 @@ def _run(t: dict) -> None:
                     secs = secs * 60 + int(part)
                 t["eta_s"], t["eta_at"] = secs, round(time.time(), 1)
             if time.time() - last_save > 1:  # progress lines come many times a second
-                _save()
+                _publish(status=False)
                 last_save = time.time()
     code = proc.wait()
     with _lock:

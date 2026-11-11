@@ -38,7 +38,7 @@ def has_reference_score(song_dir: Path) -> bool:
 def song_payload(song_dir: Path) -> dict:
     """data.song_payload with the reference score matched against the active version's hits (nothing added for a
     song without one: "reference" None, no statuses)."""
-    from ..parts.drums import revision
+    from ..parts.drums import revision, view
     from ..parts.drums.importer import GM_ROW
     from ..ui import data
     from .analyze import load_reference
@@ -48,7 +48,7 @@ def song_payload(song_dir: Path) -> dict:
     p.update(reference=None, reference_title=None, masks=[])
     if not entry or "reference" not in entry:
         return p
-    tr, _, _ = revision.apply(song_dir, data.base_transcription(song_dir))
+    tr, _, _ = revision.apply(song_dir, view.base_transcription(song_dir))
     ref = load_reference(Path(entry["reference"]), tr, entry.get("mask"))
     reference = [{"t": t, "row": GM_ROW[n][0], "name": GM_ROW[n][1], "pitch": n} for t, n in ref.notes if n in GM_ROW]
     mark_status(p["hits"], reference)

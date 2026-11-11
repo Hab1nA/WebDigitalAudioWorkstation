@@ -7,7 +7,6 @@ from pathlib import Path
 
 from . import ingest, paths, steps, tempo
 
-WORK = paths.WORK
 DEFAULT_TAG = "BS-Roformer-SW"
 INSTRUMENT_STEMS = ["vocals", "guitar", "bass", "piano", "other"]  # the separator's non-drum stems, arrange order
 
@@ -56,9 +55,9 @@ def created(song_dir: Path) -> float:
 def song_dirs() -> list[Path]:
     """Every song folder: imported in the library (song.json, even while or after its import failed) or made by the
     CLI (a transcription). Folders starting with "_" are caches / the trash."""
-    if not WORK.is_dir():
+    if not paths.WORK.is_dir():
         return []
-    return sorted(d for d in WORK.iterdir() if d.is_dir() and not d.name.startswith("_")
+    return sorted(d for d in paths.WORK.iterdir() if d.is_dir() and not d.name.startswith("_")
                   and ((d / ingest.SONG_JSON).exists() or any(d.glob("transcription.*.json"))))
 
 

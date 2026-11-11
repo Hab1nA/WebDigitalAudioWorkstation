@@ -32,7 +32,7 @@ import joint  # noqa: E402
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from drumscribe.parts.drums.gaps import grid_positions  # noqa: E402
 from drumscribe.dev import reference  # noqa: E402
-from drumscribe.ui import data# noqa: E402
+from drumscribe.parts.drums import view as drum_view# noqa: E402
 
 SR = osh.SR
 OUT = joint.OUT / "p1"
@@ -159,11 +159,11 @@ def evaluate(song: str) -> dict:
             hits_by_stem.setdefault(st, []).append(h["t"])
     res = {"song": song, "minutes": round(secs / 60, 2), "families": {}}
     for fam, stems in STEMS_OF_FAMILY.items():
-        mt = np.array(sorted(r["t"] for r in misses if data.COARSE[r["row"]] == fam))
+        mt = np.array(sorted(r["t"] for r in misses if drum_view.COARSE[r["row"]] == fam))
         fr = {"misses": len(mt)}
         # structural limits of each miss
         st_hits = np.array(sorted(t for s in stems for t in hits_by_stem.get(s, [])))
-        fam_misses = [r for r in misses if data.COARSE[r["row"]] == fam]
+        fam_misses = [r for r in misses if drum_view.COARSE[r["row"]] == fam]
         lim = {"off_grid": [], "near_hit": [], "class_never": [], "stem_no_hits": []}
         for r in fam_misses:
             lim["off_grid"].append(not len(grid_t) or np.min(np.abs(grid_t - r["t"])) > OFF_GRID)
@@ -236,7 +236,7 @@ def combo_rows(song: str) -> dict:
     loo = json.loads((OUT / song / "joint_loo_picked_grid.json").read_text())["rows"]
     out = {}
     for fam, stems in STEMS_OF_FAMILY.items():
-        mt = np.array(sorted(r["t"] for r in misses if data.COARSE[r["row"]] == fam))
+        mt = np.array(sorted(r["t"] for r in misses if drum_view.COARSE[r["row"]] == fam))
         rows = [r for r in loo if not r["existing"] and r["stem"] in stems and not inmask(r["t"])]
         stem_of = [r["stem"] for r in rows]
         raw = {"excess": np.array([np.nan_to_num(r["excess"]) for r in rows], float),

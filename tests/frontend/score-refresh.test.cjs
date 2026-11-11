@@ -10,16 +10,19 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '../../src/drumscribe/u
 // edits.js with its imports stubbed: the score is open or closed, loadScore records its calls; the score's delayed
 // reload runs when the test flushes the timers; requests resolve when the test says so
 function edits(score, { open, picked } = {}) {
-  const calls = [], timers = [], requests = [];
+  const calls = [], timers = [], requests = [], handlers = {}, loads = [];
   const S = { songId: 'song', score, scoreSource: picked, t0: 0, pps: 100 };
   const context = vm.createContext({
     S, PARTS: [], buildLanes() {}, updateStatusLine() {}, setStatus() {}, tourStep() {}, $: () => ({ textContent: '' }),
+    notifyError() {}, on: (type, fn) => { handlers[type] = fn; }, api: (p) => `/api/songs/song${p}`,
+    getJSON: (url) => { loads.push(url); return Promise.resolve({ rev: 9, versions: {} }); },
+    document: { body: { classList: { contains: () => false } } },
     scoreOpen: () => open, loadScore: (o) => calls.push(['load', JSON.stringify(o)]), refreshScoreInfo: () => calls.push(['info']),
     setTimeout: (f) => timers.push(f), clearTimeout: () => timers.splice(0),
     postJSON: (url, body) => new Promise((resolve) => requests.push({ url, body: body === undefined ? undefined : JSON.parse(JSON.stringify(body)), resolve })),
   });
   vm.runInContext(read('edits.js').replace(/^import .*;\n/gm, '').replace(/\bexport /g, ''), context);
-  return { S, calls, context, requests, flush: () => timers.splice(0).forEach((f) => f()),
+  return { S, calls, context, requests, handlers, loads, flush: () => timers.splice(0).forEach((f) => f()),
     apply: () => context.applyPayload(Promise.resolve({ versions: { active: 'v1' } })) };
 }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -88,4 +91,20 @@ test('opening a stale score loads it again, keeping its scroll; a current one is
     assert.equal(fetched, stale ? 1 : 0);
     if (stale) assert.deepEqual({ ...S.score.keepScroll }, { left: 30, top: 400 });
   }
+});
+
+test('a song event for this page\'s own edit is skipped; a newer one from elsewhere reloads the song', async () => {
+  const { S, context, requests, handlers, loads } = edits(null);
+  S.song = { rev: 1 };
+  context.editOp({ op: 'delete', t: 1, family: 'snare' }, 'a');
+  await tick();
+  handlers.song({ type: 'song', id: 'song', rev: 2 }); // the server announces the edit before its response is in
+  requests[0].resolve({ rev: 2, versions: {} });
+  await tick(); await tick();
+  assert.deepEqual(loads, [], 'own edit: nothing newer once its response is in');
+  handlers.song({ type: 'song', id: 'other', rev: 5 });
+  handlers.song({ type: 'song', id: 'song', rev: 9 }); // another tab edited
+  await tick(); await tick();
+  assert.deepEqual(loads, ['/api/songs/song']);
+  assert.equal(S.song.rev, 9);
 });

@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from drumscribe.parts.drums import samples as smp# noqa: E402
 from drumscribe.dev import reference  # noqa: E402
-from drumscribe.ui import data# noqa: E402
+from drumscribe.parts.drums import view as drum_view# noqa: E402
 from joint import EXCESS_RANGE, LOO_WIN, REF_SONGS, logmel_items  # noqa: E402
 
 SR = osh.SR
@@ -51,7 +51,7 @@ def truth_labels(pay) -> list[str | None]:
             out.append(None)
             continue
         k = np.flatnonzero(np.abs(rt - h["t"]) < reference.MATCH)
-        labs = {SIMPLE.get(ref[j]["row"], ref[j]["row"]) for j in k if data.COARSE[ref[j]["row"]] == h["family"]}
+        labs = {SIMPLE.get(ref[j]["row"], ref[j]["row"]) for j in k if drum_view.COARSE[ref[j]["row"]] == h["family"]}
         out.append(labs.pop() if len(labs) == 1 else None)
     return out
 

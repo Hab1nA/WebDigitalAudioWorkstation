@@ -1,5 +1,5 @@
 import { applyMixer, audible, ensureCtx, gainNode, renderMixer, route } from "../core/audio.js";
-import { api, getJSON, S, setStatus, SRC_COLOR } from "../core/state.js";
+import { api, getJSON, postJSON, S, setStatus, SRC_COLOR } from "../core/state.js";
 import { labelName } from "./rows.js";
 import { notifyError } from "../core/ui.js";
 
@@ -45,9 +45,7 @@ export async function buildKit(single = false) {
   if (btn) { btn.disabled = true; btn.textContent = "取样中…"; }
   setStatus("从本曲的鼓轨里挑选每种鼓的声音样本…");
   try {
-    const r = await fetch(api(`/kit/build${single ? "?method=typical" : ""}`), { method: "POST" });
-    if (!r.ok) throw new Error(`${r.status}`);
-    const k = await r.json();
+    const k = await postJSON(`/kit/build${single ? "?method=typical" : ""}`);
     if (song !== S.songId) return;
     S.kit = null;
     await loadKit(k);

@@ -17,7 +17,8 @@ import numpy as np
 from drumscribe.dev.analyze import load_reference
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.parts.drums.samples import current_label
-from drumscribe.ui import data
+from drumscribe.core import song as core_song
+from drumscribe.core import paths as lib_paths
 
 SR, HOP = 22050, 110
 CRASH_REF = {49, 57, 52, 55}
@@ -43,8 +44,8 @@ def measures(e: np.ndarray, t: float) -> tuple[float, float]:
 def main() -> None:
     rows = []
     for s in json.loads(Path("benchmark/songs.json").read_text()):
-        d = data.WORK / Path(s["audio"]).stem
-        tr = Transcription.load(data.transcription_path(d))
+        d = lib_paths.WORK / Path(s["audio"]).stem
+        tr = Transcription.load(core_song.transcription_path(d))
         ref = load_reference(Path(s["reference"]), tr, s.get("mask"))
         rc = np.array(sorted(t for t, p in ref.notes if p in CRASH_REF))
         e = env(next(d.glob("drums*.wav")))

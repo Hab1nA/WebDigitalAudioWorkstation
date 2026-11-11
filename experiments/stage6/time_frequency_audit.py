@@ -31,7 +31,7 @@ from drumscribe.parts.drums.timbre.features import hit_features, snippet
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "work/_time_frequency_audit"
-OUT = ROOT / "docs/time-frequency-audit-results.json"
+OUT = ROOT / "experiments/stage6/results/time-frequency-audit-results.json"
 VERSION = "tf-audit-v1"
 CYM = {"crash1", "crash2", "ride", "bell", "china", "splash"}
 TOM = {"floor_lo", "floor_hi", "tom_low", "tom_lowmid", "tom_himid", "tom_hi"}

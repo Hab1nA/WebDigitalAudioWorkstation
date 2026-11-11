@@ -11,39 +11,11 @@ import { connectRoom } from "./roomclient.js";
 import { $, S, setStatus } from "./state.js";
 import { barNo } from "./timeline.js";
 import { ask, notifyError } from "./ui.js";
-
-// another computer as the master (the full viewer opened with ?token=…): every request this page makes carries it.
-// Requests from the computer running the server need none.
-const TOKEN = (() => {
-  // kept for this server's address (new tabs, bookmarks keep working) and taken out of the address bar at once, so
-  // the token stays out of the history and out of a link copied from the address bar
-  const url = new URL(location.href);
-  let t = url.searchParams.get("token") || "";
-  try {
-    if (t) localStorage.setItem("drumscribe.token", t);
-    else t = localStorage.getItem("drumscribe.token") || sessionStorage.getItem("drumscribe.token") || "";
-  } catch {}
-  if (url.searchParams.has("token")) {
-    url.searchParams.delete("token");
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  }
-  return t;
-})();
-if (TOKEN) {
-  const plain = window.fetch.bind(window);
-  window.fetch = (input, init = {}) => {
-    const url = typeof input === "string" ? input : input.url;
-    if (url.startsWith("/") || url.startsWith(location.origin)) {
-      init = { ...init, headers: { ...(init.headers || {}), "X-Room-Token": TOKEN } };
-    }
-    return plain(input, init);
-  };
-}
+import { esc, get, post, TOKEN, upload, withToken } from "./api.js";
 
 const R = { on: true, rc: null, members: [], admin: null, band: null, last: { song: null, version: null, at: 0 } };
 const BAND_EXT = ".gp,.gpx,.gp3,.gp4,.gp5,.gtp,.mscz,.mscx,.musicxml,.xml,.mxl";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const followers = () => R.members.filter((m) => !m.master);
 
 // ------------------------------------------------------------------ sending the transport
@@ -65,9 +37,10 @@ async function send() {
   const body = snapshot();
   R.last = { song: body.song, version: body.version, at: performance.now() };
   try {
-    const r = await fetch("/api/room/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (r.status === 403) { R.on = false; renderButton(); setStatus("这个页面不是房间的 master（没有 token），播放不会同步给看谱的人"); }
-  } catch {}
+    await post("/api/room/state", body);
+  } catch (err) {
+    if (err.status === 403) { R.on = false; renderButton(); setStatus("这个页面不是房间的 master（没有 token），播放不会同步给看谱的人"); }
+  }
 }
 
 // the song or its version changed, or a while has passed during playback
@@ -88,18 +61,12 @@ function renderButton() {
 }
 
 async function loadAdmin() {
-  try {
-    const r = await fetch("/api/room/admin");
-    R.admin = r.ok ? await r.json() : null;
-  } catch { R.admin = null; }
+  try { R.admin = await get("/api/room/admin"); } catch { R.admin = null; }
 }
 
 async function loadBand() {
   if (!S.songId) { R.band = null; return; }
-  try {
-    const r = await fetch(`/api/songs/${encodeURIComponent(S.songId)}/band`);
-    R.band = r.ok ? await r.json() : null;
-  } catch { R.band = null; }
+  try { R.band = await get(`/api/songs/${encodeURIComponent(S.songId)}/band`); } catch { R.band = null; }
 }
 
 function renderPanel() {
@@ -110,7 +77,7 @@ function renderPanel() {
   const join = !a ? `<p class="muted">读不到房间信息</p>`
     : !a.reachable ? `<p class="warn">服务现在只在这台电脑上：其他设备连不上。退出后用 <code>python -m drumscribe.ui --host 0.0.0.0</code> 重新启动。</p>
        <p class="muted">在这台电脑上试看：<a href="/follow" target="_blank">打开看谱页</a></p>`
-    : `<div class="join"><img class="qr" alt="二维码" src="/api/room/qr.svg?url=${encodeURIComponent(url)}">
+    : `<div class="join"><img class="qr" alt="二维码" src="${esc(withToken(`/api/room/qr.svg?url=${encodeURIComponent(url)}`))}">
          <div><div>手机 / 平板扫码，或打开</div><div class="url">${esc(url)}</div>
          ${a.join.length > 1 ? `<div class="muted">其他地址：${a.join.slice(1).map(esc).join("、")}</div>` : ""}
          <div class="muted">要在同一个 Wi-Fi 里；连不上时试试用这台电脑开热点。<a href="/follow" target="_blank">在这里预览</a></div></div></div>`;
@@ -155,10 +122,7 @@ async function openPanel(force) {
 }
 
 async function bandRequest(path, body) {
-  const r = await fetch(`/api/songs/${encodeURIComponent(S.songId)}/band${path}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-  R.band = await r.json();
+  R.band = await post(`/api/songs/${encodeURIComponent(S.songId)}/band${path}`, body || {});
   renderPanel();
 }
 
@@ -167,9 +131,7 @@ async function importBand(file) {
   setStatus(`导入「${file.name}」…`);
   el.classList.add("busy");
   try {
-    const r = await fetch(`/api/songs/${encodeURIComponent(S.songId)}/band/import?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-    R.band = await r.json();
+    R.band = await upload(`/api/songs/${encodeURIComponent(S.songId)}/band/import?name=${encodeURIComponent(file.name)}`, file);
     setStatus(`已导入「${file.name}」`);
   } catch (e) {
     notifyError(`导入失败：${e.message}`);

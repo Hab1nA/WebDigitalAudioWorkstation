@@ -8,6 +8,7 @@
 
 import { connectRoom } from "./core/roomclient.js";
 import { drawNoteheadMarks, fixNotehead, interp, prepareScoreXml } from "./core/engrave.js";
+import { esc } from "./core/api.js";
 
 const $ = (s) => document.querySelector(s);
 const F = { songId: null, info: null, version: null, key: null, ready: false, ms: [], kq: [], kt: [], req: 0,
@@ -62,7 +63,6 @@ function message(text, big = "") {
   $("#msg").classList.add("on");
 }
 const hideMessage = () => $("#msg").classList.remove("on");
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const currentScore = () => F.info?.scores.find((s) => s.key === F.key);
 
 async function loadSong(id, { reload = false } = {}) {

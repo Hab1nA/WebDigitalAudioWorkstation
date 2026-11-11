@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .paths import WORK
+from . import paths
 
 SR = 44100
 MIN_SECONDS = 5
@@ -45,7 +45,7 @@ def _check_tools() -> None:
 
 
 def check_disk(path: Path | None = None) -> None:
-    path = WORK if path is None else path  # WORK read at call time (tests point it at a sandbox)
+    path = paths.WORK if path is None else path
     path.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(path).free / 1e9
     if free < MIN_FREE_GB:
@@ -84,8 +84,8 @@ def new_song(upload: Path, original_name: str) -> dict:
     check_disk()
     stem = Path(original_name).stem
     sid = f"{slug(stem)}-{uuid.uuid4().hex[:6]}"
-    song_dir = WORK / sid
-    tmp_dir = WORK / f"_incoming/{sid}"
+    song_dir = paths.WORK / sid
+    tmp_dir = paths.WORK / f"_incoming/{sid}"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     try:
         wav = tmp_dir / "decoded.wav"

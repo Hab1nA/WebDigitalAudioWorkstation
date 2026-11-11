@@ -9,17 +9,19 @@ import threading
 import uuid
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import librosa
 import numpy as np
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from ...ui import data
 from ...ui.common import song_dir as _song_dir, stretched as _stretched
 from ...core import ingest
+from ...core import song as core_song
 from . import importer, oneshots, review, revision, samples as smp, templates as tpl, view
 from .events import Transcription
 
@@ -27,11 +29,68 @@ router = APIRouter(prefix="/api/songs/{song_id}")
 _kit_locks: dict[str, threading.Lock] = {}
 
 
-def drum_op(d: Path, req) -> dict:
+# ---------------------------------------------------------------- the drum part's ops (POST /edits), as the editor
+# sends them; ui/server.py's Op is the song's ops and these. The edit log checks what it stores (revision.py's
+# validators); these say what a request must carry.
+
+
+class _DrumOp(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    snap: bool = True  # added / moved hits go to the nearest onset in the drum stem (not when placed on the grid)
+
+
+class AddOp(_DrumOp):
+    op: Literal["add"]
+    t: float
+    label: str
+
+
+class DeleteOp(_DrumOp):
+    op: Literal["delete"]
+    t: float
+    family: str
+    label: str | None = None
+    prior: str | None = Field(None, alias="from")
+
+
+class MoveOp(_DrumOp):
+    op: Literal["move"]
+    t: float
+    to: float
+    family: str
+    label: str | None = None  # moved to another row: its new label
+    prior: str | None = Field(None, alias="from")  # the label the hit had (the editor sends it when it knows)
+    teach: bool | None = None
+
+
+class LabelOp(_DrumOp):
+    op: Literal["label"]
+    t: float
+    family: str
+    label: str
+    prior: str | None = Field(None, alias="from")
+    teach: bool | None = None
+
+
+class ReviewOp(_DrumOp):
+    op: Literal["review"]
+    items: list[dict]  # review decisions (revision.py)
+
+
+class BatchOp(_DrumOp):
+    op: Literal["batch"]
+    items: list[dict]  # add / delete / move / label items, each its own fields as above
+    at_once: bool | None = None  # its items take effect at once (see revision.py)
+
+
+OPS = (AddOp, DeleteOp, MoveOp, LabelOp, ReviewOp, BatchOp)
+
+
+def drum_op(d: Path, req: _DrumOp) -> dict:
     """A drum op of POST /api/songs/<id>/edits (add / delete / move / label / review / batch), ready for the edit log:
     added / moved hits snapped to the nearest onset in the drum stem, the label a deleted / relabelled hit had
     recorded (samebars.py), review and batch items checked."""
-    op = {k: v for k, v in req.model_dump(by_alias=True).items() if v is not None and k not in ("snap", "scale", "bar_shift", "meter", "name")}
+    op = req.model_dump(by_alias=True, exclude_none=True, exclude={"snap"})
     if req.op in ("add", "move") and req.snap:
         key = "t" if req.op == "add" else "to"
         op[key] = _snap_onset(d, op[key])
@@ -39,7 +98,7 @@ def drum_op(d: Path, req) -> dict:
         _record_label(d, op)
     if req.op == "review":
         keep = ("kind", "t", "family", "label", "accept", "action", "from", "teach")
-        op = {"op": "review", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        op = {"op": "review", "items": [{k: it[k] for k in keep if k in it} for it in req.items]}
         for it in op["items"]:
             if it.get("kind") not in review.KINDS or not isinstance(it.get("t"), (int, float)):
                 raise HTTPException(400, f"bad review item {it}")
@@ -49,7 +108,7 @@ def drum_op(d: Path, req) -> dict:
                 it["to"] = _snap_onset(d, it["t"]) if req.snap else it["t"]
     if req.op == "batch":
         keep = ("op", "t", "family", "label", "teach", "to", "from")
-        op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items or []]}
+        op = {"op": "batch", "items": [{k: it[k] for k in keep if k in it} for it in req.items]}
         if req.at_once:
             op["at_once"] = True
         if any(not isinstance(it.get("t"), (int, float)) or not it.get("family") and it.get("op") != "add" for it in op["items"]):
@@ -97,7 +156,7 @@ def kit_sample(song_id: str, name: str):
 
 
 def _tr(song_id: str) -> Transcription:
-    return Transcription.load(data.transcription_path(_song_dir(song_id)))
+    return Transcription.load(core_song.transcription_path(_song_dir(song_id)))
 
 
 def _templates_payload(song_id: str) -> dict:
@@ -217,7 +276,7 @@ def _record_label(song_dir: Path, *ops: dict) -> None:
     # the editor sends the labels it knows: the whole edit log need not be replayed to look them up
     if all(op.get("label" if op["op"] == "delete" else "from") for op in ops if op["op"] in ("delete", "label")):
         return
-    tr, info, _ = revision.apply(song_dir, data.base_transcription(song_dir))
+    tr, info, _ = revision.apply(song_dir, view.base_transcription(song_dir))
     hits = [{"t": h.time, "label": i["label"], "family": smp.family_of_label(i["label"])} for h, i in zip(tr.hits, info)]
     for op in ops:
         near = [h for h in hits if h["family"] == op.get("family") and abs(h["t"] - op["t"]) <= 0.04]
@@ -346,7 +405,7 @@ def import_as_version(d: Path, file: Path, fname: str, vname: str) -> str:
         shutil.copyfile(file, src)
         p = data.song_payload(d)
         grid = [b for bar in p["bars"] for b in bar["beats"]] + ([p["bars"][-1]["end"]] if p["bars"] else [])
-        res = importer.import_file(src, fname, out, grid, data.detector_transcription(d).hits)
+        res = importer.import_file(src, fname, out, grid, view.detector_transcription(d).hits)
         revision.create_version(d, vname, {"kind": "import", "dir": f"imports/{iid}"})
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)
@@ -371,16 +430,16 @@ def export_revised(song_id: str):
     from .quantize import quantize
 
     d = _song_dir(song_id)
-    tr, _, grid = revision.apply(d, data.base_transcription(d))
+    tr, _, grid = revision.apply(d, view.base_transcription(d))
     if not tr.hits:
         raise HTTPException(409, "这个版本还没有鼓谱")
     # the active version: the main one keeps the plain names, another adds its name ("score.revised.简化版.pdf")
     vs = revision.versions(d)
     v = next(x for x in vs["versions"] if x["id"] == vs["active"])
     tag = "revised" if v["id"] == revision.MAIN else f"revised.{ingest.slug(v['name'])}"
-    title = f"{data.display_title(d)} ({'revised' if v['id'] == revision.MAIN else v['name']})"
+    title = f"{core_song.display_title(d)} ({'revised' if v['id'] == revision.MAIN else v['name']})"
     tr.save(d / f"transcription.{tag}.json")
-    bars = quantize(tr, grid["beats_per_bar"], grid_hits=data.detector_transcription(d).hits)
+    bars = quantize(tr, grid["beats_per_bar"], grid_hits=view.detector_transcription(d).hits)
     marks = view.bar_marks(d, bars)
     first = revision.first_bar(revision.load_tempo(d), [len(b.beats) for b in bars])
     write_midi(bars, d / f"drums.{tag}.mid", marks)
@@ -412,7 +471,7 @@ def export_file(song_id: str, name: str):
     p = d / name
     if not EXPORT_NAME.fullmatch(name) or p.parent != d or not p.is_file():
         raise HTTPException(404, "没有这个导出文件（先导出）")
-    title = re.sub(r'[\\/:*?"<>|]+', "_", data.display_title(d)).strip() or song_id
+    title = re.sub(r'[\\/:*?"<>|]+', "_", core_song.display_title(d)).strip() or song_id
     return FileResponse(p, filename=f"{title} - {name}")
 
 
@@ -423,14 +482,14 @@ SCORE_SOURCES = view.SCORE_SOURCES
 def score(song_id: str, source: str | None = None):
     if source is not None and source not in SCORE_SOURCES:
         raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
-    return data.score_info(_song_dir(song_id), source)
+    return view.score_info(_song_dir(song_id), source)
 
 
 @router.get("/score.musicxml")
 def score_xml(song_id: str, source: str = "transcription"):
     if source not in SCORE_SOURCES:
         raise HTTPException(400, f"source must be one of {SCORE_SOURCES}")
-    xml = data.score_musicxml(_song_dir(song_id), source)
+    xml = view.score_musicxml(_song_dir(song_id), source)
     if xml is None:
         raise HTTPException(404, "no score for this song")
     return FileResponse(xml, media_type="application/vnd.recordare.musicxml+xml")

@@ -5,7 +5,8 @@
 import { updateStatusLine } from "./app.js";
 import { PARTS } from "./parts.js";
 import { loadScore, refreshScoreInfo, scoreOpen } from "./score.js";
-import { $, postJSON, S, setStatus } from "./state.js";
+import { on } from "./events.js";
+import { $, api, getJSON, postJSON, S, setStatus } from "./state.js";
 import { buildLanes } from "./timeline.js";
 import { tourStep } from "./tour.js";
 import { notifyError } from "./ui.js";
@@ -34,7 +35,7 @@ function enqueue(request, msg, what = "操作") {
     if (song !== S.songId) return;
     try {
       const payload = await (typeof request === "function" ? request() : request);
-      if (song !== S.songId) return;
+      if (song !== S.songId || payload == null) return; // null: the request found nothing to do
       const errors = payload.edit_errors || [];
       delete payload.edit_errors;
       const keepT0 = S.t0, keepPps = S.pps;
@@ -98,3 +99,18 @@ export function setGrid(scale, bar_shift, meter = S.song.grid.meter) {
   if (meter) op.meter = meter;
   editOp(op, `网格：×${scale}，小节线偏移 ${bar_shift} 拍，${meter ? `${meter}/4` : `拍号自动（${S.song.grid.beats_per_bar}/4）`}`);
 }
+
+// The song was changed elsewhere (another tab, another computer: core/events.js): load it again. Queued behind this
+// page's own edits, so by the time it runs their responses are in and S.song.rev is current: an event for this
+// page's own edit finds nothing newer and is skipped. After a break in the event stream, look whether anything did.
+function reloadIfNewer(rev) {
+  const song = S.songId;
+  applyPayload(async () => {
+    if (song !== S.songId || !S.song || (rev != null && rev <= S.song.rev)) return null;
+    const p = await getJSON(api(""));
+    return p.rev === S.song.rev ? null : p;
+  }, "这首歌在别的窗口里改过：已更新", "更新");
+}
+const inSong = () => !document.body.classList.contains("view-library");
+on("song", (m) => { if (m.id === S.songId && inSong()) reloadIfNewer(m.rev); });
+on("reconnect", () => { if (S.songId && S.song && inSong()) reloadIfNewer(null); });

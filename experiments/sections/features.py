@@ -18,6 +18,8 @@ import librosa
 import numpy as np
 
 from drumscribe.ui import data
+from drumscribe.core import song as core_song
+from drumscribe.parts.drums import view as drum_view
 
 OUT = Path(__file__).parent / "cache"
 SR = 22050
@@ -78,7 +80,7 @@ def song_features(song_dir: Path) -> dict | None:
     energy_half = np.stack(energy_half, -1)  # (n, 2, S)
 
     drums = np.zeros((len(bars), len(FAMS), 16))
-    for h in data.detector_transcription(song_dir).hits:
+    for h in drum_view.detector_transcription(song_dir).hits:
         i = np.searchsorted(starts, h.time, side="right") - 1
         if 0 <= i < len(bars):
             pos = int((h.time - starts[i]) / (ends[i] - starts[i]) * 16 + 0.5)
@@ -96,7 +98,7 @@ def song_features(song_dir: Path) -> dict | None:
 
 def main() -> None:
     OUT.mkdir(exist_ok=True)
-    for d in data.song_dirs():
+    for d in core_song.song_dirs():
         out = OUT / f"{d.name}.npz"
         if out.exists():
             continue

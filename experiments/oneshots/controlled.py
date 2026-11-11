@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import joint  # noqa: E402
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
-from drumscribe.ui import data# noqa: E402
+from drumscribe.parts.drums import view as drum_view# noqa: E402
 
 SR = osh.SR
 OUT = joint.OUT / "p2"
@@ -99,7 +99,7 @@ def run(song: str, seed: int = 0) -> dict:
         fam_hits = [h for h in pay["hits"] if h["family"] in fam]
         ft = np.array([h["t"] for h in fam_hits])
         fbad = np.array(sorted([h["t"] for h in fam_hits if h.get("status") != "ok"] +
-                               [r["t"] for r in (pay["reference"] or []) if r["status"] == "miss" and data.COARSE[r["row"]] in fam]))
+                               [r["t"] for r in (pay["reference"] or []) if r["status"] == "miss" and drum_view.COARSE[r["row"]] in fam]))
         confirmed = lambda t: (not (len(fbad) and np.any((fbad > t - CONF[0]) & (fbad < t + CONF[1])))
                                and not any(a - CONF[1] < t < b + CONF[0] for a, b in pay["masks"]))
         stem_cands = {l: cs for l, cs in cands.items() if osh.STEM_OF[l] == s}

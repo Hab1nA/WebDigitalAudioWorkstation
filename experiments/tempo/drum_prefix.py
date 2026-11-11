@@ -4,14 +4,15 @@
 """
 import numpy as np
 from drumscribe.ui import data
+from drumscribe.core import song as core_song
 from drumscribe.parts.drums import revision
 from drumscribe.core import tempo
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.parts.drums.quantize import quantize
 from drumscribe.core.grid import bar_phase
 
-for d in data.song_dirs():
-    tr, _, _ = revision.apply(d, Transcription.load(data.transcription_path(d)))
+for d in core_song.song_dirs():
+    tr, _, _ = revision.apply(d, Transcription.load(core_song.transcription_path(d)))
     bars = quantize(tr)
     tm = tempo.build(tr.beats, tr.downbeats, tr.hits, data._audio_seconds(d, tr))
     drum_beats = [b.start for bar in bars for b in bar.beats]

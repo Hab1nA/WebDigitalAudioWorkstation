@@ -15,7 +15,8 @@ from drumscribe.dev.analyze import load_reference
 from drumscribe.parts.drums.events import Transcription
 from drumscribe.parts.drums.quantize import quantize
 from drumscribe.parts.drums.samples import current_label, family_of_label
-from drumscribe.ui import data
+from drumscribe.core import song as core_song
+from drumscribe.core import paths as lib_paths
 
 SR, HOP = 22050, 220
 CYM = {42, 44, 46, 49, 57, 52, 55, 51, 59, 53}
@@ -37,13 +38,13 @@ def hf_attack_fn(stem: Path):
 def main() -> None:
     rows, ring = [], []
     for s in json.loads(Path("benchmark/songs.json").read_text()):
-        d = data.WORK / Path(s["audio"]).stem
-        tr = Transcription.load(data.transcription_path(d))
+        d = lib_paths.WORK / Path(s["audio"]).stem
+        tr = Transcription.load(core_song.transcription_path(d))
         ref = load_reference(Path(s["reference"]), tr, s.get("mask"))
         ref_cym = np.array(sorted(t for t, p in ref.notes if p in CYM))
         beats = np.array([b.start for bar in quantize(tr) for b in bar.beats])
         period = float(np.median(np.diff(beats)))
-        attack = hf_attack_fn(data.drum_stem(d) if hasattr(data, "drum_stem") else next(d.glob("drums*.wav")))
+        attack = hf_attack_fn(core_song.drum_stem(d))
         kicks = np.array([h.time for h in tr.hits if h.inst == "kick"])
 
         def frac(t):
@@ -95,8 +96,8 @@ def weak_crashes() -> None:
     """Any crash / china / splash with a weak >6 kHz attack: how often is it a false positive?"""
     rows = []
     for s in json.loads(Path("benchmark/songs.json").read_text()):
-        d = data.WORK / Path(s["audio"]).stem
-        tr = Transcription.load(data.transcription_path(d))
+        d = lib_paths.WORK / Path(s["audio"]).stem
+        tr = Transcription.load(core_song.transcription_path(d))
         ref = load_reference(Path(s["reference"]), tr, s.get("mask"))
         ref_cym = np.array(sorted(t for t, p in ref.notes if p in CYM))
         attack = hf_attack_fn(next(d.glob("drums*.wav")))

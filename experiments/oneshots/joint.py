@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from drumscribe.parts.drums import oneshots as osh# noqa: E402
 from drumscribe.parts.drums.gaps import grid_positions  # noqa: E402
 from drumscribe.dev import reference  # noqa: E402
-from drumscribe.ui import data# noqa: E402
+from drumscribe.parts.drums import view as drum_view# noqa: E402
 from optimize import (BLOCK, HOLDOUT, MASK_BANDS, MASK_HOP, MASK_LR, MASK_NFFT, MASK_SMOOTH,  # noqa: E402
                       _band_matrix, mrstft_dev)
 
@@ -530,7 +530,7 @@ def evaluate(song: str, variants=("act", "joint"), top: int = 20, tag: str = "")
     status = {h["i"]: h.get("status") for h in pay["hits"]}
     ref = pay["reference"] or []
     masks = pay["masks"]
-    miss = [(r["t"], data.COARSE[r["row"]], r["row"]) for r in ref if r["status"] == "miss"]
+    miss = [(r["t"], drum_view.COARSE[r["row"]], r["row"]) for r in ref if r["status"] == "miss"]
     rows_all = [r for r in res["rows"] if not any(a <= r["t"] < b for a, b in masks)]
 
     def is_miss(r):
@@ -738,7 +738,7 @@ def evaluate_loo(song: str, samples: str = "picked", top: int = 20, tag: str = "
     pay = reference.song_payload(WORK / song)
     status = {h["i"]: h.get("status") for h in pay["hits"]}
     ref = pay["reference"] or []
-    miss = [(r["t"], data.COARSE[r["row"]]) for r in ref if r["status"] == "miss"]
+    miss = [(r["t"], drum_view.COARSE[r["row"]]) for r in ref if r["status"] == "miss"]
     rows = [r for r in res["rows"] if not any(a <= r["t"] < b for a, b in pay["masks"])]
 
     def auc(y, s):
@@ -799,7 +799,7 @@ def ref_class(pay) -> dict[int, str]:
             out[h["i"]] = h["label"]
         elif h.get("status") == "wrong" and len(rt):
             k = np.flatnonzero(np.abs(rt - h["t"]) < reference.MATCH)
-            labs = {ref[j]["row"] for j in k if data.COARSE[ref[j]["row"]] == h["family"]}
+            labs = {ref[j]["row"] for j in k if drum_view.COARSE[ref[j]["row"]] == h["family"]}
             if len(labs) == 1:
                 out[h["i"]] = labs.pop()
     return out
@@ -866,7 +866,7 @@ def diag_grad(song: str, small: float = 0.05) -> dict:
     global FIT_LOSS
     audio, pay, cands, mono, lref, n, _ = song_setup(song)
     ref = pay["reference"] or []
-    miss = [(r["t"], data.COARSE[r["row"]]) for r in ref if r["status"] == "miss"]
+    miss = [(r["t"], drum_view.COARSE[r["row"]]) for r in ref if r["status"] == "miss"]
     loo_p = OUT / song / "joint_loo_picked_mel.json"
     loo = {(r["stem"], round(r["t"], 4)): r for r in json.loads(loo_p.read_text())["rows"]} if loo_p.exists() else {}
     rows = []

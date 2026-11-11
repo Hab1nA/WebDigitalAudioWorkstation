@@ -5,8 +5,9 @@
 import { $, api, getJSON, S, setStatus } from "./state.js";
 import { activity, advanced, setAdvanced, setServerClock, songSteps, startsIn, STATE_NAME, waitBefore } from "./steps.js";
 import { ask, notifyError } from "./ui.js";
+import { live, on } from "./events.js";
+import { esc, post } from "./api.js";
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const P = { data: null, timer: null };
 
 export function initProcess() {
@@ -14,6 +15,15 @@ export function initProcess() {
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#procpanel, #process-toggle")) toggleProcess(false); });
   $("#procpanel").addEventListener("click", onClick);
   $("#procpanel").addEventListener("change", onChange);
+  // the panel follows the tasks as the server reports them: progress repaints as is, a step that started or ended
+  // reads the song's steps again
+  const open = () => !$("#procpanel").hidden && S.songId && P.data;
+  on("tasks", (m) => {
+    if (!open()) return;
+    if (m.status) refreshProcess();
+    else { P.data.tasks = m.tasks; render(); }
+  });
+  on("reconnect", () => { if (open()) refreshProcess(); });
 }
 
 export function toggleProcess(force) {
@@ -32,7 +42,8 @@ export async function refreshProcess() {
   try { P.data = await getJSON(api("/steps")); setServerClock(P.data.now); } catch (e) { $("#procpanel").innerHTML = `<p>读取失败：${esc(e.message)}</p>`; return; }
   if (id !== S.songId) return;
   render();
-  if (P.data.tasks.some((t) => t.status === "queued" || t.status === "running")) P.timer = setTimeout(refreshProcess, 2000);
+  // events keep it current (core/events.js); a slow look as well, for when the event stream is down
+  if (P.data.tasks.some((t) => t.status === "queued" || t.status === "running")) P.timer = setTimeout(refreshProcess, live() ? 30000 : 2000);
 }
 
 function render() {
@@ -72,13 +83,9 @@ function render() {
     ${!d.managed ? `<p class="pdesc">这首歌是用命令行处理的：显示的是它已有的结果（默认算法）。在这里重新运行后由队列接管。</p>` : ""}`;
 }
 
-async function post(path, body) {
-  const r = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `服务器错误 ${r.status}`);
-  return r.json();
-}
+const songPost = (path, body) => post(api(path), body);
 async function task(action, id) {
-  await fetch(`/api/library/tasks/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  await post(`/api/library/tasks/${action}`, { id });
 }
 
 async function onClick(e) {
@@ -90,7 +97,7 @@ async function onClick(e) {
       const name = P.data.catalog.find((s) => s.id === step).name;
       if (!await ask({ title: `重新运行「${name}」${sel ? `（${sel.selectedOptions[0].textContent}）` : ""}？`,
         text: "依赖它的步骤会自动跟着更新；你的人工修改会保留，按时间重新对上。", ok: "重新运行" })) return;
-      await post(`/steps/${step}`, { algo: sel?.value || null });
+      await songPost(`/steps/${step}`, { algo: sel?.value || null });
       setStatus(`「${name}」已排进队列`);
     } else if (b.dataset.retry) await task("retry", b.dataset.retry);
     else if (b.dataset.cancel) await task("cancel", b.dataset.cancel);
@@ -102,7 +109,7 @@ async function onClick(e) {
 async function onChange(e) {
   if (e.target.matches("[data-adv]")) { setAdvanced(e.target.checked); render(); return; }
   if (e.target.matches("[data-drums]")) {
-    try { await post("/settings", { drums: e.target.checked }); } catch (err) { setStatus(`没能修改：${err.message}`); }
+    try { await songPost("/settings", { drums: e.target.checked }); } catch (err) { setStatus(`没能修改：${err.message}`); }
     refreshProcess();
     window.dispatchEvent(new CustomEvent("ds:tasks"));
   }

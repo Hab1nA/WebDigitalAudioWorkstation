@@ -4,8 +4,8 @@
 // Imports nothing of the app, so any module can use it.
 
 import { icon } from "./icons.js";
+import { esc } from "./api.js";
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // ------------------------------------------------------------------ key names
 

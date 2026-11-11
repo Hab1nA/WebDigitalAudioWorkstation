@@ -208,7 +208,7 @@ def _validate_grid(op: dict) -> None:
     if op.get("scale", 1) not in (1, 2, 0.5):
         raise ValueError("scale must be 1, 2 or 0.5")
     if op.get("meter") is not None and not 2 <= int(op["meter"]) <= 7:
-        raise ValueError("meter must be 2-7 beats per bar")
+        raise ValueError("每小节 2–7 拍")
 
 
 register_op("grid", _validate_grid)

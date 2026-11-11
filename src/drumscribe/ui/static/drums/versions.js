@@ -7,8 +7,8 @@
 import { applyPayload } from "../core/edits.js";
 import { $, api, postJSON, S, setStatus } from "../core/state.js";
 import { ask } from "../core/ui.js";
+import { esc, upload } from "../core/api.js";
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 export function initVersions() {
   $("#version").onchange = onPick;
@@ -71,9 +71,7 @@ async function importFile(f) {
   setStatus(`正在导入 ${f.name}…（MuseScore 文件要先转换，可能要几秒到半分钟）`);
   let msg = "";
   applyPayload(async () => {
-    const r = await fetch(api(`/versions/import?file=${encodeURIComponent(f.name)}&name=${encodeURIComponent(name.trim())}`), { method: "POST", body: f });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
-    const p = await r.json();
+    const p = await upload(api(`/versions/import?file=${encodeURIComponent(f.name)}&name=${encodeURIComponent(name.trim())}`), f);
     msg = p.import?.message || "";
     return p;
   }).then(() => { if (msg) setStatus(`已导入版本「${name.trim()}」：${msg}`); });

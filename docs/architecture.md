@@ -30,15 +30,15 @@ dev/           评测与数据集工具（参考谱、benchmark、音色库训�
                依赖是可选安装项 dev（uv sync --extra dev）
 ui/
   server.py      核心接口：曲目库、导入、任务、处理步骤、歌曲、音频 / 变速 / 波形 / 频谱、编辑日志
-  data.py        拼装：歌曲（core）+ 各声部（parts/*/view.py）；旧名字原样重新导出给实验脚本
+  data.py        拼装：歌曲（core）+ 各声部（parts/*/view.py）；名字从定义它们的模块 import，这里不再转发
   jobs.py        任务队列（重 / 轻两条通道）
   common.py      核心和声部接口共用：找歌曲目录、缓存、变速
 cli.py         命令行（开发用，一次跑完整条流水线）
 doctor.py      环境自检（python -m drumscribe.doctor），见 docs/install-linux.md
 ```
 
-依赖方向：`core` 不 import `parts` 和 `ui`（例外：`core/grid.py` 的恒速拟合吃鼓的击打，`core/steps.py` 的鼓步骤执行函数）；
-`parts/drums` 可以用 `core`；`ui` 组装两者。
+依赖方向：`core` 不 import `parts` 和 `ui`（例外：`core/tempo.py` 的恒速拟合吃鼓的击打，`core/grid.py` 只用它的类型，`core/steps.py` 的鼓步骤执行函数）；
+`parts/drums` 可以用 `core`，只有它的路由 `api.py` 用 `ui`；`ui` 组装两者。`tests/test_imports.py` 检查这些方向，新的例外要写进那里。
 
 ## 前端（`src/drumscribe/ui/static/`，无构建步骤的 ES 模块）
 
