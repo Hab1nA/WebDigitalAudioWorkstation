@@ -9,6 +9,9 @@
 
 A page that loses the stream (EventSource reconnects by itself) may have missed events: it reloads what it shows
 when the stream opens again. publish() may be called from any thread (routes in the threadpool, the job workers).
+
+A stream never ends by itself, and a server waits for its open connections before it stops: close() ends them all
+when the server is told to stop (ui/__main__.py), so Ctrl-C does not wait for the last tab to be closed.
 """
 
 from __future__ import annotations
@@ -26,6 +29,8 @@ QUEUE = 200  # events waiting for one slow page; beyond this it is sent a "resyn
 
 _subscribers: set[asyncio.Queue] = set()
 _loop: asyncio.AbstractEventLoop | None = None
+_closing = False
+_END = None  # in a page's queue: its stream ends
 
 
 def _put(q: asyncio.Queue, msg: dict) -> None:
@@ -48,6 +53,27 @@ def publish(msg: dict) -> None:
             return
 
 
+def _end(q: asyncio.Queue) -> None:
+    while not q.empty():
+        q.get_nowait()
+    q.put_nowait(_END)
+
+
+def close() -> None:
+    """The server is stopping: end every stream, and any opened from now on. From the event loop's thread or any
+    other (a signal handler)."""
+    global _closing
+    _closing = True
+    loop = _loop
+    if loop is None or loop.is_closed():
+        return
+    for q in list(_subscribers):
+        try:
+            loop.call_soon_threadsafe(_end, q)
+        except RuntimeError:
+            return
+
+
 async def _stream(request: Request, q: asyncio.Queue):
     try:
         yield "retry: 3000\n\n"
@@ -59,6 +85,8 @@ async def _stream(request: Request, q: asyncio.Queue):
                     return
                 yield ": ping\n\n"
                 continue
+            if msg is _END:
+                return
             yield f"data: {json.dumps(msg, ensure_ascii=False)}\n\n"
     finally:
         _subscribers.discard(q)
@@ -70,5 +98,7 @@ async def events(request: Request):
     _loop = asyncio.get_running_loop()
     q: asyncio.Queue = asyncio.Queue(QUEUE)
     _subscribers.add(q)
+    if _closing:
+        _end(q)
     return StreamingResponse(_stream(request, q), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

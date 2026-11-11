@@ -72,20 +72,43 @@ app.include_router(events.router)  # what changed, pushed to the open pages (ins
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-@app.middleware("http")
-async def _remote_read_only(request: Request, call_next):
+class _RemoteReadOnly:
     """Other devices on the network (--host 0.0.0.0: the band's phones) may look but not change anything: a request
     that writes needs to come from this computer or carry the room token (room.py), as the full viewer opened with
-    ?token=… does."""
-    if request.method in WRITE_METHODS and not room.is_master(request):
-        host = request.client.host if request.client else ""
-        detail = ("拒绝了来自其他网页的修改请求" if host in room.LOOPBACK
-                  else "其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）")
-        return JSONResponse({"detail": detail}, status_code=403)
-    response = await call_next(request)
-    if request.method in WRITE_METHODS and response.status_code < 400:
-        _announce(request)
-    return response
+    ?token=… does. A write that went through is announced to the open pages (_announce).
+
+    A plain ASGI middleware, not @app.middleware("http"): that one (Starlette's BaseHTTPMiddleware) wraps the
+    response's stream, and a page that closed its event stream (events.py) was then never noticed: its subscription
+    stayed, filling up."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in WRITE_METHODS:
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        if not room.is_master(request):
+            host = request.client.host if request.client else ""
+            detail = ("拒绝了来自其他网页的修改请求" if host in room.LOOPBACK
+                      else "其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）")
+            await JSONResponse({"detail": detail}, status_code=403)(scope, receive, send)
+            return
+        status = None
+
+        async def watch(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        await self.app(scope, receive, watch)
+        if status is not None and status < 400:
+            _announce(request)
+
+
+app.add_middleware(_RemoteReadOnly)
 
 
 def _announce(request: Request) -> None:

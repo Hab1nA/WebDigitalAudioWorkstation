@@ -44,14 +44,26 @@ def main() -> None:
     os.environ["DRUMSCRIBE_HOST"], os.environ["DRUMSCRIBE_PORT"] = args.host, str(args.port)
     import uvicorn
 
-    from . import room
+    from . import events, room
     from .server import app
 
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         urls = room.join_urls()
         print(f"乐队房间：其他设备打开 {urls[0] if urls else f'http://<这台电脑的地址>:{args.port}/follow'} 看谱（只读）", flush=True)
         print(f"  在别的电脑上控制（master）：在地址后加 ?token={room.token()}", flush=True)
-    uvicorn.run(app, host=args.host, port=args.port)
+    # every open page holds an event stream (events.py) that never ends by itself, and the server waits for its
+    # connections before it stops: Ctrl-C would wait for the last tab to close, and the running steps would not be
+    # marked as interrupted (jobs.stop) until then. The streams are ended when the signal arrives; the time limit is
+    # for whatever else is still open (a long download)
+    class Server(uvicorn.Server):
+        def handle_exit(self, sig, frame):
+            events.close()
+            super().handle_exit(sig, frame)
+
+    try:
+        Server(uvicorn.Config(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)).run()
+    except KeyboardInterrupt:  # the server hands Ctrl-C back once it has stopped (uvicorn.run swallows it too)
+        pass
 
 
 main()

@@ -44,6 +44,22 @@ class PublishTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.q, events._subscribers)  # a closed stream unsubscribes
         events._subscribers.add(self.q)
 
+    async def test_close_ends_streams(self):
+        """The server stopping (Ctrl-C) ends every stream, whatever waits in its queue: a server waits for its open
+        connections, and a page's stream never ends by itself."""
+        from starlette.requests import Request
+
+        self.addCleanup(setattr, events, "_closing", False)
+        req = Request({"type": "http", "method": "GET", "path": "/api/events", "headers": []})
+        gen = events._stream(req, self.q)
+        await anext(gen)
+        events.publish({"type": "x"})
+        events.close()
+        with self.assertRaises(StopAsyncIteration):
+            await asyncio.wait_for(anext(gen), 1)
+        self.assertNotIn(self.q, events._subscribers)
+        events._subscribers.add(self.q)
+
 
 class JobsTest(unittest.TestCase):
     def test_save_announces_tasks_with_short_logs(self):
