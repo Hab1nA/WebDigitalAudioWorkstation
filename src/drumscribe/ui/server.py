@@ -6,9 +6,13 @@ Serves the static front-end plus a small JSON/binary API over the work/ director
 """
 
 import io
+import platform
 import shutil
+import subprocess
+import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -18,16 +22,18 @@ import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
+from starlette.datastructures import Headers
+from starlette.websockets import WebSocketClose
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core import editlog, ingest, paths, steps
 from ..parts.drums import api as drums_api
 from . import band, data, jobs, room
-from .common import cache as _cache, song_dir as _song_dir, stretched as _stretched
+from .common import cache as _cache, file_lock, song_dir as _song_dir, stretched as _stretched, write_atomic
 
 STATIC = Path(__file__).parent / "static"
 PEAKS_PER_SEC = 200
@@ -36,7 +42,22 @@ SPEC_FPS = 100  # spectrogram columns per second
 SPEC_TILE_SEC = 30
 SPEC_BINS = 256
 
-app = FastAPI(title="drumscribe viewer")
+@asynccontextmanager
+async def _lifespan(_app):
+    """The import workers run while the server does (not in tests: TestClient without `with` skips this)."""
+    problem = paths.check_library(data.WORK)  # never mkdir a library on a disconnected drive
+    if problem:
+        print(f"曲目库不可用：{problem}", flush=True)
+    else:
+        jobs.start()
+    try:
+        yield
+    finally:
+        if not problem:
+            jobs.stop()
+
+
+app = FastAPI(title="drumscribe viewer", lifespan=_lifespan)
 # the song payload (~500 KB of JSON after every edit), MusicXML, scripts: a few times smaller over a network (the
 # viewer on another computer). Audio and range requests are left as they are (Starlette's exclusions)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
@@ -52,11 +73,34 @@ async def _remote_read_only(request: Request, call_next):
     """Other devices on the network (--host 0.0.0.0: the band's phones) may look but not change anything: a request
     that writes needs to come from this computer or carry the room token (room.py), as the full viewer opened with
     ?token=… does."""
-    if request.method in WRITE_METHODS and not room.is_master(request.client.host if request.client else None,
-                                                               room.request_token(request)):
-        return Response('{"detail":"其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）"}', status_code=403,
-                        media_type="application/json")
+    if request.method in WRITE_METHODS and not room.is_master(request):
+        host = request.client.host if request.client else ""
+        detail = ("拒绝了来自其他网页的修改请求" if host in room.LOOPBACK
+                  else "其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）")
+        return JSONResponse({"detail": detail}, status_code=403)
     return await call_next(request)
+
+
+class _HostGuard:
+    """Every request (reads and WebSockets too) must name this server in its Host header (room.trusted_host): a page
+    whose own domain was pointed at 127.0.0.1 (DNS rebinding) would otherwise read the library and the room token
+    as if it were this computer's viewer. Outermost, so nothing else runs for such a request."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket") and not room.trusted_host(Headers(scope=scope).get("host", "")):
+            if scope["type"] == "http":
+                await PlainTextResponse("unknown host (start with --allow-host NAME to use this name)",
+                                        status_code=400)(scope, receive, send)
+            else:
+                await WebSocketClose(code=1008)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(_HostGuard)
 
 
 @app.get("/follow")
@@ -80,18 +124,6 @@ def songs():
 # ------------------------------------------------------------------ library: song list + import queue
 
 
-@app.on_event("startup")
-def _start_jobs() -> None:
-    problem = paths.check_library(data.WORK)  # never mkdir a library on a disconnected drive
-    if problem:
-        print(f"曲目库不可用：{problem}", flush=True)
-        return
-    jobs.start()
-
-
-@app.on_event("shutdown")
-def _stop_jobs() -> None:
-    jobs.stop()
 
 
 @app.get("/api/library")
@@ -290,9 +322,10 @@ def peaks(song_id: str, src: str):
     # v2: frame k is exactly [k, k+1) / PEAKS_PER_SEC s. v1 used a whole-sample hop (sr // PEAKS_PER_SEC = 220 at
     # 44.1 kHz instead of 220.5), so the waveform ran 0.23 % slow against the grid: 0.14 s late at 1:00.
     cache = _cache(song_id) / f"peaks.v2.{src}.bin"
-    if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
-        y, sr = sf.read(path, dtype="float32", always_2d=True)
-        cache.write_bytes(waveform_peaks(y.mean(1), sr).tobytes())
+    with file_lock(cache):
+        if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
+            y, sr = sf.read(path, dtype="float32", always_2d=True)
+            write_atomic(cache, waveform_peaks(y.mean(1), sr).tobytes())
     return Response(cache.read_bytes(), media_type="application/octet-stream")
 
 
@@ -326,15 +359,17 @@ _LUT = np.stack([np.interp(np.linspace(0, 1, 256), np.linspace(0, 1, len(_RAMP))
 def spec_tile(song_id: str, src: str, tile: int):
     path = _source(song_id, src)
     cache = _cache(song_id) / f"spec.{src}.{tile}.png"
-    if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
-        S = _spectrogram(path, path.stat().st_mtime)
-        a, b = tile * SPEC_TILE_SEC * SPEC_FPS, (tile + 1) * SPEC_TILE_SEC * SPEC_FPS
-        seg = S[:, a:b]
-        if seg.shape[1] == 0:
-            raise HTTPException(404, "tile out of range")
-        buf = io.BytesIO()
-        Image.fromarray(_LUT[(seg * 255).astype(np.uint8)]).save(buf, format="PNG", optimize=True)
-        cache.write_bytes(buf.getvalue())
+    with file_lock(cache):
+        if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
+            with file_lock(path):  # the tiles asked for at once share one analysis of the song (lru_cache does not)
+                S = _spectrogram(path, path.stat().st_mtime)
+            a, b = tile * SPEC_TILE_SEC * SPEC_FPS, (tile + 1) * SPEC_TILE_SEC * SPEC_FPS
+            seg = S[:, a:b]
+            if seg.shape[1] == 0:
+                raise HTTPException(404, "tile out of range")
+            buf = io.BytesIO()
+            Image.fromarray(_LUT[(seg * 255).astype(np.uint8)]).save(buf, format="PNG", optimize=True)
+            write_atomic(cache, buf.getvalue())
     return Response(cache.read_bytes(), media_type="image/png")
 
 
@@ -474,9 +509,40 @@ def redo_edit(song_id: str):
 
 
 @app.get("/api/config")
-def config():
+def config(request: Request):
+    # local: the page runs on this computer (it may show a file in Finder); not for a master elsewhere with the token
     return {"peaks_per_sec": PEAKS_PER_SEC, "spec_fps": SPEC_FPS, "spec_tile_sec": SPEC_TILE_SEC, "spec_bins": SPEC_BINS,
-            "spec_fmin": 30, "spec_fmax": 15000}
+            "spec_fmin": 30, "spec_fmax": 15000, "local": room.from_this_computer(request)}
+
+
+class RevealReq(BaseModel):
+    name: str
+
+
+@app.post("/api/songs/{song_id}/reveal")
+def reveal(song_id: str, req: RevealReq, request: Request):
+    """Show a file of the song's folder (an export) in Finder / Explorer / the file manager. Only for this computer's
+    own viewer (not a master elsewhere with the token): the window would open here, not on the device asking."""
+    if not room.from_this_computer(request):
+        raise HTTPException(403, "只能在运行服务的电脑上打开文件夹")
+    d = _song_dir(song_id)
+    p = d / req.name
+    if p.parent != d or req.name.startswith(".") or not p.exists():
+        raise HTTPException(404, "没有这个文件")
+    if sys.platform == "darwin":
+        cmd = ["open", "-R", str(p)]
+    elif sys.platform == "win32":
+        cmd = ["explorer", f"/select,{p}"]
+    elif "microsoft" in platform.release().lower() and shutil.which("wslpath"):  # WSL: Windows' Explorer
+        win = subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True).stdout.strip()
+        cmd = ["explorer.exe", f"/select,{win}"]
+    else:
+        cmd = ["xdg-open", str(d)]
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        raise HTTPException(501, f"打不开文件夹：{e}")
+    return {"ok": True}
 
 
 class FreshStatic(StaticFiles):

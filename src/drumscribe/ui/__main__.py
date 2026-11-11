@@ -19,7 +19,11 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to let other computers on the network open it")
     ap.add_argument("--library", help='曲目库文件夹（每首歌一个子文件夹），会被记住；"default" = 回到默认位置（项目里有 work/ 就用它，否则 ~/Music/drumscribe）')
+    ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
+                    help="也接受用这个名字访问（例如反向代理或 Tailscale 的域名）；IP 地址、localhost 和本机名总是可以")
     args = ap.parse_args()
+    if args.allow_host:
+        os.environ["DRUMSCRIBE_ALLOWED_HOSTS"] = ",".join(args.allow_host)
     if args.library and args.library != "default":
         os.environ["DRUMSCRIBE_LIBRARY"] = str(Path(args.library).expanduser().resolve())
     from ..core import paths

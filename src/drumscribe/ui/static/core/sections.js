@@ -2,6 +2,7 @@ import { renderTransport, seek } from "./audio.js";
 import { editOp } from "./edits.js";
 import { barIndexAt, barNo, line, makeLane } from "./timeline.js";
 import { $, DPR, fmtTime, redraw, S, tOf, viewSec, xOf } from "./state.js";
+import { ask } from "./ui.js";
 
 // ------------------------------------------------------------------ sections (rehearsal marks)
 // The song's sections (core/editlog.py "marker" ops, shared by every version): each starts on a bar line and runs to
@@ -37,12 +38,13 @@ function suggestName(i) {
 }
 
 // add a section at the bar under t, or rename / remove the one starting there
-export function editSectionAt(t) {
+export async function editSectionAt(t) {
   if (!S.song?.bars.length) return;
   const i = barIndexAt(t), bar = S.song.bars[i];
   const cur = (S.song.markers || []).find((m) => m.bar === i);
-  const name = prompt(cur ? `第 ${barNo(i)} 小节的段落「${cur.name}」：改名（清空 = 删除）` : `从第 ${barNo(i)} 小节开始一个新段落（排练号，如 A、B1、副歌）：`,
-    cur ? cur.name : suggestName(i));
+  const name = await ask(cur
+    ? { title: `第 ${barNo(i)} 小节的段落「${cur.name}」`, text: "改名（清空 = 删除这个段落）", value: cur.name, ok: "保存" }
+    : { title: `从第 ${barNo(i)} 小节开始一个新段落`, text: "排练号，如 A、B1、副歌", value: suggestName(i), ok: "添加" });
   if (name === null) return;
   const v = name.trim();
   if (!v && !cur) return;

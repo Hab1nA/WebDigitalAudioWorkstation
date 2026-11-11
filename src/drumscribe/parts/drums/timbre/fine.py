@@ -9,6 +9,7 @@
 The cymbal model is trained on the dev data set: dev/fine_train.py (train / leave-one-song-out evaluation).
 """
 
+import collections
 from pathlib import Path
 
 import joblib

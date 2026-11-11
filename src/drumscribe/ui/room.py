@@ -12,21 +12,27 @@ the one with the shortest round trip wins, as in NTP / Cristian's algorithm). No
 all of them, the master included, compute the same number.
 
 Who may change the state (and anything else, see server.py's guard): requests from this computer, or with the room
-token (?token= or the X-Room-Token header; printed at startup, shown in the master's room panel).
+token (?token= or the X-Room-Token header; printed at startup, shown in the master's room panel). "From this computer"
+is more than a loopback address: any web page open in this computer's browser also connects from 127.0.0.1, so the
+request must also name this server in its Host header (no DNS rebinding: a page on evil.example whose name now points
+at 127.0.0.1) and, when a browser sent it, come from one of this server's own pages (Origin = Host: no cross-site POST).
 """
 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import secrets
 import socket
 import time
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from pydantic import BaseModel
+from starlette.requests import HTTPConnection
 
 from ..core import paths
 from . import qr
@@ -34,7 +40,42 @@ from . import qr
 router = APIRouter(prefix="/api/room")
 
 SEND_TIMEOUT = 2.0  # s
-LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _host_name(value: str) -> str:
+    """The name in a Host header ("name:port", "[::1]:port"), lower case, without the port."""
+    v = value.strip().lower()
+    if v.startswith("["):
+        return v[1:v.find("]")] if "]" in v else ""
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
+def trusted_host(value: str) -> bool:
+    """Whether a Host header names this server: an IP address (what the join links and QR codes use), localhost, this
+    computer's own name (also with .local), or a name given with --allow-host (DRUMSCRIBE_ALLOWED_HOSTS). Any other
+    name is a page elsewhere that had its DNS point at us; it is turned away whatever it asks for (server.py)."""
+    name = _host_name(value)
+    if not name:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    own = socket.gethostname().lower().removesuffix(".local")
+    extra = {h.strip().lower() for h in os.environ.get("DRUMSCRIBE_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    return name == "localhost" or name.endswith(".localhost") or name in {own, own + ".local"} | extra
+
+
+def same_origin(conn: HTTPConnection) -> bool:
+    """A browser names the page a request comes from (Origin: always for a POST from another site, and for a
+    WebSocket); it must be this server's own address. Without an Origin it is not a browser's cross-site request
+    (curl, a DAW's HTTP signal), or a same-page GET."""
+    origin = conn.headers.get("origin")
+    if origin is None:
+        return True
+    return urlsplit(origin).netloc.lower() == conn.headers.get("host", "").lower() != ""
 
 
 def token() -> str:
@@ -46,16 +87,36 @@ def token() -> str:
     return t
 
 
-def is_master(host: str | None, given: str | None) -> bool:
-    return (host or "") in LOOPBACK or (bool(given) and secrets.compare_digest(given, token()))
+def _loopback_name(value: str) -> bool:
+    name = _host_name(value)
+    return name in LOOPBACK or name.endswith(".localhost") or name.startswith("127.")
 
 
-def request_token(request: Request) -> str | None:
-    return request.headers.get("x-room-token") or request.query_params.get("token")
+def from_this_computer(conn: HTTPConnection) -> bool:
+    """A request this computer's own pages (or programs) made: see the module's docstring. The page must also be
+    opened by a loopback name: a reverse proxy or tunnel on this computer (a domain, --allow-host) also connects from
+    127.0.0.1, but for visitors from anywhere; they are other devices, which need the token."""
+    host = conn.client.host if conn.client else ""
+    proxied = "x-forwarded-for" in conn.headers or "forwarded" in conn.headers
+    return (host in LOOPBACK and not proxied and _loopback_name(conn.headers.get("host", ""))
+            and same_origin(conn))
+
+
+def has_token(conn: HTTPConnection) -> bool:
+    given = request_token(conn)
+    return bool(given) and secrets.compare_digest(given.encode(), token().encode())
+
+
+def is_master(conn: HTTPConnection) -> bool:
+    return has_token(conn) or from_this_computer(conn)
+
+
+def request_token(conn: HTTPConnection) -> str | None:
+    return conn.headers.get("x-room-token") or conn.query_params.get("token")
 
 
 def require_master(request: Request) -> None:
-    if not is_master(request.client.host if request.client else None, request_token(request)):
+    if not is_master(request):
         raise HTTPException(403, "只有房间的 master 能控制播放")
 
 
@@ -219,8 +280,7 @@ async def ws(socket_: WebSocket):
     """Messages from the server: {"type": "state"}, {"type": "pong"}, {"type": "members"}. From the client:
     {"type": "ping", "c": client time} and {"type": "hello", "name", "part"}."""
     await socket_.accept()
-    host = socket_.client.host if socket_.client else None
-    master = is_master(host, socket_.query_params.get("token")) and socket_.query_params.get("role") == "master"
+    master = is_master(socket_) and socket_.query_params.get("role") == "master"
     ROOM.clients[socket_] = {"name": "", "part": "", "master": master}
     try:
         await socket_.send_text(json.dumps({"type": "state", "state": ROOM.state}, ensure_ascii=False))

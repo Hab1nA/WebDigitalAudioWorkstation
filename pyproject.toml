@@ -37,3 +37,18 @@ build-backend = "uv_build"
 [tool.uv.sources]
 beat-this = { url = "https://github.com/CPJKU/beat_this/archive/main.zip" }
 adtof-pytorch = { git = "https://github.com/xavriley/ADTOF-pytorch", rev = "85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9" }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.4",
+]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["experiments", "work", "dataset", "data", "python-export"]
+
+[tool.ruff.lint]
+# real mistakes only (undefined names, unused imports, closures over loop variables); not style
+select = ["E4", "E7", "E9", "F", "B"]
+# naming and style choices the code makes on purpose
+ignore = ["E731", "E741", "B007", "B904", "B905"]

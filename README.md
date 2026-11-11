@@ -43,6 +43,8 @@ uv run python -m drumscribe.dev.grid_benchmark      # 对比两种网格，参�
 uv run python -m unittest discover -s tests -v
 ```
 
+提交前跑一遍全部检查（ruff、Python 测试、前端测试）：`scripts/check.sh`。
+
 拟合只搜索跟踪速度附近 ±8%，暂不修复整曲半速/倍速判断错误；短曲或底鼓/军鼓证据不足时自动回退。
 MIDI 保留音频时间起点；跨越音频起点的弱起拍允许负的网格起点，吸附到负时间的音符在 MIDI 中保留于 0 秒。
 验证结果见 [网格对比报告](docs/grid-benchmark.md)。

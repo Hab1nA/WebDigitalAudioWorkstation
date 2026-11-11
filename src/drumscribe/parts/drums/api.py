@@ -3,6 +3,7 @@
 ops of the edit log (drum_op, used by POST /edits).
 """
 
+import re
 import shutil
 import threading
 import uuid
@@ -386,11 +387,33 @@ def export_revised(song_id: str):
     write_musicxml(bars, d / f"score.{tag}.musicxml", title=title, marks=marks, first=first)
     ly = d / f"score.{tag}.ly"
     write_lilypond(bars, ly, title=title, marks=marks, first=first)
+    pdf_error = None
     try:
         pdf = str(render_pdf(ly))
     except Exception as e:  # lilypond missing or failed: MIDI is still useful
-        pdf = f"PDF failed: {e}"
-    return {"midi": str(d / f"drums.{tag}.mid"), "musicxml": str(d / f"score.{tag}.musicxml"), "pdf": pdf}
+        pdf, pdf_error = f"PDF failed: {e}", str(e)
+    # files: what the viewer offers to download (GET …/exports/<name>) or show in Finder (POST /api/songs/…/reveal)
+    files = [{"kind": "MIDI", "name": f"drums.{tag}.mid"}, {"kind": "MusicXML", "name": f"score.{tag}.musicxml"}]
+    if pdf_error is None:
+        files.append({"kind": "PDF", "name": f"score.{tag}.pdf"})
+    return {"midi": str(d / f"drums.{tag}.mid"), "musicxml": str(d / f"score.{tag}.musicxml"), "pdf": pdf,
+            "pdf_error": pdf_error, "files": files}
+
+
+# only what /export writes can be downloaded (not the song's audio, stems or edit logs)
+EXPORT_NAME = re.compile(r"(drums\.revised(\.[^/\\]+)?\.mid|score\.revised(\.[^/\\]+)?\.(musicxml|pdf))")
+
+
+@router.get("/exports/{name}")
+def export_file(song_id: str, name: str):
+    """An exported file, as a download named after the song ("<title> - drums.revised.mid"): the viewer on another
+    computer gets it this way; on this one it is also in the song's folder."""
+    d = _song_dir(song_id)
+    p = d / name
+    if not EXPORT_NAME.fullmatch(name) or p.parent != d or not p.is_file():
+        raise HTTPException(404, "没有这个导出文件（先导出）")
+    title = re.sub(r'[\\/:*?"<>|]+', "_", data.display_title(d)).strip() or song_id
+    return FileResponse(p, filename=f"{title} - {name}")
 
 
 SCORE_SOURCES = view.SCORE_SOURCES

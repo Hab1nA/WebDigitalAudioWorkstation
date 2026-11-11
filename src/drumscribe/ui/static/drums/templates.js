@@ -3,6 +3,7 @@ import { applyPayload } from "../core/edits.js";
 import { $, api, fmtTime, getJSON, postJSON, redraw, S, setStatus, tOf, viewSec, xOf } from "../core/state.js";
 import { barAt, buildLanes, drawGrid, makeLane } from "../core/timeline.js";
 import { ROW_COLOR } from "./rows.js";
+import { ask, notifyError } from "../core/ui.js";
 
 // ------------------------------------------------------------------ timbre templates
 
@@ -86,7 +87,9 @@ export function buildTemplateLane() {
     if (!row) return;
     const ex = exemplarAt(row, e.offsetX);
     if (ex && !e.shiftKey) {
-      if (confirm(`删除 ${row.name} 的这个样本？`)) postJSON("/templates/exemplars/delete", { template: row.name, index: ex.index }).then(afterEdit);
+      ask({ title: `删除 ${row.name} 的这个样本？`, ok: "删除", danger: true }).then((yes) => {
+        if (yes) postJSON("/templates/exemplars/delete", { template: row.name, index: ex.index }).then(afterEdit);
+      });
       return;
     }
     if (e.shiftKey && !row.free) drag = { row, x0: e.offsetX, x1: e.offsetX };
@@ -102,7 +105,7 @@ export function buildTemplateLane() {
     drag = null;
     S.dragSel = null;
     const body = Math.abs(x1 - x0) < 4 ? { template: row.name, t: tOf(x0) } : { template: row.name, t0: tOf(Math.min(x0, x1)), t1: tOf(Math.max(x0, x1)) };
-    postJSON("/templates/exemplars", body).then(afterEdit).catch((err) => setStatus(`错误：${err.message}`));
+    postJSON("/templates/exemplars", body).then(afterEdit).catch((err) => notifyError(`错误：${err.message}`));
   };
 }
 
@@ -124,13 +127,13 @@ export async function onTemplateButton(b) {
       await applyPayload(() => getJSON(api("")));
       setStatus("模板分解完成（待确认清单已更新）");
     } else if (a === "new") {
-      const name = prompt("新音色名称（例如 clap、china）");
+      const name = (await ask({ title: "新音色", value: "", placeholder: "名称，例如 clap、china", ok: "新建" }))?.trim();
       if (name) { afterEdit(await postJSON("/templates/new", { name })); setStatus(`已新建 ${name}：在它那一行 Shift+点击 / Shift+拖选 添加样本，然后重新计算`); }
     } else if (a === "name") {
-      const name = prompt("给这个成分起个名字（它最强的若干下会成为样本）");
+      const name = (await ask({ title: "给这个成分起个名字", text: "它最强的若干下会成为样本。", value: "", ok: "保存" }))?.trim();
       if (name) afterEdit(await postJSON("/templates/new", { name, from_component: Number(b.dataset.k) }));
     } else if (a === "del") {
-      if (confirm(`删除音色 ${b.dataset.name}？`)) afterEdit(await postJSON("/templates/delete", { name: b.dataset.name }));
+      if (await ask({ title: `删除音色 ${b.dataset.name}？`, ok: "删除", danger: true })) afterEdit(await postJSON("/templates/delete", { name: b.dataset.name }));
     } else if (a === "play") {
       toggleSource(`tpl:${b.dataset.k}`, `模板 ${b.closest(".tplrow")?.dataset.name || b.dataset.k}`);
       b.className = isOn(`tpl:${b.dataset.k}`) ? "on" : "";
@@ -144,7 +147,7 @@ export async function onTemplateButton(b) {
       setStatus(`提示 ${S.checkIdx + 1}/${checks.length}（小节 ${barAt(c.t)}）：${c.note}`);
     }
   } catch (err) {
-    setStatus(`错误：${err.message}`);
+    notifyError(`错误：${err.message}`);
   }
 }
 

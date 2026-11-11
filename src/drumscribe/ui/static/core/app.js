@@ -12,6 +12,7 @@ import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
 import { buildLanes, resize, wake } from "./timeline.js";
 import { showTour } from "./tour.js";
+import { addCommands, initPlatformKeys, notifyError, openPalette } from "./ui.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -178,6 +179,7 @@ export function init() {
   };
   for (const id of ["#lanes", "#editorlanes"]) $(id).addEventListener("wheel", onWheel, { passive: false });
 
+  initCommands();
   window.addEventListener("keydown", (e) => {
     if (libraryOpen() || e.target.matches?.("input[type=search], input[type=text]")) return;
     // a dropdown keeps the focus after it closes: its own keys stay with it, every other key goes to the page
@@ -231,4 +233,58 @@ export async function main() {
   await route();
 }
 
-main().catch((e) => setStatus(`错误：${e.message}`));
+main().catch((e) => notifyError(`错误：${e.message}`));
+
+// ------------------------------------------------------------------ the command palette (core/ui.js, ⌘K)
+
+function initCommands() {
+  // (inside: init() runs while this module is still loading, before its later top-level consts exist)
+  // a control that can be used now: there, not hidden (nor inside something hidden), not disabled
+  const usable = (sel) => { const el = $(sel); return !!el && !el.disabled && el.getClientRects().length > 0; };
+  const workspace = () => !libraryOpen() && !!S.song;
+  // a key, as if typed: the page's own key handling does it (and its rules: editor open, selection …)
+  const press = (key, { shift = false, code } = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown",
+    { key, code: code || (key.length === 1 ? `Key${key.toUpperCase()}` : key), shiftKey: shift, bubbles: true }));
+  const click = (sel) => () => $(sel)?.click();
+  const button = (name, sel, keys, words) => ({ name, keys, words, run: click(sel), when: () => usable(sel) });
+  const versionAction = (name, value, words) => ({ name, words, when: () => workspace() && !$(`#version option[value="${value}"]`)?.disabled,
+    run: () => { const sel = $("#version"); sel.value = value; sel.dispatchEvent(new Event("change")); } });
+  const editorOpen = () => workspace() && !$("#editor").hidden;
+  addCommands([
+    button("播放 / 暂停", "#play", "空格", "play pause"),
+    button("回到开头", "#to-start", "Home", "start home"),
+    button("停止并回到开始播放的位置", "#stop", "", "stop"),
+    button("循环开关", "#loop", "L", "loop"),
+    button("节拍器", "#click", "C", "metronome click"),
+    { name: "变速：慢 5%", keys: "[", words: "slower speed rate", when: workspace, run: () => press("[", { code: "BracketLeft" }) },
+    { name: "变速：快 5%", keys: "]", words: "faster speed rate", when: workspace, run: () => press("]", { code: "BracketRight" }) },
+    button("撤销", "#undo", "⌘Z", "undo"),
+    button("重做", "#redo", "⇧⌘Z", "redo"),
+    button("鼓编辑器", "#editor-toggle", "E", "editor piano roll"),
+    button("谱面", "#score-toggle", "S", "score"),
+    { name: "大谱面", keys: "⇧S", words: "score page big", when: workspace, run: () => setScorePage(!S.scorePage) },
+    button("调音台", "#console-toggle", "X", "mixer console"),
+    button("待确认清单", "#review-toggle", "R", "review"),
+    { name: "A/B：鼓轨原声 ⇄ 本曲采样播放", keys: "A", words: "ab compare samples", when: workspace, run: () => press("a") },
+    { name: "选择工具 ⇄ 画笔工具", keys: "P", words: "tool pencil draw select", when: editorOpen, run: () => press("p") },
+    { name: "切换吸附", keys: "Q", words: "snap grid quantize", when: editorOpen, run: () => press("q") },
+    { name: "相似小节（实验功能）", keys: "B", words: "same bars similar", when: () => workspace() && $("#experimental").checked, run: () => press("b") },
+    button("实验功能开关", "#experimental", "", "experimental"),
+    button("显示 / 隐藏空行", "#empty-rows", "", "empty rows"),
+    button("导出 MIDI + MusicXML + PDF", "#export-revised", "", "export midi musicxml pdf download"),
+    versionAction("另存为新版本", ":new", "version save new"),
+    versionAction("导入 MIDI / MuseScore 作为新版本", ":import", "version import midi musescore"),
+    versionAction("给当前版本改名", ":rename", "version rename"),
+    versionAction("删除当前版本", ":delete", "version delete"),
+    button("乐队房间", "#room-toggle", "", "room band sync"),
+    button("处理：各步骤的状态", "#process-toggle", "", "process steps pipeline"),
+    button("时间轴放大", "#zoom-in", "+", "zoom in"),
+    button("时间轴缩小", "#zoom-out", "−", "zoom out"),
+    button("跟随播放头", "#follow", "", "follow"),
+    button("快捷键与操作", "#keys-help", "", "keys shortcuts help"),
+    { name: "入门提示", words: "tour help", when: workspace, run: () => showTour(true) },
+    button("回到曲目库", "#to-library", "", "library back"),
+  ]);
+  $("#cmd-open").onclick = () => openPalette();
+  initPlatformKeys([$("#keyshelp")]);
+}

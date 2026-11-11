@@ -10,15 +10,23 @@ import { editOp } from "./edits.js";
 import { connectRoom } from "./roomclient.js";
 import { $, S, setStatus } from "./state.js";
 import { barNo } from "./timeline.js";
+import { ask, notifyError } from "./ui.js";
 
 // another computer as the master (the full viewer opened with ?token=…): every request this page makes carries it.
 // Requests from the computer running the server need none.
 const TOKEN = (() => {
-  let t = new URLSearchParams(location.search).get("token") || "";
+  // kept for this server's address (new tabs, bookmarks keep working) and taken out of the address bar at once, so
+  // the token stays out of the history and out of a link copied from the address bar
+  const url = new URL(location.href);
+  let t = url.searchParams.get("token") || "";
   try {
-    if (t) sessionStorage.setItem("drumscribe.token", t);
-    else t = sessionStorage.getItem("drumscribe.token") || "";
+    if (t) localStorage.setItem("drumscribe.token", t);
+    else t = localStorage.getItem("drumscribe.token") || sessionStorage.getItem("drumscribe.token") || "";
   } catch {}
+  if (url.searchParams.has("token")) {
+    url.searchParams.delete("token");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  }
   return t;
 })();
 if (TOKEN) {
@@ -164,7 +172,7 @@ async function importBand(file) {
     R.band = await r.json();
     setStatus(`已导入「${file.name}」`);
   } catch (e) {
-    setStatus(`导入失败：${e.message}`);
+    notifyError(`导入失败：${e.message}`);
   } finally {
     el.classList.remove("busy");
     renderPanel();
@@ -209,8 +217,8 @@ export function initRoom() {
     } else if (a === "delete") {
       const f = e.target.closest("[data-fid]");
       const label = f.querySelector("b").textContent;
-      if (!confirm(`删除「${label}」？（移到这首歌的 band/_deleted/，可以找回）`)) return;
-      try { await bandRequest(`/${f.dataset.fid}/delete`); } catch (err) { setStatus(`没删成：${err.message}`); }
+      if (!await ask({ title: `删除「${label}」？`, text: "移到这首歌的 band/_deleted/，可以找回", ok: "删除", danger: true })) return;
+      try { await bandRequest(`/${f.dataset.fid}/delete`); } catch (err) { notifyError(`没删成：${err.message}`); }
     }
   });
   renderButton();

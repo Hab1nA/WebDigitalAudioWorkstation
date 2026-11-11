@@ -41,7 +41,7 @@ def _training_rows(song, tr, paths):
     cym = [h for h in tr.hits if h.inst in ("hihat", "cymbal")]
     X = cymbal_features(cym, load_substems(paths, SR))
     y = np.array([_ref_label(ref, rt, h.time, GM_CYMBAL) for h in cym], dtype=object)
-    return X[y != None], y[y != None].astype(str), ref, rt
+    return X[y != None], y[y != None].astype(str), ref, rt  # noqa: E711 (element-wise, numpy)
 
 
 def train() -> None:

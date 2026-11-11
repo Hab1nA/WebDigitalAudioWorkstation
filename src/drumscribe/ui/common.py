@@ -20,13 +20,22 @@ def song_dir(song_id: str) -> Path:
 
 RATES = [round(0.8 + 0.05 * i, 2) for i in range(9)]  # 0.80 … 1.20
 STRETCH_CAP = 2 * 1024**3  # all songs' stretched audio together; least recently used is deleted beyond this
-_stretch_locks: dict[Path, threading.Lock] = {}
-_stretch_locks_guard = threading.Lock()
+_file_locks: dict[Path, threading.Lock] = {}
+_file_locks_guard = threading.Lock()
 
 
-def _lock_for(out: Path) -> threading.Lock:
-    with _stretch_locks_guard:
-        return _stretch_locks.setdefault(out, threading.Lock())
+def file_lock(path: Path) -> threading.Lock:
+    """One lock per cache file (or source being analysed): requests that need the same file at once (the browser
+    asks for several spectrogram tiles in parallel) make it once, the others wait for it."""
+    with _file_locks_guard:
+        return _file_locks.setdefault(path, threading.Lock())
+
+
+def write_atomic(path: Path, content: bytes) -> None:
+    """A cache file appears whole or not at all (a reader never gets half of it; a crash leaves no torn file)."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(content)
+    tmp.replace(path)
 
 
 def stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
@@ -39,7 +48,7 @@ def stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
     out = cache(song_id) / "stretch" / f"{key}@{rate:.2f}.m4a"
     # one render per file: a second request for the same track and speed (e.g. after a page reload while the
     # first is still running) waits for it instead of writing the same temporary files at the same time
-    with _lock_for(out):
+    with file_lock(out):
         return _render_stretch(path, out, rate)
 
 

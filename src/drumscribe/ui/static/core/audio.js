@@ -4,6 +4,7 @@ import { PARTS } from "./parts.js";
 import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, TRACK_NAME, TRACK_TREE, treeParent, viewSec } from "./state.js";
 import { barAt, barIndexAt, resize } from "./timeline.js";
 import { tourStep } from "./tour.js";
+import { notifyError } from "./ui.js";
 
 // ------------------------------------------------------------------ audio: mixer, transport, loop, metronome
 
@@ -405,7 +406,7 @@ export async function play() {
   let bufs;
   try { bufs = await prepare(rate); }
   catch (e) {
-    if (req === S.playReq) { S.pending = false; renderTransport(); setStatus(`音频加载失败：${e.message}`); }
+    if (req === S.playReq) { S.pending = false; renderTransport(); notifyError(`音频加载失败：${e.message}`); }
     return;
   }
   if (req !== S.playReq || S.playing) return; // stopped, restarted or speed changed while loading

@@ -6,6 +6,7 @@
 
 import { applyPayload } from "../core/edits.js";
 import { $, api, postJSON, S, setStatus } from "../core/state.js";
+import { ask } from "../core/ui.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -37,21 +38,23 @@ export function renderVersions() {
   sel.value = v.active;
 }
 
-function onPick(e) {
+async function onPick(e) {
   const sel = e.target, v = S.song.versions, choice = sel.value;
   sel.value = v.active; // the picker always shows the active version; the actions below change it
   sel.blur();
   const active = v.versions.find((x) => x.id === v.active);
   if (choice === ":new") {
-    const name = prompt(`另存为新版本：从「${active.name}」现在的样子复制一份，之后两个版本各改各的（速度和小节线共用）。\n名字：`, "");
+    const name = await ask({ title: "另存为新版本", value: "", placeholder: "版本名字，如 简化版、现场版", ok: "新建",
+      text: `从「${active.name}」现在的样子复制一份，之后两个版本各改各的（速度和小节线共用）。` });
     if (name?.trim()) change("new", { name }, `已新建版本「${name.trim()}」，现在改的是它`);
   } else if (choice === ":import") {
     $("#version-file").click();
   } else if (choice === ":rename") {
-    const name = prompt("新名字：", active.name);
+    const name = await ask({ title: `给「${active.name}」改名`, value: active.name, ok: "保存" });
     if (name?.trim() && name.trim() !== active.name) change("rename", { id: active.id, name }, `已改名为「${name.trim()}」`);
   } else if (choice === ":delete") {
-    if (confirm(`删除版本「${active.name}」？\n（它的修改会移到这首歌的 versions/_deleted/ 里，需要时可以找回；删除后回到主版本）`)) {
+    if (await ask({ title: `删除版本「${active.name}」？`, ok: "删除", danger: true,
+      text: "它的修改会移到这首歌的 versions/_deleted/ 里，需要时可以找回；删除后回到主版本。" })) {
       change("delete", { id: active.id }, `已删除版本「${active.name}」`);
     }
   } else if (choice !== v.active) {
@@ -61,9 +64,9 @@ function onPick(e) {
 }
 
 // the file becomes a new version (named after it unless renamed here) and the active one
-function importFile(f) {
+async function importFile(f) {
   const stem = f.name.replace(/\.[^.]+$/, "");
-  const name = prompt(`导入「${f.name}」作为新版本（从这个文件的音符开始，之后可以照常修改）。\n名字：`, stem);
+  const name = await ask({ title: `导入「${f.name}」作为新版本`, text: "从这个文件的音符开始，之后可以照常修改。", value: stem, ok: "导入" });
   if (!name?.trim()) return;
   setStatus(`正在导入 ${f.name}…（MuseScore 文件要先转换，可能要几秒到半分钟）`);
   let msg = "";

@@ -7,6 +7,7 @@ import { icon } from "../core/icons.js";
 import { playSnippets, sampleTimes, samplesHTML } from "./edit.js";
 import { experimental, EXPERIMENTAL_KINDS, labelName, setTeach, teachOn } from "./rows.js";
 import { onTemplateButton } from "./templates.js";
+import { ask, notifyError } from "../core/ui.js";
 
 // ------------------------------------------------------------------ to-confirm list (review.py)
 // Suggested edits (doubt / missed / off-beat kick hats) to audition and accept or reject; every decision, single
@@ -165,7 +166,7 @@ export async function rvAudition(it) {
   try { S.rv.node?.stop(); } catch {}
   const src = rvSource(it);
   let buf;
-  try { buf = await buffer(src); } catch (err) { setStatus(`试听失败：${err.message}`); return; }
+  try { buf = await buffer(src); } catch (err) { notifyError(`试听失败：${err.message}`); return; }
   const n = A.ctx.createBufferSource(), g = A.ctx.createGain(), at = A.ctx.currentTime + 0.03, len = RV_PRE + RV_POST;
   n.buffer = buf;
   g.gain.setValueAtTime(0, at);
@@ -223,7 +224,8 @@ export function onReviewClick(e) {
   }
   if (a === "acc-group") {
     const name = RV_GROUPS.find(([k]) => k === rv.group)[1];
-    if (confirm(`接受「${name}」里的全部 ${shown.length} 项？（作为一步操作，可撤销）`)) rvDecide(shown, true);
+    ask({ title: `接受「${name}」里的全部 ${shown.length} 项？`, text: "作为一步操作，可撤销。", ok: "全部接受" })
+      .then((yes) => { if (yes) rvDecide(shown, true); });
     return;
   }
   if (!it) return;

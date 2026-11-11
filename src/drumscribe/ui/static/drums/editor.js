@@ -2,9 +2,10 @@
 // quantized notes). It shares the arrange view's timeline; its height is remembered.
 
 import { lowerPref, paneOpening, placeTabs, registerPane } from "../core/lower.js";
-import { $, postJSON, S, setStatus } from "../core/state.js";
+import { $, api, postJSON, S, setStatus } from "../core/state.js";
 import { tourStep } from "../core/tour.js";
 import { resize } from "../core/timeline.js";
+import { MAC, notify, notifyError } from "../core/ui.js";
 
 export function editorOpen() { return !$("#editor").hidden; }
 
@@ -81,10 +82,16 @@ export function initEditor() {
     b.textContent = "导出中…";
     try {
       const r = await postJSON("/export");
-      setStatus(`已导出：${r.midi}  ${r.musicxml}  ${r.pdf}`);
+      // download links (a master on another computer gets the files this way), and on this computer Finder too
+      const actions = r.files.map((f) => ({ label: f.kind, href: api(`/exports/${encodeURIComponent(f.name)}`), download: "" }));
+      if (S.cfg?.local) actions.push({ label: MAC ? "在访达中显示" : "打开所在文件夹", run: () => postJSON("/reveal", { name: r.files[0].name }).catch((err) => notifyError(`打不开文件夹：${err.message}`)) });
+      notify(r.pdf_error ? `已导出 MIDI 和 MusicXML；PDF 没生成：${r.pdf_error}` : "已导出 MIDI、MusicXML 和 PDF",
+        { kind: r.pdf_error ? "error" : "info", actions, timeout: 0 });
+      setStatus("已导出");
       tourStep("export");
     } catch (err) {
-      setStatus(`导出失败：${err.message}`);
+      setStatus("");
+      notifyError(`导出失败：${err.message}`);
     }
     b.disabled = false;
     b.textContent = label;

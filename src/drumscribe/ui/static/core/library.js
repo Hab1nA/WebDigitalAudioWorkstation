@@ -5,6 +5,7 @@
 
 import { icon } from "./icons.js";
 import { activity, advanced, chipsHTML, setAdvanced, songSteps } from "./steps.js";
+import { ask } from "./ui.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -267,8 +268,9 @@ async function onClick(e) {
   if (del) {
     e.stopPropagation();
     const s = L.songs.find((x) => x.id === del);
-    const ops = s?.edits?.ops ? `\n这首歌有 ${s.edits.ops} 次人工修改，也会一起移走。` : "";
-    if (!confirm(`删除「${titleOf(s || { id: del })}」？${ops}\n（文件移到 work/_trash/，需要时可以找回）`)) return;
+    const ops = s?.edits?.ops ? `这首歌有 ${s.edits.ops} 次人工修改，也会一起移走。\n` : "";
+    if (!await ask({ title: `删除「${titleOf(s || { id: del })}」？`, text: `${ops}文件移到 work/_trash/，需要时可以找回。`,
+      ok: "删除", danger: true })) return;
     try { await post(`/api/library/${encodeURIComponent(del)}/delete`); }
     catch (err) { notice(titleOf(s || { id: del }), `删除失败：${err.message}`); }
     await refresh();
@@ -284,7 +286,7 @@ async function onClick(e) {
   }
   const cs = e.target.closest("[data-cancel-song]")?.dataset.cancelSong;
   if (cs) {
-    if (!confirm("取消这首歌还没处理完的步骤？（已经完成的会保留，以后可以重新处理）")) return;
+    if (!await ask({ title: "取消这首歌还没处理完的步骤？", text: "已经完成的会保留，以后可以重新处理。", ok: "取消处理", cancel: "继续处理" })) return;
     for (const t of L.tasks.filter((t) => t.song === cs && ACTIVE.includes(t.status))) await taskAction("cancel", t.id);
     await refresh();
     return;
@@ -311,7 +313,7 @@ async function onClick(e) {
 async function rename(id) {
   const s = L.songs.find((x) => x.id === id);
   if (!s) return;
-  const title = prompt("新名字（留空恢复成文件夹名）", titleOf(s));
+  const title = await ask({ title: "重命名", text: "留空恢复成文件夹名", value: titleOf(s), ok: "保存" });
   if (title == null) return;
   try {
     const r = await fetch(`/api/library/${encodeURIComponent(id)}/title`, { method: "POST",

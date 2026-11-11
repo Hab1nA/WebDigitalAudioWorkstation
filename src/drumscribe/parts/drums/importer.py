@@ -215,7 +215,7 @@ def import_file(src: Path, name: str, out: Path, grid_beats: list[float], detect
     folder. Raises ImportFailed for a file we cannot use."""
     suffix = Path(name).suffix.lower()
     if suffix not in SUFFIXES:
-        raise ImportFailed(f"只能导入 MIDI（.mid）或 MuseScore（.mscz / .mscx）文件")
+        raise ImportFailed("只能导入 MIDI（.mid）或 MuseScore（.mscz / .mscx）文件")
     grid = np.asarray(grid_beats, float)
     if len(grid) < 2:
         raise ImportFailed("这首歌还没有节拍，等处理完再导入")

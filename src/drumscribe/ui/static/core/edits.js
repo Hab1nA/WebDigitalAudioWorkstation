@@ -8,6 +8,7 @@ import { loadScore, refreshScoreInfo, scoreOpen } from "./score.js";
 import { $, postJSON, S, setStatus } from "./state.js";
 import { buildLanes } from "./timeline.js";
 import { tourStep } from "./tour.js";
+import { notifyError } from "./ui.js";
 
 // Edit requests run one at a time, in click order: two quick edits can no longer have the first one's (older)
 // response land last and wipe out the second. A response for a song the user has since left is dropped.
@@ -20,13 +21,14 @@ let pending = null;
 const SCORE_DELAY = 600;
 let scoreTimer = null;
 
-export function applyPayload(request, msg) {
+export function applyPayload(request, msg, what = "操作") {
   pending = null;
-  return enqueue(request, msg);
+  return enqueue(request, msg, what);
 }
 
-function enqueue(request, msg) {
-  // request: a function starting the fetch (queued), or an already-started promise; msg: text or a function for it
+function enqueue(request, msg, what = "操作") {
+  // request: a function starting the fetch (queued), or an already-started promise; msg: text or a function for it;
+  // what: the name of it (or a function for it) in the notice when it fails ("修改", "撤销")
   const song = S.songId;
   const run = async () => {
     if (song !== S.songId) return;
@@ -44,7 +46,7 @@ function enqueue(request, msg) {
       for (const p of PARTS) p.afterPayload?.();
       const text = typeof msg === "function" ? msg() : msg;
       if (text) setStatus(text + " · " + $("#status").textContent);
-      if (errors.length) setStatus(`${errors.length} 处修改没有生效：${errors.join("；")}`);
+      if (errors.length) notifyError(`${errors.length} 处修改没有生效：${errors.join("；")}`);
       // the active version's score follows every edit; another version (switched, imported) brings its own score. An
       // imported version shows its original score only until it is edited (the server's default), unless the
       // original was picked by hand: the edit brings the active version's score in. A closed score (the editor took
@@ -57,7 +59,13 @@ function enqueue(request, msg) {
         scoreTimer = setTimeout(() => { if (scoreOpen() && S.score?.stale) loadScore({ reload: true }); }, SCORE_DELAY);
       } else if (scoreOpen()) refreshScoreInfo();
     } catch (err) {
-      if (song === S.songId) setStatus(`错误：${err.message}`);
+      // nothing was saved: the notice stays (the status line would be overwritten by the next message) and a request
+      // that can be made again (an edit batch keeps its ops) gets a retry button; it goes after anything queued since
+      if (song !== S.songId) return;
+      setStatus("");
+      const retry = typeof request === "function"
+        ? [{ label: "重试", run: () => { if (song === S.songId) enqueue(request, msg, what); } }] : [];
+      notifyError(`${typeof what === "function" ? what() : what}没有保存：${err.message}`, { actions: retry });
     }
   };
   editQueue = editQueue.then(run);
@@ -74,15 +82,16 @@ export function editOp(op, msg) {
     batch.done = enqueue(() => {
       if (pending === batch) pending = null; // its request starts: later edits make the next batch
       return batch.ops.length === 1 ? postJSON("/edits", batch.ops[0]) : postJSON("/edits/many", { ops: batch.ops });
-    }, () => batch.ops.length > 1 ? `${batch.msg || "已修改"}（连同前面共 ${batch.ops.length} 处修改）` : batch.msg);
+    }, () => batch.ops.length > 1 ? `${batch.msg || "已修改"}（连同前面共 ${batch.ops.length} 处修改）` : batch.msg,
+    () => batch.ops.length > 1 ? `${batch.ops.length} 处修改` : "修改");
   }
   pending.ops.push(op);
   pending.msg = msg;
   return pending.done.then(() => { for (const p of PARTS) p.afterEdit?.(op); });
 }
 
-export function undoEdit() { for (const p of PARTS) p.beforeEdit?.(); applyPayload(() => postJSON("/edits/undo"), "已撤销"); }
-export function redoEdit() { for (const p of PARTS) p.beforeEdit?.(); applyPayload(() => postJSON("/edits/redo"), "已重做"); }
+export function undoEdit() { for (const p of PARTS) p.beforeEdit?.(); applyPayload(() => postJSON("/edits/undo"), "已撤销", "撤销"); }
+export function redoEdit() { for (const p of PARTS) p.beforeEdit?.(); applyPayload(() => postJSON("/edits/redo"), "已重做", "重做"); }
 // the grid op is the whole state (tempo x2 / half, bar-line shift, beats per bar; meter null = detected)
 export function setGrid(scale, bar_shift, meter = S.song.grid.meter) {
   const op = { op: "grid", scale, bar_shift };

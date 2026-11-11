@@ -80,7 +80,7 @@ class LookupTests(unittest.TestCase):
             ts = [round(k * M + rng.choice([0, 0, 1e-9, -1e-9, M / 2, rng.uniform(0, M)]), 9) for k in range(60)]
             ts += rng.sample(ts, 8)
             hits = [{"t": t, "label": rng.choice(LABELS)} for t in ts]
-            pick = lambda: rng.choice(ts) + rng.choice([0, M, -M, M / 2, rng.uniform(-M, M)])
+            pick = lambda: rng.choice(ts) + rng.choice([0, M, -M, M / 2, rng.uniform(-M, M)])  # noqa: B023 (used in this iteration)
             ops = []
             for _ in range(80):
                 kind = rng.choice(["delete", "move", "label", "add", "batch"])

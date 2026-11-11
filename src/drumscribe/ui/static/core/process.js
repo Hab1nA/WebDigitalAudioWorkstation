@@ -4,6 +4,7 @@
 
 import { $, api, getJSON, S, setStatus } from "./state.js";
 import { activity, advanced, setAdvanced, setServerClock, songSteps, startsIn, STATE_NAME, waitBefore } from "./steps.js";
+import { ask, notifyError } from "./ui.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const P = { data: null, timer: null };
@@ -87,12 +88,13 @@ async function onClick(e) {
     if (b.dataset.rerun) {
       const step = b.dataset.rerun, sel = $(`#procpanel [data-algo="${step}"]`);
       const name = P.data.catalog.find((s) => s.id === step).name;
-      if (!confirm(`重新运行「${name}」${sel ? `（${sel.selectedOptions[0].textContent}）` : ""}？\n依赖它的步骤会自动跟着更新；你的人工修改会保留，按时间重新对上。`)) return;
+      if (!await ask({ title: `重新运行「${name}」${sel ? `（${sel.selectedOptions[0].textContent}）` : ""}？`,
+        text: "依赖它的步骤会自动跟着更新；你的人工修改会保留，按时间重新对上。", ok: "重新运行" })) return;
       await post(`/steps/${step}`, { algo: sel?.value || null });
       setStatus(`「${name}」已排进队列`);
     } else if (b.dataset.retry) await task("retry", b.dataset.retry);
     else if (b.dataset.cancel) await task("cancel", b.dataset.cancel);
-  } catch (err) { setStatus(`没能处理：${err.message}`); }
+  } catch (err) { notifyError(`没能处理：${err.message}`); }
   refreshProcess();
   window.dispatchEvent(new CustomEvent("ds:tasks")); // the workspace watches its song's tasks (app.js)
 }
