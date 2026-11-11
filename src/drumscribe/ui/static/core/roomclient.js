@@ -17,7 +17,7 @@ export function roomPosition(st, serverNow) {
 }
 
 export function connectRoom({ role = "follower", token = "", onState, onMembers, onStatus, onSong } = {}) {
-  let ws = null, closed = false, retry = 0, timer = null, syncTimer = null, hello = null;
+  let ws = null, closed = false, retry = 0, timer = null, syncTimer = null, hello = null, lastHeard = 0, pinged = 0;
   const samples = []; // [rtt, offset]
   const room = {
     state: null, offset: null, rtt: null, connected: false,
@@ -29,6 +29,27 @@ export function connectRoom({ role = "follower", token = "", onState, onMembers,
   };
   const status = () => onStatus?.(room);
   function send(msg) { if (ws?.readyState === 1) ws.send(JSON.stringify(msg)); }
+  // A phone that slept, or Wi-Fi that dozed, often leaves the socket dead without telling the page: messages go
+  // nowhere and nothing reconnects. A ping every few seconds; no answer for a while = a dead socket, open a new one
+  const HEARTBEAT = 4000, DEAD = 6000;
+  function heartbeat() {
+    if (closed || ws?.readyState !== 1) return;
+    if (pinged && performance.now() - lastHeard > DEAD) { restart(); return; }
+    pinged = performance.now();
+    send({ type: "ping", c: localNow() });
+  }
+  function restart() {
+    if (closed) return;
+    const old = ws;
+    ws = null;
+    if (old) { old.onclose = old.onmessage = old.onerror = null; try { old.close(); } catch {} }
+    room.connected = false;
+    clearInterval(syncTimer);
+    status();
+    clearTimeout(timer);
+    retry = 0;
+    open();
+  }
   function burst(n) {
     for (let i = 0; i < n; i++) setTimeout(() => send({ type: "ping", c: localNow() }), i * 70);
   }
@@ -36,16 +57,21 @@ export function connectRoom({ role = "follower", token = "", onState, onMembers,
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const q = new URLSearchParams({ role, ...(token ? { token } : {}) });
     ws = new WebSocket(`${proto}://${location.host}/api/room/ws?${q}`);
-    ws.onopen = () => {
+    const sock = ws;
+    sock.onopen = () => {
       retry = 0;
       room.connected = true;
+      lastHeard = performance.now();
+      pinged = 0;
       burst(8);
       if (hello) send(hello);
       clearInterval(syncTimer);
-      syncTimer = setInterval(() => burst(4), 30000);
+      let n = 0;
+      syncTimer = setInterval(() => { if (++n % 8 === 0) burst(4); else heartbeat(); }, HEARTBEAT);
       status();
     };
-    ws.onmessage = (ev) => {
+    sock.onmessage = (ev) => {
+      lastHeard = performance.now();
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === "pong") {
@@ -65,19 +91,21 @@ export function connectRoom({ role = "follower", token = "", onState, onMembers,
         onSong?.(msg.song, room); // a song's scores changed
       }
     };
-    ws.onclose = () => {
+    sock.onclose = () => {
+      if (ws !== sock) return;
       room.connected = false;
       clearInterval(syncTimer);
       status();
       if (closed) return;
       timer = setTimeout(open, Math.min(5000, 300 * 2 ** retry++));
     };
-    ws.onerror = () => ws.close();
+    sock.onerror = () => sock.close();
   }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || closed) return;
-    if (!ws || ws.readyState > 1) { clearTimeout(timer); retry = 0; open(); }
-    else { samples.length = 0; burst(6); } // a phone that slept: its clock may have jumped
+    // back from sleep: a socket that has been quiet for a while is not trusted (see heartbeat)
+    if (!ws || ws.readyState > 1 || performance.now() - lastHeard > 10000) restart();
+    else { samples.length = 0; burst(6); } // its clock may have jumped
   });
   open();
   return room;

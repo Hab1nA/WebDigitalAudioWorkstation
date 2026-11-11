@@ -11,7 +11,7 @@ import { drawNoteheadMarks, fixNotehead, interp, prepareScoreXml } from "./core/
 
 const $ = (s) => document.querySelector(s);
 const F = { songId: null, info: null, version: null, key: null, ready: false, ms: [], kq: [], kt: [], req: 0,
-            manualUntil: 0, lastRowTop: null, lastPos: null, lastPlaying: false, width: 0, loadedKey: null };
+            manualUntil: 0, lastRowTop: null, lastPos: null, lastPlaying: false, width: 0 };
 
 // ------------------------------------------------------------------ preferences (this device only)
 
@@ -38,6 +38,7 @@ setPaper(!!pref.get("paper", false));
 
 const room = connectRoom({
   onState: (st) => {
+    if (st.song && st.song === F.songId && F.failed) { loadSong(st.song); return; } // the last try failed: again
     if (!st.song) { message("等 master 打开一首歌…", "连上了"); F.songId = null; return; }
     if (st.song !== F.songId) loadSong(st.song);
     else if (st.version && F.version && st.version !== F.version) loadSong(st.song, { reload: true }); // another version of the drums
@@ -74,9 +75,10 @@ async function loadSong(id, { reload = false } = {}) {
     if (!r.ok) throw new Error(r.status === 409 ? "这首歌还在处理中" : `${r.status}`);
     info = await r.json();
   } catch (e) {
-    if (req === F.req) message(`${e.message}`, "谱面加载失败");
+    if (req === F.req) { F.failed = true; message(`${e.message}（稍后自动重试）`, "谱面加载失败"); retryLater(id, req); }
     return;
   }
+  F.failed = false;
   if (req !== F.req) return;
   F.info = info;
   F.version = info.version;
@@ -86,6 +88,11 @@ async function loadSong(id, { reload = false } = {}) {
   renderParts();
   if (!F.key) { F.ready = false; message("master 那边还没给这首歌导入谱子", info.title); return; }
   await render(req);
+}
+
+// a song that could not be loaded (the network after a phone woke up, a song still being processed): try again
+function retryLater(id, req) {
+  setTimeout(() => { if (req === F.req && F.failed && F.songId === id) loadSong(id); }, 3000);
 }
 
 // the part this device showed last: the same score, else the same instrument, else the first
@@ -99,10 +106,14 @@ function choose(scores) {
 // "Electric Bass (finger)" is the same instrument as "Electric Bass": what is in brackets does not count
 const norm = (s) => String(s || "").replace(/[(（][^)）]*[)）]/g, "").trim().toLowerCase();
 
-// A dynamic the same as the one before it in the part is dropped: Guitar Pro exports write "mf" into every bar
-// (sometimes twice), which buries the score under marks that say nothing new.
-export function dropRepeatedDynamics(xml) {
+// Dynamics as Guitar Pro exports write them: "mf" in every bar, or each note's velocity as a mark of its own (ff, mf,
+// ff … several per bar). A part with more marks than bars: they are the export's, all dropped. Otherwise a mark the
+// same as the one before it in the part is dropped, and the rest kept.
+export function tidyDynamics(xml) {
   return xml.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (part) => {
+    const marks = (part.match(/<dynamics\b/g) || []).length, bars = (part.match(/<measure\b/g) || []).length;
+    if (marks > bars) return part.replace(/<direction\b[^>]*>\s*<direction-type>\s*<dynamics\b[\s\S]*?<\/dynamics>\s*<\/direction-type>[\s\S]*?<\/direction>/g,
+      (dir) => (dir.match(/<direction-type>/g).length === 1 ? "" : dir));
     let last = null;
     return part.replace(/<direction\b[^>]*>(?:(?!<\/direction>)[\s\S])*<\/direction>/g, (dir) => {
       const m = dir.match(/<dynamics\b[^>]*>\s*<([a-z-]+)/);
@@ -134,7 +145,7 @@ export function dropTabSlurs(xml) {
 // browser's cache. Parsing and engraving run in engrave-worker.js, so a slow tablet keeps following and answering
 // taps while a song or a new size is being engraved.
 
-const engine = { worker: null, ready: null, calls: new Map(), seq: 0, progress: 0, stage: "" };
+const engine = { worker: null, ready: null, calls: new Map(), seq: 0, progress: 0, stage: "", loaded: null };
 
 function startEngine() {
   engine.ready ||= (async () => {
@@ -204,17 +215,21 @@ async function render(req = F.req) {
   const body = $("#body");
   const loadKey = `${sc.url}|${F.version}`;
   try {
-    if (F.loadedKey !== loadKey) {
+    // the worker holds one score: only the request still current may load one, and engine.loaded says which it is
+    // (set when the load is sent: the worker takes messages in order). Two songs switched in quick succession could
+    // otherwise have the first one's score, arriving late, replace the second's under its title
+    if (engine.loaded !== loadKey) {
       const engineReady = startEngine();
       const xml = await fetch(sc.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
       await engineReady;
       if (req !== F.req) return;
       setLoad("read");
+      engine.loaded = loadKey;
       // no instrument name before the first row: the header says which part this is, and the name would take the
       // room the row's bar number needs
-      const res = await engrave("load", { data: dropTabSlurs(dropRepeatedDynamics(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")))) });
+      const res = await engrave("load", { data: dropTabSlurs(tidyDynamics(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")))) });
+      if (req !== F.req) { if (engine.loaded === loadKey && res.mei) engine.loaded = null; return; } // left unfixed
       if (res.mei) await engrave("load", { data: res.mei.replace(/<note [^>]*>/g, fixNotehead) });
-      F.loadedKey = loadKey;
     }
     if (req !== F.req) return;
     setLoad("layout");

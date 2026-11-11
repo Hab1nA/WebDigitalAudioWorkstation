@@ -33,6 +33,7 @@ from . import qr
 
 router = APIRouter(prefix="/api/room")
 
+SEND_TIMEOUT = 2.0  # s
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
@@ -99,15 +100,25 @@ class Room:
                 for c in self.clients.values()]
 
     async def broadcast(self, msg: dict) -> None:
+        """To every client at once, each given SEND_TIMEOUT: one that stopped reading (a phone gone to sleep) must not
+        hold up the others; it is dropped and reconnects when it wakes (core/roomclient.js)."""
         text = json.dumps(msg, ensure_ascii=False)
-        dead = []
-        for ws in list(self.clients):
+        clients = list(self.clients)
+
+        async def one(ws: WebSocket) -> bool:
             try:
-                await ws.send_text(text)
+                await asyncio.wait_for(ws.send_text(text), SEND_TIMEOUT)
+                return True
             except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.clients.pop(ws, None)
+                return False
+
+        for ws, ok in zip(clients, await asyncio.gather(*(one(ws) for ws in clients))):
+            if not ok:
+                self.clients.pop(ws, None)
+                try:
+                    await asyncio.wait_for(ws.close(), 1)
+                except Exception:
+                    pass
 
 
 ROOM = Room()
