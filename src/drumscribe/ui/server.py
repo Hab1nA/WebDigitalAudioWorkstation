@@ -446,22 +446,31 @@ def song_version(song_id: str, action: str, req: VersionReq):
     return data.song_payload(d)
 
 
+def _notify_if_song_level(song_id: str, d: Path, step) -> None:
+    """Undo / redo: the follow views load the song again only when the step was one of the song's own ops (tempo map,
+    sections, bar numbers: the tempo log moved), not a drum note: a ⌘Z on stage must not re-engrave everyone's score."""
+    before = editlog.load_tempo(d)["head"]
+    step()
+    if editlog.load_tempo(d)["head"] != before:
+        room.song_changed_sync(song_id)
+
+
 @app.post("/api/songs/{song_id}/edits/undo")
 def undo_edit(song_id: str):
     from ..parts.drums import revision
 
-    revision.undo(_song_dir(song_id))
-    room.song_changed_sync(song_id)  # it may have been a tempo op (bars, sections, numbers)
-    return data.song_payload(_song_dir(song_id))
+    d = _song_dir(song_id)
+    _notify_if_song_level(song_id, d, lambda: revision.undo(d))
+    return data.song_payload(d)
 
 
 @app.post("/api/songs/{song_id}/edits/redo")
 def redo_edit(song_id: str):
     from ..parts.drums import revision
 
-    revision.redo(_song_dir(song_id))
-    room.song_changed_sync(song_id)  # it may have been a tempo op (bars, sections, numbers)
-    return data.song_payload(_song_dir(song_id))
+    d = _song_dir(song_id)
+    _notify_if_song_level(song_id, d, lambda: revision.redo(d))
+    return data.song_payload(d)
 
 
 @app.get("/api/config")

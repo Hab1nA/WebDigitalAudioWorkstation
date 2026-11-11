@@ -4,7 +4,7 @@
 // The 「房间」 panel shows how to join (address + QR code), who is following, and the band members' own scores for
 // this song (ui/band.py): import a Guitar Pro / MuseScore / MusicXML file, set the bar it starts on, remove it.
 
-import { currentTime, loopActive } from "./audio.js";
+import { currentTime, loopActive, playingLoop } from "./audio.js";
 import { icon } from "./icons.js";
 import { editOp } from "./edits.js";
 import { connectRoom } from "./roomclient.js";
@@ -41,12 +41,14 @@ const followers = () => R.members.filter((m) => !m.master);
 // ------------------------------------------------------------------ sending the transport
 
 function snapshot() {
-  const looping = loopActive();
+  // while playing, the loop the audio is running (a loop just changed takes over at the restart that follows)
+  const lp = S.playing ? playingLoop() : loopActive() ? { a: S.loop.a, b: S.loop.b } : null;
+  const looping = !!lp;
   return {
     song: S.songId, title: S.song?.title || "", version: S.song?.versions?.active || null,
     playing: !!S.playing, pos: Math.max(0, currentTime()), rate: S.rate,
     ...(R.rc?.synced() ? { at: R.rc.serverNow() } : {}),
-    ...(looping ? { loop: { a: S.loop.a, b: S.loop.b } } : { clear_loop: true }),
+    ...(looping ? { loop: { a: lp.a, b: lp.b } } : { clear_loop: true }),
   };
 }
 

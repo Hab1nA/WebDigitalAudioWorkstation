@@ -326,11 +326,17 @@ export function updateClock() {
 
 export function loopActive() { return S.loop.on && S.loop.a !== null && S.loop.b > S.loop.a; }
 
+// The loop the audio playing now was started with (its buffer sources loop over it), or null. Position and
+// scheduling follow it, not S.loop: turning the loop off, clearing it or dragging a new one while playing changes
+// S.loop first and then restarts, and the restart must start from where playback really is inside the old loop.
+export const playingLoop = () => (S.playing ? S.audio.loop : null);
+
 // song time at an AudioContext time (wraps inside the loop)
 export function songTimeAt(ctxT) {
   const A = S.audio;
   let t = A.startPos + (ctxT - A.startCtx) * S.rate;
-  if (loopActive() && A.startPos < S.loop.b && t >= S.loop.b) t = S.loop.a + ((t - S.loop.a) % (S.loop.b - S.loop.a));
+  const lp = A.loop;
+  if (lp && A.startPos < lp.b && t >= lp.b) t = lp.a + ((t - lp.a) % (lp.b - lp.a));
   return t;
 }
 
@@ -370,7 +376,7 @@ export function ensureCtx() {
 // stop when the song is over (not while looping); called from the frame loop and from the scheduler timer,
 // which keeps running while the tab is in the background (requestAnimationFrame does not)
 export function stopAtEnd() {
-  if (!S.playing || loopActive() || currentTime() < S.audio.endPos) return;
+  if (!S.playing || S.audio.loop || currentTime() < S.audio.endPos) return;
   stop();
   S.pos = S.audio.endPos;
   updateClock();
@@ -420,6 +426,7 @@ export async function play() {
   }
   A.startCtx = at;
   A.startPos = S.pos;
+  A.loop = loopActive() ? { a: S.loop.a, b: S.loop.b } : null;
   A.schedCtx = at;
   A.schedSong = S.pos;
   S.playFrom = S.pos;
@@ -478,8 +485,9 @@ export function schedule() {
   let c = A.schedCtx, s = A.schedSong;
   for (let guard = 0; c < c1 - 1e-9 && guard < 64; guard++) {
     let end = c1, wraps = false;
-    if (loopActive() && A.startPos < S.loop.b) {
-      const toEnd = c + Math.max(0, S.loop.b - s) / S.rate;
+    const lp = A.loop;
+    if (lp && A.startPos < lp.b) {
+      const toEnd = c + Math.max(0, lp.b - s) / S.rate;
       if (toEnd <= c1) { end = toEnd; wraps = true; }
     }
     const sB = s + (end - c) * S.rate;
@@ -489,7 +497,7 @@ export function schedule() {
     if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= s && bt < sB) clickAt(at(bt), k === 0); });
     // after the loop end the song position is exactly the loop start, so its first beat is not skipped
     c = end;
-    s = wraps ? S.loop.a : sB;
+    s = wraps ? lp.a : sB;
   }
   A.schedCtx = c;
   A.schedSong = s;
