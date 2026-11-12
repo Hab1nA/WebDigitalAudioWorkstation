@@ -120,7 +120,7 @@ def update(d: Path, tid: str, name: str | None = None, kind: str | None = None, 
             raise ValueError("名字不能是空的")
         t["name"] = name
     if kind is not None:
-        if kind not in KINDS or kind == DRUMS and tid != DRUMS:
+        if kind not in KINDS:  # "drums" too: a drum part of an imported score is a score track like any other
             raise ValueError("没有这种乐器")
         t["kind"] = kind
     if active is not None:
@@ -154,9 +154,10 @@ def detach(d: Path, tid: str, version: str) -> None:
     t["versions"].remove(v)
     if t["active"] == version:
         t["active"] = t["versions"][0]["id"]
-    key = f"{v['source']}-{v['part']}"
-    if any(x["id"] == key for x in tracks):
-        key = f"{key}-{len(tracks)}"
+    taken = {x["id"] for x in tracks}
+    key, n = f"{v['source']}-{v['part']}", 2
+    while key in taken:  # its own id is another track's (it was attached, and that track's part detached in turn)
+        key, n = f"{v['source']}-{v['part']}-{n}", n + 1
     tracks.append({"id": key, "kind": t["kind"], "name": v["part_name"], "active": v["id"], "versions": [v]})
     _save(d, tracks, hidden)
 

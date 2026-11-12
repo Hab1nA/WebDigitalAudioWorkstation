@@ -58,7 +58,10 @@ class TracksTest(unittest.TestCase):
         tracks.update(self.d, a, name="  Bass  ", kind="bass")
         self.assertEqual(self.ids()[0][:3], (a, "bass", "Bass"))
         with self.assertRaises(ValueError):
-            tracks.update(self.d, a, kind="drums")
+            tracks.update(self.d, a, kind="kazoo")
+        tracks.update(self.d, b, kind="drums")  # the drum part of an imported score: a score track like any other
+        self.assertEqual(self.ids()[1][1], "drums")
+        tracks.update(self.d, b, kind="vocals")
         with self.assertRaises(KeyError):
             tracks.update(self.d, "nope", name="x")
         tracks.attach(self.d, b, b, a)  # one track, two versions
@@ -67,6 +70,15 @@ class TracksTest(unittest.TestCase):
         self.assertEqual(tracks.active_version(tracks.score_tracks(self.d)[0])["part"], "P2")
         tracks.detach(self.d, a, b)
         self.assertEqual([t[0] for t in self.ids()], [a, b])
+        # a detached version whose own id is taken (the track it came from now holds another part) gets a free one
+        tracks.attach(self.d, a, a, b)
+        tracks.update(self.d, b, active=b)
+        tracks.detach(self.d, b, b)
+        self.assertEqual(sorted(t[0] for t in self.ids()), sorted([b, f"{b}-2"]))
+        tracks.attach(self.d, f"{b}-2", b, b)
+        tracks.detach(self.d, b, a)
+        self.assertEqual([t[0] for t in self.ids()], [b, a])
+        tracks.update(self.d, a, name="Bass", kind="bass")
         tracks.remove(self.d, b)
         self.assertEqual([t[0] for t in self.ids()], [a])
         self.assertEqual(tracks.hidden(self.d), [b])

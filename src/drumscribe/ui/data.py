@@ -187,7 +187,7 @@ def song_payload(song_dir: Path) -> dict:
         "first_bar": first_bar,
         "first_bar_set": editlog.barnum_state(tempo_log) is not None,
         "tracks": song_tracks(song_dir, bar_list, first_bar, versions),
-        "track_kinds": [{"id": k, "name": tracks.KIND_NAME[k]} for k in tracks.KINDS if k != tracks.DRUMS],
+        "track_kinds": [{"id": k, "name": tracks.KIND_NAME[k]} for k in tracks.KINDS],
         **drums,
     }
 
