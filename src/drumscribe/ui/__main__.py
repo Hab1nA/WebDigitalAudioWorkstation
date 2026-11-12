@@ -60,8 +60,19 @@ def main() -> None:
             events.close()
             super().handle_exit(sig, frame)
 
+    # uvicorn's own log setup, with the time in front of every line (requests included)
+    import copy
+
+    from uvicorn.config import LOGGING_CONFIG
+
+    log_config = copy.deepcopy(LOGGING_CONFIG)
+    for f in log_config["formatters"].values():
+        f["fmt"] = "%(asctime)s " + f["fmt"]
+        f["datefmt"] = "%m-%d %H:%M:%S"
+
     try:
-        Server(uvicorn.Config(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)).run()
+        Server(uvicorn.Config(app, host=args.host, port=args.port, timeout_graceful_shutdown=5,
+                              log_config=log_config)).run()
     except KeyboardInterrupt:  # the server hands Ctrl-C back once it has stopped (uvicorn.run swallows it too)
         pass
 
