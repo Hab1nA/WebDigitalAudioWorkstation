@@ -1,10 +1,10 @@
-import { currentTime, minusOne, renderTransport, restart, seek, toggleLoop, updateClock } from "./audio.js";
+import { currentTime, isMinus, minusOne, renderTransport, restart, seek, toggleLoop, updateClock } from "./audio.js";
 import { icon } from "./icons.js";
 import { paneOpening, placeTabs, registerPane } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, TRACK_NAME, viewSec } from "./state.js";
 import { loopSection, sectionColor, sections } from "./sections.js";
-import { barAt, barIndexAt, barNo, resize } from "./timeline.js";
+import { barAt, barIndexAt, barNo, buildLanes, resize } from "./timeline.js";
 import { drawNoteheadMarks, fixNotehead, interp, loadVerovio, prepareScoreXml } from "./engrave.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
@@ -18,7 +18,47 @@ import { drawNoteheadMarks, fixNotehead, interp, loadVerovio, prepareScoreXml } 
 export const VEROVIO_URL = "vendor/verovio-toolkit-wasm.js"; // shipped with the app (vendor/README.md): works offline
 export let verovioTk = null;
 
-const practiceStem = () => PARTS.find((p) => p.tracks)?.tracks.stem;
+// ---- which track's score the panel shows (S.song.tracks: the drum track's is engraved from its notes; a score
+// track's is the part it was imported as, read-only). Remembered per browser by instrument, so the bassist's laptop
+// opens every song on its bass track ("my instrument")
+const DRUMS = "drums";
+const KIND_STEM = { drums: "drums", bass: "bass", guitar: "guitar", keys: "piano", vocals: "vocals", other: "other" };
+
+export function scoreTrack() {
+  const tracks = S.song?.tracks || [];
+  let kind = null;
+  try { kind = localStorage.getItem("drumscribe.scorekind"); } catch {}
+  return tracks.find((t) => t.id === S.scoreTrack) || tracks.find((t) => t.kind === kind) || tracks[0] || { id: DRUMS, kind: DRUMS, name: "鼓" };
+}
+
+export function setScoreTrack(id, { open = false } = {}) {
+  const t = (S.song?.tracks || []).find((x) => x.id === id);
+  if (!t) return;
+  S.scoreTrack = id;
+  try { localStorage.setItem("drumscribe.scorekind", t.kind); } catch {}
+  S.score = null;
+  if (open && !scoreOpen()) toggleScore(true); else if (scoreOpen()) loadScore();
+  renderScoreTrack();
+  buildLanes(); // the tracks' 谱面 buttons say which one is shown
+}
+
+// the audio stem to mute for playing along with the shown track: a helper's guess from the track's instrument (a
+// track is tied to no stem: two guitar tracks beside one guitar stem is fine)
+const practiceStem = () => KIND_STEM[scoreTrack().kind] || "other";
+
+export function renderScoreTrack() {
+  const tracks = S.song?.tracks || [], cur = scoreTrack(), sel = $("#scoretrack");
+  sel.hidden = tracks.length < 2;
+  sel.innerHTML = tracks.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  sel.value = cur.id;
+  $("#scoresrc").hidden = cur.id !== DRUMS;
+  const minus = $("#scorepanel [data-minus]"), stem = practiceStem();
+  minus.hidden = !S.song?.sources?.includes(stem);
+  minus.dataset.minus = stem;
+  minus.textContent = `去掉${TRACK_NAME[stem] || stem}`;
+  minus.classList.toggle("on", isMinus(stem));
+}
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 export function scoreOpen() { return !$("#scorepanel").hidden; }
 
@@ -60,11 +100,25 @@ export async function loadScore({ reload = false } = {}) {
   }
   const want = S.scoreSource;
   const body = $("#scorebody");
-  const sc = (S.score = { songId: id, version: S.song?.versions?.active, ready: false,
+  const track = scoreTrack();
+  const sc = (S.score = { songId: id, track: track.id, version: track.id === DRUMS ? S.song?.versions?.active : track.active, ready: false,
                           keepScroll: reload ? { left: body.scrollLeft, top: body.scrollTop } : null });
   if (!reload) scorePlaceholder("加载谱面…");
-  $("#scorepanel [data-minus]").hidden = !S.song?.sources?.includes(practiceStem());
+  renderScoreTrack();
   try {
+    if (track.id !== DRUMS) { // a score track: the part as it was imported, placed on the song's bars (its knots)
+      const [tk, xml] = await Promise.all([verovio(), fetch(track.score.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })]);
+      if (S.score !== sc) return;
+      const version = track.versions.find((v) => v.id === track.active);
+      // no instrument name before the first row: the panel says which track this is
+      Object.assign(sc, { info: { available: true, source: "track", title: version?.name || track.name }, source: "track",
+                          xml: xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>"),
+                          knotsKey: JSON.stringify(track.score.knots) });
+      setKnots(sc, track.score.knots.map((k) => k[0]), track.score.knots.map((k) => k[1]));
+      $("#scoreinfo").textContent = scoreInfoText(sc.info);
+      renderScore(tk);
+      return;
+    }
     const q = want ? `?source=${want}` : "";
     const info = await getJSON(api(`/score${q}`));
     if (S.score !== sc) return;
@@ -79,6 +133,7 @@ export async function loadScore({ reload = false } = {}) {
     const [tk, xml] = await Promise.all([verovio(), fetch(api(`/score.musicxml?source=${info.source}`)).then((r) => r.text())]);
     if (S.score !== sc) return;
     Object.assign(sc, { info, xml, source: info.source });
+    setKnots(sc, info.quarter_times.map((_, i) => i), info.quarter_times); // score quarter i is at quarter_times[i]
     $("#scoreinfo").textContent = scoreInfoText(info);
     renderScore(tk);
   } catch (err) {
@@ -89,7 +144,11 @@ export async function loadScore({ reload = false } = {}) {
   }
 }
 
+// the score's position against the song's time: quarters kq at seconds kt (scoreQ / scoreT)
+function setKnots(sc, kq, kt) { sc.kq = kq; sc.kt = kt; }
+
 function scoreInfoText(info) {
+  if (info.source === "track") return `${info.title} · 导入的谱，只读`;
   return info.source === "original"
     ? `${info.title} · 只读${info.edited ? "：导入后的修改不会反映在这份谱上（切到「当前版本」看修改后的谱）" : ""}`
     : "按当前版本生成，改动后自动更新";
@@ -140,7 +199,10 @@ export function renderScore(tk, retried = false, fitPass = 0) {
   // positions in pixels, relative to the scrolling content
   const ir = $("#scoreinner").getBoundingClientRect(), x0 = ir.left, y0 = ir.top;
   const rect = (id) => document.getElementById(id)?.getBoundingClientRect();
-  sc.qIdx = sc.info.quarter_times.map((_, i) => i); // scoreT / scoreQ
+  // notation and tablature together (a Guitar Pro bass / guitar part): the tab's rhythm stems repeat the notation's
+  const svgRoot = $("#scoresvg");
+  svgRoot.classList.toggle("tabboth", !!svgRoot.querySelector("g.tabGrp") && !!svgRoot.querySelector("g.notehead"));
+  for (const b of svgRoot.querySelectorAll("g.beam")) if (b.querySelector(":scope > g.tabGrp")) b.classList.add("tabbeam");
   const measures = [], byQ = new Map(), noteQ = new Map(); // noteQ: notehead id -> its quarter
   for (const e of tm) {
     if (e.measureOn) {
@@ -208,7 +270,7 @@ function noteLoc(id) {
 
 function scoreNote(e, open) {
   const sc = S.score, el = e.target.closest("g.note");
-  if (!sc?.ready || !el || !sc.noteQ.has(el.id)) return;
+  if (!sc?.ready || sc.track !== DRUMS || !el || !sc.noteQ.has(el.id)) return; // the drum track's notes are the parts'
   const t = scoreT(sc.noteQ.get(el.id));
   for (const p of PARTS) p.onScoreNote?.(t, noteLoc(el.id), open);
 }
@@ -218,7 +280,7 @@ export function markScoreNotes(notes) {
   const sc = S.score;
   if (!sc) return;
   sc.marked = notes;
-  if (!sc.ready) return;
+  if (!sc.ready || sc.track !== DRUMS) return;
   for (const el of document.querySelectorAll("#scoresvg g.note.selnote")) el.classList.remove("selnote");
   if (!notes.length) return;
   const byQ = new Map();
@@ -278,8 +340,8 @@ function qAtPoint(x, y) {
 }
 
 
-export function scoreQ(t) { return interp(S.score.info.quarter_times, S.score.qIdx, t); }
-export function scoreT(q) { return interp(S.score.qIdx, S.score.info.quarter_times, q); }
+export function scoreQ(t) { return interp(S.score.kt, S.score.kq, t); }
+export function scoreT(q) { return interp(S.score.kq, S.score.kt, q); }
 // where quarter q is drawn: its bar and the x in that bar's row
 export function scorePos(q) { const m = measureAtQ(q); return { m, x: interp(m.pq, m.px, q) }; }
 
@@ -430,6 +492,7 @@ export function initScore() {
   });
   $("#score-toggle").onclick = () => toggleScore();
   $("#scoresrc").onchange = (e) => { S.scoreSource = e.target.value; e.target.blur(); S.score = null; loadScore(); };
+  $("#scoretrack").onchange = (e) => { e.target.blur(); setScoreTrack(e.target.value); };
   const panel = $("#scorepanel"), body = $("#scorebody");
   panel.addEventListener("mousedown", (e) => { if (e.target.closest("button, input")) e.preventDefault(); });
   panel.querySelector(".shead").addEventListener("click", async (e) => {
@@ -561,9 +624,6 @@ export function initScore() {
     if (S.score) S.score.manualUntil = 0;
     updateScore(true);
   });
-  // "去掉…": the stem of the (first) part the score belongs to, muted so one can play along
-  const minus = panel.querySelector("[data-minus]");
-  minus.dataset.minus = practiceStem();
-  minus.textContent = `去掉${TRACK_NAME[practiceStem()] || practiceStem()}`;
-  minus.onclick = () => minusOne(practiceStem());
+  // "去掉…": the stem of the shown track's instrument, muted so one can play along (renderScoreTrack names it)
+  panel.querySelector("[data-minus]").onclick = () => minusOne(practiceStem());
 }

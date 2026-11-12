@@ -22,17 +22,15 @@ The import folder (imports/<id>/ in the song):
 """
 
 import json
-import os
-import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 import numpy as np
 
+from ...core.mscore import MSCORE, mscore_export  # noqa: F401  (dev/labels.py imports them from here)
 from .events import Hit, Transcription
 from .samples import COARSE_OF_LABEL, family_of
 
-MSCORE = Path(os.environ.get("DRUMSCRIBE_MSCORE", "/Applications/MuseScore 4.app/Contents/MacOS/mscore"))
 SCORE_SUFFIXES = (".mscz", ".mscx")
 MIDI_SUFFIXES = (".mid", ".midi")
 SUFFIXES = MIDI_SUFFIXES + SCORE_SUFFIXES
@@ -58,20 +56,6 @@ class ImportFailed(ValueError):
 
 
 # ------------------------------------------------------------------ MuseScore
-
-
-def mscore_export(score: Path, out: Path) -> Path:
-    """Export a MuseScore score to `out` (format by its suffix); kept while newer than the score."""
-    if out.exists() and out.stat().st_mtime >= score.stat().st_mtime:
-        return out
-    if not MSCORE.exists():
-        raise FileNotFoundError(f"MuseScore CLI not found at {MSCORE} (set DRUMSCRIBE_MSCORE)")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # MuseScore 4 may crash while shutting down after a successful export, so judge by the output file.
-    subprocess.run([str(MSCORE), "-o", str(out), str(score)], capture_output=True, timeout=300)
-    if not out.exists() or out.stat().st_size == 0 or out.stat().st_mtime < score.stat().st_mtime:
-        raise RuntimeError(f"MuseScore failed to export {score} -> {out}")
-    return out
 
 
 def score_marks(musicxml: Path) -> list[tuple[float, str]] | None:

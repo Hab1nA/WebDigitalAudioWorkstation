@@ -92,7 +92,7 @@ function renderPanel() {
     : (b.files.length ? b.files.map((f) => `
         <div class="bandfile" data-fid="${esc(f.id)}">
           <div class="bf-head"><b>${esc(f.label)}</b><span class="muted">${esc(f.file)}</span>
-            <button class="icon" data-a="delete" title="删除这份谱（移到这首歌的 band/_deleted/，可以找回）">${icon("close")}</button></div>
+            <button class="icon" data-a="delete" title="删除这份谱（移到这首歌的回收文件夹，可以找回；它的轨道一起消失）">${icon("close")}</button></div>
           <div class="muted">声部：${f.parts.map((p) => esc(p.name)).join("、")}${f.unrolled ? ` · 反复已展开（${f.source_measures} → ${f.measures_n ?? ""}小节）` : ""}</div>
           <label>谱的第一小节 = 歌的第 <input type="number" data-a="start" value="${barNo(f.start_bar)}" step="1"> 小节${f.pickup ? "（弱起小节在它前面）" : ""}</label>
           ${barNo(f.start_bar) !== 1 ? `<div class="renum"><span class="warn">这份谱的小节号和歌的差 ${barNo(f.start_bar) - 1}。</span>
@@ -179,7 +179,7 @@ export function initRoom() {
     } else if (a === "delete") {
       const f = e.target.closest("[data-fid]");
       const label = f.querySelector("b").textContent;
-      if (!await ask({ title: `删除「${label}」？`, text: "移到这首歌的 band/_deleted/，可以找回", ok: "删除", danger: true })) return;
+      if (!await ask({ title: `删除「${label}」？`, text: "移到这首歌的回收文件夹，可以找回；它的轨道一起消失", ok: "删除", danger: true })) return;
       try { await bandRequest(`/${f.dataset.fid}/delete`); } catch (err) { notifyError(`没删成：${err.message}`); }
     }
   });

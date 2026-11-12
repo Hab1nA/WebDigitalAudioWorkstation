@@ -83,7 +83,7 @@ test('opening a stale score loads it again, keeping its scroll; a current one is
     const S = { songId: 'song', score: { songId: 'song', stale }, song: { versions: { active: 'v1' }, sources: [] } };
     const context = vm.createContext({
       S, $: (s) => (s === '#scorebody' ? body : { hidden: false, options: [], textContent: '' }),
-      api: (p) => p, practiceStem: () => 'drums', scorePlaceholder() {},
+      api: (p) => p, DRUMS: 'drums', scoreTrack: () => ({ id: 'drums' }), renderScoreTrack() {}, scorePlaceholder() {},
       getJSON: async () => { fetched++; return { available: false, sources: [] }; },
     });
     vm.runInContext(source.slice(start, end).replace('export ', ''), context);

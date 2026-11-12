@@ -16,6 +16,10 @@ core/          歌曲与练习骨架，不认识任何声部
   editlog.py     编辑日志：速度记录（tempo_edits.json，所有版本共用）+ 当前版本的声部记录（edits.json / versions/<id>.json）；
                  一条撤销历史跨两份记录；版本的新建 / 切换 / 改名 / 删除；声部 register_op 注册自己的操作
   beats.py separate.py   Beat This!、分轨模型
+  tracks.py      歌曲的轨道（tracks.json）：鼓轨 + 谱轨；每条轨道自己的版本；见下面「轨道 / 来源 / 谱面」
+  sources.py     谱的来源：导入的 Guitar Pro / MuseScore / MusicXML 文件、导入记录（steps）、对齐锚点、每个声部的音符
+  musicxml.py    MusicXML：展开反复、清理导出杂物（力度、六线谱连线）、读音符
+  mscore.py      MuseScore 命令行（转 MusicXML / MIDI），所有导入共用
   device.py      模型用哪个设备（cuda / mps / cpu，DRUMSCRIBE_DEVICE），所有模型共用
 parts/drums/   鼓声部
   events.py      击打 / 转录的数据结构
@@ -30,7 +34,9 @@ dev/           评测与数据集工具（参考谱、benchmark、音色库训�
                依赖是可选安装项 dev（uv sync --extra dev）
 ui/
   server.py      核心接口：曲目库、导入、任务、处理步骤、歌曲、音频 / 变速 / 波形 / 频谱、编辑日志
-  data.py        拼装：歌曲（core）+ 各声部（parts/*/view.py）；名字从定义它们的模块 import，这里不再转发
+  data.py        拼装：歌曲时间轴（song_timeline，不重放任何轨道的编辑）+ 轨道（song_tracks）+ 能显示的谱（song_scores）
+                 + 鼓轨的编辑器数据（parts/drums/view.py）
+  band.py        来源和轨道的接口（/band/…：导入 / 对齐 / 删除；/tracks/…；/scores；/follow）
   jobs.py        任务队列（重 / 轻两条通道）
   common.py      核心和声部接口共用：找歌曲目录、缓存、变速
 cli.py         命令行（开发用，一次跑完整条流水线）
@@ -46,6 +52,7 @@ doctor.py      环境自检（python -m drumscribe.doctor），见 docs/install-
 core/    app.js（路由、载入、按键）  state.js  timeline.js（编排区、速度轨、音频轨）  audio.js（走带、调音台、变速、节拍器）
          edits.js（编辑日志：提交 / 撤销 / 重做 / 速度与拍号）  score.js  library.js  steps.js process.js（处理面板）
          parts.js（声部列表）
+         tracks.js（谱轨在编排区的 lane：只读音符、改名 / 乐器 / 版本 / 并入 / 移除）
 drums/   part.js（鼓声部入口）  lanes.js（鼓 MIDI 轨、卷帘、鼓内子轨）  edit.js（改类别 / 删除 / 选择 / 菜单）
          grid.js（吸附网格、拍位置换算）  clip.js（选中后的编辑：复制粘贴、方向键移动 / 换行、删除）
          kit.js（本曲采样、合成音、A/B）  review.js（待确认）  templates.js（音色模板）  rows.js（编辑器的行、分组、实验开关）
@@ -65,6 +72,26 @@ drums/   part.js（鼓声部入口）  lanes.js（鼓 MIDI 轨、卷帘、鼓内
 | `onKey(e)` | 键盘，先于核心的按键；返回 true 表示已处理 |
 | `statusText()` | 状态栏 |
 | `beforeEdit()` / `afterEdit(op)` / `beforePayload()` / `afterPayload()` | 编辑日志的一次操作前后 |
+
+## 轨道 / 来源 / 谱面（2026-11-12）
+
+按 DAW 的方式理解一首歌：
+
+- **歌曲**拥有时间轴（速度图、小节、段落、小节编号）。`data.song_timeline` 只用节拍、速度记录和识别出的鼓点（拟合恒速用）算它，
+  不重放任何轨道的编辑。
+- **轨道**（`core/tracks.py`）是一条乐器的音符线，在编排区是一条 lane，在谱面里是一份谱。音频（原曲、分轨）是另外的音频轨，
+  和它**没有绑定**：两条吉他轨旁边只有一条吉他分轨没有问题。唯一的联系在练习用的「去掉…」里：按轨道的乐器猜要静音哪条分轨。
+- 每条轨道有自己的**版本**。鼓轨的版本 = 编辑日志的版本（识别结果或导入的音符 + 各自的修改，可编辑）；
+  谱轨的版本 = 某个来源里的一个声部（原样显示，音符只读）。
+- **来源**（`core/sources.py`）是一次导入的文件，不是轨道：一个文件可以有多个声部，每个声部默认是一条轨道，
+  也可以并入另一条轨道当它的一个版本，或者从歌里移除（文件还在）。`meta.json` 的 `steps` 记下导入时对文件做了什么
+  （转换 → 展开反复 → 补空小节 → 清理力度 → 去六线谱连线），重建时照着再做一遍。
+- **对齐**是来源的锚点表 `align: [{measure, bar}]`（谱的第几个完整小节对歌的第几小节）；通常一个锚点，
+  多个锚点表示谱和录音在哪里分开（录音多出的小节光标停在小节线上，录音没有的小节不占时间）。
+- **谱面是视图**：每份谱都是「MusicXML + knots（四分音符 → 秒）」。工作区的谱面面板和手机跟随页用同一个列表（`data.song_scores`）。
+
+还没做的：鼓的「导入为版本」（`imports/`）还是自己的一套存储和对齐，没并进来源；来源 / 轨道的修改不进编辑日志（不能撤销）；
+多锚点对齐和谱面级编辑（删 / 插小节）只有接口没有界面；谱轨不能试听；payload 里鼓轨的编辑器数据还平铺在顶层。
 
 ## 加一个声部（例如贝斯扒谱）要做什么
 

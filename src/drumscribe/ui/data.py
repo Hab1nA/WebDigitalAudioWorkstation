@@ -7,7 +7,7 @@ reference scores are matched in by dev/reference.py.
 
 from pathlib import Path
 
-from ..core import editlog, ingest, song, tempo
+from ..core import editlog, ingest, song, sources, tempo, tracks
 from ..core.song import display_title, has_beats, has_transcription, song_dirs, transcription_path
 from ..parts.drums import revision, view
 from ..parts.drums.events import Transcription
@@ -57,20 +57,120 @@ def _bars_with_subdivisions(tempo_bars: list[dict], drum_bars: list[dict]) -> li
     return result
 
 
+def song_tempo_map(song_dir: Path, detected: Transcription | None = None) -> tuple[tempo.TempoMap, dict]:
+    """(the song's tempo map, the grid edits in effect): the tracker's beats with the tempo log's edits (x2 / half,
+    bar shift, meter), refined on the detector's drum hits when there are any. The song's own, whatever any track
+    or version holds: no track's edits are replayed for it."""
+    detected = detected or detector_transcription(song_dir)
+    grid = editlog.grid_state(editlog.load_tempo(song_dir))
+    bpb = editlog.meter_of(detected.beats, detected.downbeats, grid)
+    beats, downbeats = editlog.apply_grid(detected.beats, detected.downbeats, grid["scale"], grid["bar_shift"], bpb)
+    tm = tempo.build(beats, downbeats, detected.hits, _audio_seconds(song_dir, detected), beats_per_bar=bpb)
+    return tm, grid
+
+
+def song_timeline(song_dir: Path) -> dict:
+    """The song without its tracks' contents: bars, sections, bar numbering, and which drum version is active. What
+    a score is placed on (the follow view, core/sources.py knots)."""
+    detected = detector_transcription(song_dir)
+    tm, _ = song_tempo_map(song_dir, detected)
+    bars = tm.bar_list()
+    tempo_log = editlog.load_tempo(song_dir)
+    marks = editlog.markers(tempo_log, [b["start"] for b in bars])
+    full = max((len(b["beats"]) for b in bars), default=0)
+    vs = editlog.versions(song_dir)
+    return {"id": song_dir.name, "title": display_title(song_dir),
+            "duration": max(bars[-1]["end"] if bars else 0, _audio_seconds(song_dir, detected)) + 2,
+            "bars": bars, "markers": [{"bar": i, "t": bars[i]["start"], "name": name} for i, name in marks.items()],
+            "pickup": len(bars) > 1 and len(bars[0]["beats"]) < full, "version": vs["active"], "versions": vs,
+            "first_bar": editlog.first_bar(tempo_log, [len(b["beats"]) for b in bars]),
+            "first_bar_set": editlog.barnum_state(tempo_log) is not None}
+
+
+def bar_one(first_bar: int) -> int:
+    """Index (into the song's bars) of the bar numbered 1 (the song's numbering, core/editlog.py first_bar)."""
+    return 1 - first_bar
+
+
+def _interp(xs: list[float], ys: list[float], x: float) -> float:
+    import bisect
+
+    if not xs:
+        return 0.0
+    i = min(max(bisect.bisect_right(xs, x) - 1, 0), max(0, len(xs) - 2))
+    if len(xs) < 2 or xs[i + 1] == xs[i]:
+        return ys[i]
+    return ys[i] + (x - xs[i]) * (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
+
+
+def song_tracks(song_dir: Path, bars: list[dict], first_bar: int, drum_versions: dict, notes: bool = True) -> list[dict]:
+    """The song's tracks (core/tracks.py), drums first: {"id", "kind", "name", "editable", "active", "versions"},
+    and for a score track "score" (its active version's: {"url", "knots", "source", "part"}) and "notes"
+    ([[seconds, seconds long, MIDI pitch]], for its lane)."""
+    out = [{"id": tracks.DRUMS, "kind": "drums", "name": tracks.KIND_NAME["drums"], "editable": True,
+            "active": drum_versions["active"],
+            "versions": [{"id": v["id"], "name": v["name"]} for v in drum_versions["versions"]]}]
+    srcs = {m["id"]: m for m in sources.sources(song_dir)}
+    one = bar_one(first_bar)
+    knots = {}
+    for t in tracks.score_tracks(song_dir, list(srcs.values())):
+        v = tracks.active_version(t)
+        m = srcs[v["source"]]
+        if m["id"] not in knots:
+            knots[m["id"]] = sources.knots(m["measures"], m["pickup"], sources.anchors(m, one), bars)
+        k = knots[m["id"]]
+        entry = {**t, "editable": False, "instrument": v["part_name"],
+                 "versions": [{"id": x["id"], "name": x["name"], "source": x["source"], "part": x["part"]} for x in t["versions"]],
+                 "score": {"url": f"/api/songs/{song_dir.name}/band/{m['id']}/score.musicxml?part={v['part']}", "knots": k,
+                           "source": m["id"], "part": v["part"]}}
+        if notes:
+            kq, kt = [x[0] for x in k], [x[1] for x in k]
+            entry["notes"] = [[round(a, 3), round(max(0.02, _interp(kq, kt, q + n) - a), 3), int(pitch)]
+                              for q, n, pitch in sources.part_notes(song_dir, m["id"], v["part"])
+                              for a in [_interp(kq, kt, q)]] if k else []
+        out.append(entry)
+    return out
+
+
+def song_scores(song_dir: Path, timeline: dict) -> list[dict]:
+    """Every score the song can show, one per track that has one (its active version's): {"key": the track's id,
+    "name", "kind", "detail": the version's name, "instrument", "url", "knots": [[quarter, seconds]] of the score
+    against the song's time}. The workspace's score panel and the follow view show the same list."""
+    scores = []
+    for t in song_tracks(song_dir, timeline["bars"], timeline["first_bar"], timeline["versions"], notes=False):
+        detail = next((v["name"] for v in t["versions"] if v["id"] == t["active"]), "")
+        if t["id"] == tracks.DRUMS:
+            try:
+                info = view.score_info(song_dir)
+            except Exception:
+                info = {"available": False}
+            if not info.get("available"):
+                continue
+            score = {"url": f"/api/songs/{song_dir.name}/score.musicxml?source={info['source']}",
+                     "knots": [[i, x] for i, x in enumerate(info["quarter_times"])]}
+        else:
+            score = t["score"]
+        scores.append({"key": t["id"], "name": t["name"], "kind": t["kind"], "detail": detail,
+                       "instrument": t.get("instrument", t["name"]), "url": score["url"], "knots": score["knots"]})
+    return scores
+
+
 def song_payload(song_dir: Path) -> dict:
-    """Everything the viewer draws: the song (audio, bars over the whole song from its tempo map, the edit log) and
-    the drum part (the active version's base with its edit log replayed on top)."""
+    """Everything the viewer draws: the song (audio, bars over the whole song from its tempo map, the edit log), its
+    tracks, and the drum track's editor data (the active version's base with its edit log replayed on top)."""
     base = base_transcription(song_dir)
     tr, info, state = revision.apply(song_dir, base)
     # bar lines are the song's, not the version's: fitted on the detector's hits whatever the version holds
     detected = base if revision.version_base(song_dir)["kind"] == "transcription" else detector_transcription(song_dir)
-    tm = song_tempo(song_dir, tr, state["beats_per_bar"], detected.hits)
+    tm, _ = song_tempo_map(song_dir, detected)
     drums = view.payload(song_dir, base, tr, info, state, tm, detected)
     drum_bars, drum_end, hint = drums.pop("drum_bars"), drums.pop("drum_end"), drums.pop("tempo_hint")
     bar_list = _bars_with_subdivisions(tm.bar_list(), drum_bars)
     grid = {k: v for k, v in state.items() if k not in ("reviewed", "model")}
     tempo_log = editlog.load_tempo(song_dir)
     marks = editlog.markers(tempo_log, [b["start"] for b in bar_list])
+    first_bar = editlog.first_bar(tempo_log, [len(b["beats"]) for b in bar_list])
+    versions = revision.versions(song_dir)
     return {
         "id": song_dir.name,
         "rev": song_rev(song_dir),  # the edits this payload shows (events.py: a page that has it skips a "song" event)
@@ -79,13 +179,15 @@ def song_payload(song_dir: Path) -> dict:
         "sources": list(audio_sources(song_dir, tr)),
         "bars": bar_list,
         "edits": revision.song_summary(song_dir),
-        "versions": revision.versions(song_dir),
+        "versions": versions,  # the drum track's (also in "tracks")
         "grid": {**grid, "bpm": tm.bpm, "mode": tm.mode, "hint": hint},
         # sections (rehearsal marks): the bar each starts on (index into "bars") and its name
         "markers": [{"bar": i, "t": bar_list[i]["start"], "name": name} for i, name in marks.items()],
         # the number of bars[0] (core/editlog.py first_bar): bar i is numbered first_bar + i everywhere
-        "first_bar": editlog.first_bar(tempo_log, [len(b["beats"]) for b in bar_list]),
+        "first_bar": first_bar,
         "first_bar_set": editlog.barnum_state(tempo_log) is not None,
+        "tracks": song_tracks(song_dir, bar_list, first_bar, versions),
+        "track_kinds": [{"id": k, "name": tracks.KIND_NAME[k]} for k in tracks.KINDS if k != tracks.DRUMS],
         **drums,
     }
 
@@ -100,9 +202,10 @@ def song_rev(song_dir: Path) -> float:
 
 
 def _edits_mtime(song_dir: Path) -> float:
-    """Last change to the song's edits: the active version's log, the tempo log, or the choice of version."""
+    """Last change to the song's edits: the active version's log, the tempo log, the choice of version, its tracks
+    or its score sources."""
     return max(song.mtime(revision.edits_path(song_dir)), song.mtime(editlog.tempo_path(song_dir)),
-               song.mtime(song_dir / editlog.VERSIONS_JSON))
+               song.mtime(song_dir / editlog.VERSIONS_JSON), tracks.mtime(song_dir), sources.mtime(song_dir))
 
 
 def library_entry(song_dir: Path) -> dict:

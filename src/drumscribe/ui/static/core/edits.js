@@ -53,7 +53,14 @@ function enqueue(request, msg, what = "操作") {
       // original was picked by hand: the edit brings the active version's score in. A closed score (the editor took
       // the lower zone) is marked stale and loads again when it opens
       const byDefault = S.score?.source === "original" && S.scoreSource !== "original";
-      const changed = S.score && (S.score.source === "transcription" || byDefault || S.score.version !== payload.versions?.active);
+      let changed = S.score && (S.score.source === "transcription" || byDefault || S.score.version !== payload.versions?.active);
+      // a score track's score (an imported part) changes with its version, or when the song's bars moved under it
+      // (its knots); a track that is gone gives the panel back to the default one
+      if (S.score?.source === "track") {
+        const t = (payload.tracks || []).find((x) => x.id === S.score.track);
+        if (!t) { S.scoreTrack = null; S.score = null; if (scoreOpen()) loadScore(); }
+        changed = !!t && (t.active !== S.score.version || JSON.stringify(t.score.knots) !== S.score.knotsKey);
+      }
       if (changed) {
         S.score.stale = true;
         clearTimeout(scoreTimer);

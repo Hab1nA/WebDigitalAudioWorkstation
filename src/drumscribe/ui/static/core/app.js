@@ -48,6 +48,7 @@ export async function loadSong(id, { keepView = false } = {}) {
   $("#songtitle").textContent = S.song.title || id;
   document.title = `${S.song.title || id} · drumscribe`;
   S.score = null;
+  S.scoreTrack = null; // another song's tracks: the score panel picks by instrument again
   S.loop = { on: false, a: null, b: null };
   for (const p of PARTS) await p.onLoad?.(); // a part's own data for the song (drums: templates, samples, editor)
   S.pos = 0;

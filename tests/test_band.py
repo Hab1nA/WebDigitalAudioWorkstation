@@ -3,7 +3,7 @@
 import unittest
 import xml.etree.ElementTree as ET
 
-from drumscribe.core import musicxml
+from drumscribe.core import musicxml, sources
 from drumscribe.ui import band, qr
 from drumscribe.ui.room import Room
 
@@ -142,6 +142,75 @@ class BandTest(unittest.TestCase):
         # before the song's first bar and after its last: the edge bars' beat length
         k = band.knots([{"length": 4, "time_q": 4}] * 6, False, -1, bars)
         assert k[0] == [0, -1.0] and k[-1][1] == 11.0
+
+
+    def test_knots_anchors(self):
+        bars = song_bars(8)
+        four = [{"length": 4, "time_q": 4}]
+        # the recording has two bars the score does not (after its 2nd measure): the cursor waits there
+        k = dict(map(tuple, sources.knots(four * 4, False, [{"measure": 0, "bar": 0}, {"measure": 2, "bar": 4}], bars)))
+        assert k[0] == 1.0 and k[8] == 5.0 and k[8.0001] == 9.0 and k[16] == 13.0
+        # the recording leaves out the score's 3rd measure: it gets no time, the 4th is on the next bar
+        pts = sources.knots(four * 4, False, [{"measure": 0, "bar": 0}, {"measure": 3, "bar": 2}], bars)
+        k = dict(map(tuple, pts))
+        assert k[8] == 5.0 and k[12] == 5.0 and k[16] == 7.0
+        assert all(b[0] > a[0] and b[1] >= a[1] for a, b in zip(pts, pts[1:]))
+        with self.assertRaises(ValueError):
+            sources.check_anchors([{"measure": 0, "bar": 3}, {"measure": 2, "bar": 3}])
+        assert sources.anchors({"start_bar": 2}, 1) == [{"measure": 0, "bar": 2}]
+        assert sources.anchors({"start_bar": None}, 1) == [{"measure": 0, "bar": 1}]
+
+    def test_tidy_dynamics(self):
+        dyn = lambda d: f"<direction><direction-type><dynamics><{d}/></dynamics></direction-type></direction>"  # noqa: E731
+        part = lambda bars: ET.fromstring("<score-partwise><part id='P1'>" + "".join(  # noqa: E731
+            f"<measure>{''.join(map(dyn, b))}<note/></measure>" for b in bars) + "</part></score-partwise>")
+        marks = lambda r: [d[0].tag for d in r.iter("dynamics")]  # noqa: E731
+        r = part([["ff", "mf", "ff"], ["ff", "mf"]])  # a velocity per note: more marks than bars, all dropped
+        assert musicxml.tidy_dynamics(r) == 5 and marks(r) == []
+        r = part([["mf"], ["mf"], ["f"], []])  # otherwise only a mark repeating the one before it goes
+        assert musicxml.tidy_dynamics(r) == 1 and marks(r) == ["mf", "f"]
+        both = ("<direction><direction-type><dynamics><ff/></dynamics></direction-type>"
+                "<direction-type><words>cresc.</words></direction-type></direction>")
+        r = ET.fromstring(f"<score-partwise><part id='P1'><measure>{both}{dyn('mf')}{dyn('ff')}</measure></part></score-partwise>")
+        musicxml.tidy_dynamics(r)
+        assert [w.text for w in r.iter("words")] == ["cresc."]  # a direction holding more than a dynamic stays
+
+    def test_drop_tab_slurs(self):
+        clefs = '<attributes><clef number="1"><sign>F</sign></clef><clef number="2"><sign>TAB</sign></clef></attributes>'
+        note = lambda st: f'<note><staff>{st}</staff><notations><slur type="start"/></notations></note>'  # noqa: E731
+        r = ET.fromstring(f"<score-partwise><part id='P1'><measure>{clefs}{note(1)}{note(2)}</measure></part></score-partwise>")
+        assert musicxml.drop_tab_slurs(r) == 1 and len(list(r.iter("slur"))) == 1
+        r = ET.fromstring("<score-partwise><part id='P1'><measure><attributes><clef><sign>TAB</sign></clef></attributes>"
+                          '<note><notations><slur type="start"/></notations></note></measure></part></score-partwise>')
+        assert musicxml.drop_tab_slurs(r) == 0 and len(list(r.iter("slur"))) == 1  # tablature only: kept
+
+    def test_import_records_its_steps_and_reads_old_sources(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            up = d / "up.musicxml"
+            musicxml.write(score(["", FWD, BACK, ""]), up)
+            meta = sources.import_file(d, up, "Bass.musicxml")
+            assert [s["step"] for s in meta["steps"]] == ["convert", "unroll", "tidy_dynamics", "drop_tab_slurs"]
+            assert meta["steps"][1] == {"step": "unroll", "from": 4, "to": 6, "changed": True}
+            assert (d / "sources" / meta["id"] / "linear.musicxml").exists() and not up.exists()
+            # a source from before sources/ (band/<id>/, an older build): found where it is, rebuilt on reading
+            old = d / "band" / "abcd1234"
+            old.mkdir(parents=True)
+            musicxml.write(score(["", ""]), old / "score.musicxml")
+            (old / "meta.json").write_text('{"id": "abcd1234", "file": "x.xml", "label": "x", "uploaded": 1, "start_bar": 2, "build": 3}')
+            got = {m["id"]: m for m in sources.sources(d)}
+            assert set(got) == {meta["id"], "abcd1234"} and got["abcd1234"]["build"] == sources.BUILD
+            assert sources.anchors(got["abcd1234"], 1) == [{"measure": 0, "bar": 2}]
+            sources.set_align(d, "abcd1234", [{"measure": 0, "bar": 5}])
+            assert sources.anchors(sources.current(old), 1) == [{"measure": 0, "bar": 5}]
+            sources.delete(d, "abcd1234")
+            assert [m["id"] for m in sources.sources(d)] == [meta["id"]] and any((d / "band" / "_deleted").iterdir())
+            with self.assertRaises(sources.NotFound):
+                sources.part_xml(d, meta["id"], "nope")
+            assert b"<part " in sources.part_xml(d, meta["id"], "P1")
 
 
     def test_room_position_and_loop(self):

@@ -2,7 +2,8 @@ import { loadPeaks } from "./app.js";
 import { currentTime, renderMixer, renderTransport, seek, snapToBars, stopAtEnd, updateClock, updateMeters } from "./audio.js";
 import { setGrid } from "./edits.js";
 import { PARTS } from "./parts.js";
-import { placeScorePage, renderScoreSections, updateScore } from "./score.js";
+import { placeScorePage, renderScoreSections, renderScoreTrack, updateScore } from "./score.js";
+import { scoreTrackLanes } from "./tracks.js";
 import { buildSectionLane, drawOverview, sizeOverview, updateOverview } from "./sections.js";
 import { $, api, DPR, fmtTime, redraw, S, setStatus, SRC_COLOR, tOf, TRACK_NAME, TRACK_TREE, treeParent, viewSec, xOf } from "./state.js";
 
@@ -190,6 +191,7 @@ export function buildLanes() {
   if (song.sources.includes("mix")) treeTrack("mix");
   else for (const id of TRACK_TREE.mix) treeTrack(id); // no mix: its stems at the top
   for (const p of PARTS) p.arrangeLanes?.(); // MIDI tracks
+  scoreTrackLanes(); // tracks holding an imported score (core/tracks.js)
 
   // ---- MIDI editor
   S.laneParent = $("#editorlanes");
@@ -203,6 +205,7 @@ export function buildLanes() {
   for (const p of PARTS) p.afterLanes?.();
   updateOverview();
   if (S.score?.ready) renderScoreSections(); // sections may have changed (they are edit-log ops)
+  renderScoreTrack(); // and the tracks (renamed, another instrument, one more imported)
   resize();
 }
 

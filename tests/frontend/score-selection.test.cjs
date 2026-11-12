@@ -30,7 +30,7 @@ function harness() {
     return { q: i * 4, left, right: left + 100, top, bottom: top + 100,
       staffTop: top + 30, pq: [i * 4, i * 4 + 4], px: [left, left + 100] };
   });
-  const S = { score: { ready: true, measures, page: true, info: { quarter_times: [0, 32] }, qIdx: [0, 32] },
+  const S = { score: { ready: true, measures, page: true, kq: [0, 32], kt: [0, 32] },
     loop: { a: null, b: null, on: false }, pos: 0, t0: 0, playing: false };
   const context = vm.createContext({ S, $: element, window: element('window'),
     performance: { now: () => 100 }, currentTime: () => S.pos,

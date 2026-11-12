@@ -371,3 +371,123 @@ def unroll(root: ET.Element) -> tuple[ET.Element, list[Measure], list[int]]:
 def pickup(ms: list[Measure]) -> bool:
     """Does the (unrolled) score start with a pickup bar: implicit, or shorter than its time signature?"""
     return bool(ms) and len(ms) > 1 and (ms[0].implicit or ms[0].length < ms[0].time_q - 1e-6)
+
+
+# ------------------------------------------------------------------ tidying an export
+# What Guitar Pro (and other tab software) writes that reads badly as a part to play from. Each pass changes the
+# score in place and returns how many things it took out, for the import's record (core/sources.py).
+
+
+def tidy_dynamics(root: ET.Element) -> int:
+    """Dynamics as Guitar Pro exports write them: "mf" in every bar, or each note's velocity as a mark of its own
+    (ff, mf, ff … several per bar). A part with more marks than bars: they are the export's, all dropped. Otherwise
+    a mark the same as the one before it in the part is dropped, and the rest kept. A direction that holds more than
+    the dynamic (a "cresc." beside it) is always kept."""
+    removed = 0
+    for part in root.findall("part"):
+        bars = part.findall("measure")
+        every = sum(1 for _ in part.iter("dynamics")) > len(bars)
+        last = None
+        for m in bars:
+            for d in list(m.findall("direction")):
+                kinds = d.findall("direction-type")
+                if every:
+                    first = kinds[0] if kinds and len(d) and d[0] is kinds[0] else None
+                    if first is not None and len(first) and first[0].tag == "dynamics" and len(kinds) == 1:
+                        m.remove(d)
+                        removed += 1
+                    continue
+                dyn = next(d.iter("dynamics"), None)
+                if dyn is None or not len(dyn):
+                    continue
+                mark = dyn[0].tag
+                if mark == last and len(kinds) == 1:
+                    m.remove(d)
+                    removed += 1
+                else:
+                    last = mark
+    return removed
+
+
+def drop_tab_slurs(root: ET.Element) -> int:
+    """A part written twice, as notation and as tablature (Guitar Pro exports): its slurs (hammer-ons, pull-offs)
+    are on both staves. On the tab staff the engraver routes them around rhythm stems the score views hide (they
+    repeat the notation's), so they come out as tall arches over nothing; the notation keeps its own. A part that
+    is tablature only keeps them."""
+    removed = 0
+    for part in root.findall("part"):
+        signs = [(c.get("number") or "1", c.findtext("sign") or "") for c in part.iter("clef")]
+        tab = {n for n, s in signs if s == "TAB"}
+        if not tab or not any(s and s != "TAB" for _, s in signs):
+            continue
+        for note in part.iter("note"):
+            if (note.findtext("staff") or "1") not in tab:
+                continue
+            for holder in note.iter():
+                for s in holder.findall("slur"):
+                    holder.remove(s)
+                    removed += 1
+    return removed
+
+
+# ------------------------------------------------------------------ the notes of a part
+
+_STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def notes(part: ET.Element) -> list[list[float]]:
+    """[[start, length, MIDI pitch]] of a part's pitched notes, in quarter notes from its first bar line, sounding
+    pitch, tied notes as one. What a track shows of a score it cannot edit (its lane in the arrange view). A part
+    written as notation and tablature together is read from the notation; grace notes and unpitched notes are left
+    out."""
+    signs = [(c.get("number") or "1", c.findtext("sign") or "") for c in part.iter("clef")]
+    tab = {n for n, s in signs if s == "TAB"}
+    if not any(s and s != "TAB" for _, s in signs):
+        tab = set()  # tablature only: its notes are all there is
+    out: list[list[float]] = []
+    open_: dict[int, list[float]] = {}  # pitch -> the note a tie may continue
+    divisions, time_q, shift, q0 = 1, 4.0, 0, 0.0
+    for m in part.findall("measure"):
+        pos = longest = start = 0
+        for el in m:
+            if el.tag == "attributes":
+                divisions = _int(el.findtext("divisions"), divisions) or divisions
+                t = el.find("time")
+                if t is not None and t.findtext("beats") and t.findtext("beat-type"):
+                    try:
+                        time_q = sum(float(x) for x in t.findtext("beats").split("+")) * 4 / float(t.findtext("beat-type"))
+                    except ValueError:
+                        pass
+                tr = el.find("transpose")
+                if tr is not None:
+                    shift = _int(tr.findtext("chromatic"), 0) + 12 * _int(tr.findtext("octave-change"), 0)
+            elif el.tag == "backup":
+                pos -= _int(el.findtext("duration"), 0)
+            elif el.tag == "forward":
+                pos += _int(el.findtext("duration"), 0)
+            elif el.tag == "note":
+                if el.find("grace") is not None:
+                    continue
+                dur = _int(el.findtext("duration"), 0)
+                if el.find("chord") is None:
+                    start = pos
+                    pos += dur
+                p = el.find("pitch")
+                if p is not None and (el.findtext("staff") or "1") not in tab and p.findtext("step") in _STEP:
+                    midi = 12 * (_int(p.findtext("octave"), 4) + 1) + _STEP[p.findtext("step")] + _int(p.findtext("alter"), 0) + shift
+                    a, n = q0 + start / divisions, dur / divisions
+                    ties = {t.get("type") for t in el.findall("tie")}
+                    held = open_.get(midi)
+                    if "stop" in ties and held is not None and abs(held[0] + held[1] - a) < 1e-3:
+                        held[1] = round(held[1] + n, 4)
+                    else:
+                        held = [round(a, 4), round(n, 4), midi]
+                        out.append(held)
+                    if "start" in ties:
+                        open_[midi] = held
+                    else:
+                        open_.pop(midi, None)
+            longest = max(longest, pos)
+        q0 += longest / divisions if longest else time_q
+    out.sort(key=lambda x: (x[0], x[2]))
+    return out

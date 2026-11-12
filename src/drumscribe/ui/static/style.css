@@ -268,6 +268,7 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #scoresvg .hollow { stroke: var(--score-bg); }
 #scoresvg g.note.selnote { color: #ffd75e; fill: #ffd75e; } /* notes selected in the editor */
 #scoresvg g.note { cursor: pointer; }
+#scoresvg.tabboth g.tabDurSym, #scoresvg.tabboth g.tabbeam > polygon { display: none; } /* notation + tab: the tab's rhythm repeats the notation's */
 #scorepanel:not(.paper) #scorenums span { color: #7d8394; }
 #scorepanel:not(.paper) #scoresvg .placeholder { color: var(--muted); }
 #scoreinner { position: relative; width: max-content; min-height: 60px; cursor: pointer; }
@@ -433,6 +434,11 @@ body.view-library #library { display: block; }
 .abseg .tbtn:first-child { border-radius: var(--r-s) 0 0 4px !important; margin-left: 0; }
 .abseg .tbtn:last-child { border-radius: 0 4px 4px 0 !important; }
 .lane.midi canvas { cursor: pointer; }
+/* a track holding an imported score (core/tracks.js): its controls are small selects, as the tempo lane's */
+.lane.scoretrack .label .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.lane.scoretrack .label select { font-size: var(--fs-xs); max-width: 58px; padding: 0; background: var(--panel); color: inherit;
+  border: 1px solid var(--line); border-radius: var(--r); }
+.lane.scoretrack .label select[data-more] { max-width: 30px; }
 
 /* ---------------------------------------------------------------- MIDI editor (bottom panel) */
 #editor { flex: 0 0 auto; height: 40vh; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }

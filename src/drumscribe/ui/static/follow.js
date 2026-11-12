@@ -3,7 +3,7 @@
 // device picks its own part (remembered, and matched by instrument name on the next song).
 //
 // Position: the room's state and this device's estimate of the server clock (core/roomclient.js) give the song time;
-// the score's knots (ui/band.py: quarter -> song time, bar by bar on the song's tempo map) give the quarter; Verovio's
+// the score's knots (core/sources.py: quarter -> song time, bar by bar on the song's tempo map) give the quarter; Verovio's
 // timemap gives the bar and the x of that quarter, as in the workspace's score panel (core/score.js).
 
 import { connectRoom } from "./core/roomclient.js";
@@ -100,45 +100,13 @@ function choose(scores) {
   if (!scores.length) return null;
   const want = pref.get("part", null);
   if (!want) return scores[0].key;
-  const same = scores.find((s) => s.key === want.key) || scores.find((s) => norm(s.instrument) === norm(want.instrument));
+  const same = scores.find((s) => s.key === want.key) || scores.find((s) => want.kind && s.kind === want.kind)
+    || scores.find((s) => norm(s.instrument) === norm(want.instrument))
+    || scores.find((s) => s.kind === "drums" && want.instrument === "鼓"); // remembered before tracks had kinds
   return (same || scores[0]).key;
 }
 // "Electric Bass (finger)" is the same instrument as "Electric Bass": what is in brackets does not count
 const norm = (s) => String(s || "").replace(/[(（][^)）]*[)）]/g, "").trim().toLowerCase();
-
-// Dynamics as Guitar Pro exports write them: "mf" in every bar, or each note's velocity as a mark of its own (ff, mf,
-// ff … several per bar). A part with more marks than bars: they are the export's, all dropped. Otherwise a mark the
-// same as the one before it in the part is dropped, and the rest kept.
-export function tidyDynamics(xml) {
-  return xml.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (part) => {
-    const marks = (part.match(/<dynamics\b/g) || []).length, bars = (part.match(/<measure\b/g) || []).length;
-    if (marks > bars) return part.replace(/<direction\b[^>]*>\s*<direction-type>\s*<dynamics\b[\s\S]*?<\/dynamics>\s*<\/direction-type>[\s\S]*?<\/direction>/g,
-      (dir) => (dir.match(/<direction-type>/g).length === 1 ? "" : dir));
-    let last = null;
-    return part.replace(/<direction\b[^>]*>(?:(?!<\/direction>)[\s\S])*<\/direction>/g, (dir) => {
-      const m = dir.match(/<dynamics\b[^>]*>\s*<([a-z-]+)/);
-      if (!m) return dir;
-      const kinds = dir.match(/<direction-type>/g).length;
-      if (m[1] === last && kinds === 1) return "";
-      last = m[1];
-      return dir;
-    });
-  });
-}
-
-// A part written twice, as notation and as tablature (Guitar Pro exports): its slurs (hammer-ons, pull-offs) are on
-// both staves. On the tab staff Verovio routes them around the rhythm stems it lays out there, which the follow view
-// hides (they repeat the notation's), so they come out as tall arches over nothing; the notation keeps its own.
-export function dropTabSlurs(xml) {
-  return xml.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (part) => {
-    const tab = [...part.matchAll(/<clef\b([^>]*)>\s*<sign>TAB<\/sign>/g)].map((m) => (m[1].match(/number="(\d+)"/) || [])[1] || "1");
-    if (!tab.length || !/<sign>(?!TAB)[A-Z]+<\/sign>/.test(part)) return part; // tablature only: keep them
-    return part.replace(/<note\b[\s\S]*?<\/note>/g, (n) => {
-      const staff = (n.match(/<staff>(\d+)<\/staff>/) || [])[1] || "1";
-      return tab.includes(staff) ? n.replace(/<slur\b[^>]*\/>/g, "") : n;
-    });
-  });
-}
 
 // ------------------------------------------------------------------ the engraver (Verovio in a worker)
 // The first visit downloads Verovio (7.7 MB, ~2.5 MB compressed) with a progress bar; later visits get it from the
@@ -227,7 +195,7 @@ async function render(req = F.req) {
       engine.loaded = loadKey;
       // no instrument name before the first row: the header says which part this is, and the name would take the
       // room the row's bar number needs
-      const res = await engrave("load", { data: dropTabSlurs(tidyDynamics(prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")))) });
+      const res = await engrave("load", { data: prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")) });
       if (req !== F.req) { if (engine.loaded === loadKey && res.mei) engine.loaded = null; return; } // left unfixed
       if (res.mei) await engrave("load", { data: res.mei.replace(/<note [^>]*>/g, fixNotehead) });
     }
@@ -483,7 +451,7 @@ $("#partlist").addEventListener("click", (e) => {
   if (!b) return;
   F.key = b.dataset.key;
   const sc = currentScore();
-  pref.set("part", { key: sc.key, instrument: sc.instrument });
+  pref.set("part", { key: sc.key, kind: sc.kind, instrument: sc.instrument });
   $("#sheet").hidden = true;
   F.ready = false;
   renderTitle();
