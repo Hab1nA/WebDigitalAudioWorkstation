@@ -24,10 +24,12 @@ function snapshot() {
   // while playing, the loop the audio is running (a loop just changed takes over at the restart that follows)
   const lp = S.playing ? playingLoop() : loopActive() ? { a: S.loop.a, b: S.loop.b } : null;
   const looping = !!lp;
+  // counting in (audio.js) from before 0 s: the song reaches 0 s that much later
+  const ct = currentTime(), early = S.playing && ct < 0 && R.rc?.synced();
   return {
     song: S.songId, title: S.song?.title || "", version: S.song?.versions?.active || null,
-    playing: !!S.playing, pos: Math.max(0, currentTime()), rate: S.rate,
-    ...(R.rc?.synced() ? { at: R.rc.serverNow() } : {}),
+    playing: !!S.playing, pos: Math.max(0, ct), rate: S.rate,
+    ...(R.rc?.synced() ? { at: R.rc.serverNow() - (early ? ct / S.rate : 0) } : {}),
     ...(looping ? { loop: { a: lp.a, b: lp.b } } : { clear_loop: true }),
   };
 }

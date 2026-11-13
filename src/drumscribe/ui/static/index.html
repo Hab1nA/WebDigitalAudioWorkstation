@@ -33,6 +33,8 @@
       <button id="loop" title="循环（L）。在顶部小节栏上拖选一段设置循环范围"><i data-ic="loop"></i><span class="txt"> 循环</span></button>
       <span id="loopinfo"></span>
       <button id="click" title="节拍器（C）：按识别出的网格打拍，每小节第一拍重音"><i data-ic="metronome"></i><span class="txt"> 节拍器</span></button>
+      <label id="countin-pick" class="speed" title="预备拍（演出时）：按播放后节拍器先数几小节再进歌（节拍器关着也响）；从小节中间开始时，数完整小节后再数到开始的那一拍">
+        <select id="countin"><option value="0">预备 关</option><option value="1">预备 1 小节</option><option value="2">预备 2 小节</option></select></label>
       <label class="speed" title="变速不变调（[ 和 ] 每次 5%）。每个速度第一次使用时要处理 15–20 秒，之后即时">
         <select id="rate">
           <option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option>

@@ -1,4 +1,5 @@
 import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
+import { countInBars, setCountInBars } from "./countin.js";
 import { redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { renderIcons } from "./icons.js";
@@ -153,6 +154,8 @@ export function init() {
   });
   $("#rate").onchange = (e) => setRate(Number(e.target.value));
   $("#click").onclick = () => { const c = S.mix.click; c.mute = !c.mute; applyMixer(); };
+  $("#countin").value = String(countInBars());
+  $("#countin").onchange = (e) => { setCountInBars(Number(e.target.value)); e.target.blur(); };
   // keep horizontal trackpad swipes from turning into browser back / forward
   window.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, { passive: false });
   $("#zoom-in").onclick = () => zoom(1.5, (S.lanes[0]?.canvas.clientWidth || 800) / 2);

@@ -3,6 +3,7 @@ import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, TRACK_NAME, TRACK_TREE, treeParent, viewSec } from "./state.js";
 import { barAt, barIndexAt, resize } from "./timeline.js";
+import { countIn, countInBars } from "./countin.js";
 import { tourStep } from "./tour.js";
 import { notifyError } from "./ui.js";
 import { on } from "./events.js";
@@ -325,8 +326,14 @@ export function renderTransport() {
 const setText = (sel, text) => { const el = $(sel); if (el.textContent !== text) el.textContent = text; };
 
 export function updateClock() {
-  setText("#clock", fmtTime(S.pos));
+  setText("#clock", fmtTime(Math.max(0, S.pos)));
   if (!S.song) return;
+  const ci = S.playing && S.audio.countIn;
+  if (ci && S.pos < ci.until) { // counting in: its beat number
+    const b = ci.beats.filter((x) => x.t <= S.pos + 1e-3).pop();
+    setText("#barclock", `预备 ${b ? b.n : ""}`);
+    return;
+  }
   // the LCD: bar.beat, then the tempo and meter of that bar
   const bar = S.song.bars[barIndexAt(S.pos)];
   const beat = bar ? Math.max(1, bar.beats.filter((t) => t <= S.pos + 1e-3).length) : 1;
@@ -393,7 +400,8 @@ export function stopAtEnd() {
   updateClock();
 }
 
-export function togglePlay() { (S.playing || S.pending) ? stop() : play(); }
+// play / pause by hand (the button, space): in 演出 the metronome counts in first (countin.js)
+export function togglePlay() { (S.playing || S.pending) ? stop() : play({ countIn: true }); }
 
 // end of the song on the timeline: the longest decoded track (they all share the audio's time origin)
 export function songEnd(bufs, rate) {
@@ -401,7 +409,7 @@ export function songEnd(bufs, rate) {
   return longest > 0 ? longest : S.song.duration;
 }
 
-export async function play() {
+export async function play(opts = {}) {
   tourStep("play");
   const A = S.audio;
   ensureCtx();
@@ -427,19 +435,23 @@ export async function play() {
   const r = route();
   for (const id of Object.keys(S.mix)) if (S.mix[id].kind !== "folder") gainNode(id).gain.value = gainOf(id, r);
   A.nodes = {};
+  // count-in: the song position runs from its first beat (before S.pos) and the audio comes in at S.pos
+  const ci = opts.countIn && S.preset === "perform" ? countIn(S.song, S.pos, countInBars()) : null;
+  const lead = ci ? (S.pos - ci.from) / rate : 0;
   for (const [id, buf] of bufs) {
     const node = A.ctx.createBufferSource();
     node.buffer = buf;
     if (loopActive()) { node.loop = true; node.loopStart = S.loop.a / rate; node.loopEnd = S.loop.b / rate; }
     node.connect(gainNode(id));
-    node.start(at, Math.max(0, S.pos) / rate);
+    node.start(at + lead, Math.max(0, S.pos) / rate);
     A.nodes[id] = node;
   }
   A.startCtx = at;
-  A.startPos = S.pos;
+  A.startPos = ci ? ci.from : S.pos;
+  A.countIn = ci;
   A.loop = loopActive() ? { a: S.loop.a, b: S.loop.b } : null;
   A.schedCtx = at;
-  A.schedSong = S.pos;
+  A.schedSong = A.startPos;
   A.fresh = true;
   A.lastClick = null;
   S.playFrom = S.pos;
@@ -459,6 +471,8 @@ export function stop() {
   S.playReq = (S.playReq || 0) + 1; // cancels a start that is still waiting for audio
   S.pending = false;
   if (S.playing) S.pos = currentTime();
+  if (A.countIn && S.pos < A.countIn.until) S.pos = A.countIn.until; // stopped while counting in: still at the start
+  A.countIn = null;
   for (const n of Object.values(A.nodes)) try { n.stop(); } catch {}
   A.nodes = {};
   clearInterval(A.timer);
@@ -499,6 +513,15 @@ export function schedule() {
   // near the loop end could land on either side of the wrap and double or drop the loop's first beat
   let c = A.schedCtx, s = A.schedSong;
   for (let guard = 0; c < c1 - 1e-9 && guard < 64; guard++) {
+    const ci = A.countIn;
+    if (ci && s < ci.until - 1e-9) { // counting in: its clicks only (heard even with the metronome off), no notes
+      const end = Math.min(c1, c + (ci.until - s) / S.rate), sB = s + (end - c) * S.rate, c0 = c, s0 = s;
+      for (const b of ci.beats) if (b.t >= s && b.t < sB) clickAt(c0 + (b.t - s0) / S.rate, b.n === 1, countGain());
+      c = end;
+      s = sB;
+      if (s >= ci.until - 1e-9) { s = ci.until; A.fresh = true; }
+      continue;
+    }
     let end = c1, wraps = false;
     const lp = A.loop;
     if (lp && A.startPos < lp.b) {
@@ -522,7 +545,15 @@ export function schedule() {
   A.schedSong = s;
 }
 
-export function clickAt(when, accent) {
+// the count-in's own output: the metronome's volume, whether or not the metronome is on
+function countGain() {
+  const A = S.audio;
+  if (!A.countGain) { A.countGain = A.ctx.createGain(); A.countGain.connect(A.master); }
+  A.countGain.gain.value = S.mix.click?.vol ?? DEFAULT_VOL.click;
+  return A.countGain;
+}
+
+export function clickAt(when, accent, out = gainNode("click")) {
   const ctx = S.audio.ctx;
   if (when < ctx.currentTime - EARLY) return; // a little late (a busy page): still click, at once
   when = Math.max(when, ctx.currentTime);
@@ -534,7 +565,7 @@ export function clickAt(when, accent) {
   o.frequency.value = accent ? 1760 : 1180;
   g.gain.setValueAtTime(accent ? 0.9 : 0.55, when);
   g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
-  o.connect(g).connect(gainNode("click"));
+  o.connect(g).connect(out);
   o.start(when); o.stop(when + 0.06);
 }
 

@@ -62,6 +62,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #presets button { padding: 0 8px; }
 #presetpick { display: none; }
 #leave-perform { display: none; }
+body:not(.performing) #countin-pick { display: none !important; } /* the count-in: only while performing */
 .performing #leave-perform { display: inline-flex; }
 /* LCD: bar.beat large, time / tempo / meter small */
 #lcd { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; background: #101115; border: 1px solid var(--line);
