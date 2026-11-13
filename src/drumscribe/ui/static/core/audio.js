@@ -435,19 +435,24 @@ export async function play(opts = {}) {
   const r = route();
   for (const id of Object.keys(S.mix)) if (S.mix[id].kind !== "folder") gainNode(id).gain.value = gainOf(id, r);
   A.nodes = {};
-  // count-in: the song position runs from its first beat (before S.pos) and the audio comes in at S.pos
-  const ci = opts.countIn && S.preset === "perform" ? countIn(S.song, S.pos, countInBars()) : null;
-  const lead = ci ? (S.pos - ci.from) / rate : 0;
+  // count-in: the song position runs from its first beat (before S.pos) and the audio comes in at S.pos. By hand
+  // only while performing; an outside cue (room.js) always, with its own bars
+  const bars = opts.bars ?? (S.preset === "perform" ? countInBars() : 0);
+  const ci = opts.countIn ? countIn(S.song, S.pos, bars) : null;
+  // a cue's count-in starts when the signal arrived (opts.at, server time): what loading took is skipped
+  const late = opts.at != null ? Math.max(0, opts.serverNow() + (at - A.ctx.currentTime) - opts.at) : 0;
+  const startPos = (ci ? ci.from : S.pos) + late * rate;
+  const lead = Math.max(0, (S.pos - startPos) / rate), off = Math.max(S.pos, startPos);
   for (const [id, buf] of bufs) {
     const node = A.ctx.createBufferSource();
     node.buffer = buf;
     if (loopActive()) { node.loop = true; node.loopStart = S.loop.a / rate; node.loopEnd = S.loop.b / rate; }
     node.connect(gainNode(id));
-    node.start(at + lead, Math.max(0, S.pos) / rate);
+    node.start(at + lead, Math.max(0, off) / rate);
     A.nodes[id] = node;
   }
   A.startCtx = at;
-  A.startPos = ci ? ci.from : S.pos;
+  A.startPos = startPos;
   A.countIn = ci;
   A.loop = loopActive() ? { a: S.loop.a, b: S.loop.b } : null;
   A.schedCtx = at;
@@ -502,6 +507,7 @@ export function seek(t) {
 }
 
 const EARLY = 0.03; // s
+const COUNT_LATE = 0.15; // s: how late a count-in's click may still sound
 
 // lookahead scheduler for synthesized voices and the metronome, aware of loop wrap-around
 export function schedule() {
@@ -516,7 +522,11 @@ export function schedule() {
     const ci = A.countIn;
     if (ci && s < ci.until - 1e-9) { // counting in: its clicks only (heard even with the metronome off), no notes
       const end = Math.min(c1, c + (ci.until - s) / S.rate), sB = s + (end - c) * S.rate, c0 = c, s0 = s;
-      for (const b of ci.beats) if (b.t >= s && b.t < sB) clickAt(c0 + (b.t - s0) / S.rate, b.n === 1, countGain());
+      // a cue starts a little after its signal (the start's own lead, the network): its first beats still sound,
+      // at once, rather than the count losing its "1"
+      const lo = A.fresh ? s - COUNT_LATE * S.rate : s;
+      A.fresh = false;
+      for (const b of ci.beats) if (b.t >= lo && b.t < sB) clickAt(c0 + (b.t - s0) / S.rate, b.n === 1, countGain(), COUNT_LATE);
       c = end;
       s = sB;
       if (s >= ci.until - 1e-9) { s = ci.until; A.fresh = true; }
@@ -553,9 +563,9 @@ function countGain() {
   return A.countGain;
 }
 
-export function clickAt(when, accent, out = gainNode("click")) {
+export function clickAt(when, accent, out = gainNode("click"), late = EARLY) {
   const ctx = S.audio.ctx;
-  if (when < ctx.currentTime - EARLY) return; // a little late (a busy page): still click, at once
+  if (when < ctx.currentTime - late) return; // a little late (a busy page): still click, at once
   when = Math.max(when, ctx.currentTime);
   // one click per moment: at a loop end a hair after a bar line, that bar line and the loop start's both fall there
   if (Math.abs(when - (S.audio.lastClick ?? -1)) < EARLY) return;

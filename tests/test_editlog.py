@@ -42,6 +42,21 @@ class EditLogTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 editlog.push(self.dir, bad)
 
+    def test_start_bar(self):
+        starts = [-0.5, 0.5, 2.5, 4.5]  # a pickup, then bars
+        log = lambda: editlog.load_tempo(self.dir)  # noqa: E731
+        self.assertEqual(editlog.start_bar(log(), starts, 0), 1)  # default: the bar numbered 1
+        self.assertEqual(editlog.start_bar(log(), starts, 1), 0)
+        self.assertEqual(editlog.start_bar(log(), starts, -5), 3)  # clamped to the song
+        editlog.push(self.dir, {"op": "start", "t": 2.4})
+        self.assertEqual(editlog.start_bar(log(), starts, 0), 2)  # the bar line nearest the time set
+        self.assertEqual(editlog.load(self.dir)["ops"], [])  # a song op, in the tempo log
+        editlog.push(self.dir, {"op": "start", "t": None})
+        self.assertIsNone(editlog.start_state(log()))
+        for bad in ({"op": "start", "t": "x"}, {"op": "start", "t": True}, {"op": "start", "t": 1e9}):
+            with self.assertRaises(ValueError):
+                editlog.push(self.dir, bad)
+
     def test_exports_follow_the_song_numbering(self):
         from drumscribe.parts.drums.export import write_lilypond, write_musicxml
         from drumscribe.parts.drums.quantize import Bar, Beat

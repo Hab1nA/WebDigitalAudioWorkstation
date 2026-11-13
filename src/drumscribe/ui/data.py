@@ -84,7 +84,14 @@ def song_timeline(song_dir: Path) -> dict:
             "bars": bars, "markers": [{"bar": i, "t": bars[i]["start"], "name": name} for i, name in marks.items()],
             "pickup": len(bars) > 1 and len(bars[0]["beats"]) < full, "version": vs["active"], "versions": vs,
             "first_bar": editlog.first_bar(tempo_log, [len(b["beats"]) for b in bars]),
-            "first_bar_set": editlog.barnum_state(tempo_log) is not None}
+            "first_bar_set": editlog.barnum_state(tempo_log) is not None, **_start(tempo_log, bars)}
+
+
+def _start(tempo_log: dict, bars: list[dict]) -> dict:
+    """Where an outside start signal starts the song (ui/room.py's cue): its bar (index into bars), set by hand or not."""
+    first = editlog.first_bar(tempo_log, [len(b["beats"]) for b in bars])
+    return {"start_bar": editlog.start_bar(tempo_log, [b["start"] for b in bars], first),
+            "start_set": editlog.start_state(tempo_log) is not None}
 
 
 def bar_one(first_bar: int) -> int:
@@ -186,6 +193,7 @@ def song_payload(song_dir: Path) -> dict:
         # the number of bars[0] (core/editlog.py first_bar): bar i is numbered first_bar + i everywhere
         "first_bar": first_bar,
         "first_bar_set": editlog.barnum_state(tempo_log) is not None,
+        **_start(tempo_log, bar_list),
         "tracks": song_tracks(song_dir, bar_list, first_bar, versions),
         "track_kinds": [{"id": k, "name": tracks.KIND_NAME[k]} for k in tracks.KINDS],
         **drums,

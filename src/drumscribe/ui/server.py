@@ -445,15 +445,20 @@ class BarnumOp(BaseModel):
     first: int | None = None  # the number of the song's first bar (absent: back to the default)
 
 
+class StartOp(BaseModel):
+    op: Literal["start"]
+    t: float | None = None  # the bar an outside start signal starts on (absent: back to the default)
+
+
 # one op of POST /edits: the song's own (the tempo log) or a part's; "op" says which model applies. What the edit
 # log stores is checked there (core/editlog.py's validators, which parts register); these say what a request carries
-Op = Annotated[Union[GridOp, MarkerOp, BarnumOp, *drums_api.OPS], Field(discriminator="op")]
+Op = Annotated[Union[GridOp, MarkerOp, BarnumOp, StartOp, *drums_api.OPS], Field(discriminator="op")]
 OP = TypeAdapter(Op)
 
 
 @app.post("/api/songs/{song_id}/edits")
 def add_edit(song_id: str, req: Op):
-    """One op into the song's edit log: the song's own ("grid", "marker", "barnum") here, a part's ops prepared by the part."""
+    """One op into the song's edit log: the song's own ("grid", "marker", "barnum", "start") here, a part's ops prepared by the part."""
     d = _song_dir(song_id)
     _push_op(d, req)
     if req.op in editlog.TEMPO_OPS:
@@ -498,6 +503,8 @@ def _push_op(d: Path, req) -> None:
         op = {"op": "marker", "t": round(req.t, 4), "name": " ".join((req.name or "").split()) or None}
     elif req.op == "barnum":
         op = {"op": "barnum", "first": req.first}
+    elif req.op == "start":
+        op = {"op": "start", "t": None if req.t is None else round(req.t, 4)}
     elif req.op == "grid":
         op = {"op": "grid", "scale": int(req.scale) if float(req.scale).is_integer() else req.scale, "bar_shift": req.bar_shift}
         if req.meter:

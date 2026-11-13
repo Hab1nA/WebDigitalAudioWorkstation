@@ -247,16 +247,93 @@ async def set_state(req: StateReq, request: Request):
     return await _apply(change)
 
 
-# outside signals (a DAW, a foot switch): plain requests, no body needed
-@router.post("/play")
-async def play(request: Request, pos: float | None = None):
+# ------------------------------------------------------------------ outside signals
+# A setlist app, a DAW, a foot switch on the same network: plain POST requests, no body needed, with the room token (?token=) unless sent from this computer. They are passed to the workspace open
+# on this computer (the master page, core/room.js), which plays: it has the audio. Without one, nothing can play (409).
+# POST only: a GET could be sent by any web page open on this computer (an <img> pointing here).
+#
+#   /api/room/cue?song=<name>&bars=2   the song starts: count `bars` bars in (default: the workspace's 预备 setting),
+#                                      then play from the song's start bar (its "start" op; default the bar numbered
+#                                      1). The count-in's first beat is the moment the request arrived, so a DAW that
+#                                      counts in from the same moment comes in together. song: optional (the open
+#                                      song), its id or its title, as the library shows it or close (see find_song)
+#   /api/room/song?song=<name>         open the song and load its audio, ready for a cue (send it when the setlist
+#                                      moves on, so the cue does not wait for loading)
+#   /api/room/play?pos=<s>             play now, from pos (default: where it is), no count-in
+#   /api/room/stop                     stop
+
+
+def _norm(s: str) -> str:
+    """For matching song names: width / case folded, punctuation and spaces dropped, a leading track number dropped."""
+    import re
+    import unicodedata
+
+    s = unicodedata.normalize("NFKC", s).casefold()
+    s = re.sub(r"^\s*\d{1,3}\s*[-._、)]?\s*", "", s)
+    return "".join(c for c in s if c.isalnum())
+
+
+def find_song(name: str) -> str:
+    """The song id for a name an outside app knows the song by: the id itself, else the one song whose title or id is
+    the same once normalized (_norm), else the one that contains it or is contained in it. 404 / 409 otherwise."""
+    from ..core.song import display_title, song_dirs
+    from .common import song_dir
+
+    ids = [d.name for d in song_dirs()]
+    if name in ids:
+        return name
+    key = _norm(name)
+    if not key:
+        raise HTTPException(404, "没有这首歌")
+    names = {i: {_norm(i), _norm(display_title(song_dir(i)))} for i in ids}
+    for pick in (lambda ns: key in ns, lambda ns: any(key in n or (n and n in key) for n in ns)):
+        hits = [i for i, ns in names.items() if pick(ns)]
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            raise HTTPException(409, "名字对得上的歌不止一首：" + "、".join(hits))
+    raise HTTPException(404, f"没有这首歌：{name}")
+
+
+async def _remote(msg: dict) -> dict:
+    """Pass an outside signal to the workspace that plays (the master page); 409 when none is open."""
+    masters = sum(1 for c in ROOM.clients.values() if c.get("master"))
+    if not masters:
+        raise HTTPException(409, "这台电脑上没有打开工作区（浏览器里的 drumscribe 页面），没法播放")
+    msg = {"type": "remote", "at": time.time(), **msg}
+    await ROOM.broadcast(msg)
+    return {"ok": True, **{k: v for k, v in msg.items() if k != "type"}}
+
+
+def _song_arg(song: str | None) -> dict:
+    return {"song": find_song(song)} if song else {}
+
+
+@router.post("/cue")
+async def cue(request: Request, song: str | None = None, bars: int | None = None):
     require_master(request)
-    return await _apply({"playing": True, **({"pos": max(0.0, pos)} if pos is not None else {})})
+    if bars is not None and not 0 <= bars <= 8:
+        raise HTTPException(400, "bars: 0-8")
+    return await _remote({"action": "cue", **_song_arg(song), "bars": bars})
+
+
+@router.post("/song")
+async def open_song(request: Request, song: str):
+    require_master(request)
+    return await _remote({"action": "song", **_song_arg(song)})
+
+
+@router.post("/play")
+async def play(request: Request, pos: float | None = None, song: str | None = None):
+    require_master(request)
+    return await _remote({"action": "play", **_song_arg(song), "pos": None if pos is None else max(0.0, pos)})
 
 
 @router.post("/stop")
 async def stop(request: Request):
+    """Never refused for want of a workspace: with none open nothing plays, and the followers are told so too."""
     require_master(request)
+    await ROOM.broadcast({"type": "remote", "action": "stop", "at": time.time()})
     return await _apply({"playing": False})
 
 

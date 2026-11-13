@@ -23,6 +23,9 @@ drops the redo history of both: exactly one undo stack across the two files.
     {"op": "barnum", "first": n | null}                      the number of the song's first bar (null: the default,
                                                              0 for a pickup, else 1); absolute, the last one wins.
                                                              Every bar number shown or exported follows it (first_bar)
+    {"op": "start", "t": s | null}                           where an outside start signal (ui/room.py's cue) starts
+                                                             the song: the bar line nearest t, after the count-in; null:
+                                                             the default, the bar numbered 1. Kept as a time, as markers
 
 Songs from before versions kept everything in edits.json: reading splits it in memory (nothing is written by
 looking at a song); the first change writes the two logs, after copying edits.json to edits.json.pre-versions.
@@ -221,7 +224,16 @@ def _validate_barnum(op: dict) -> None:
 
 register_op("barnum", _validate_barnum)
 
-TEMPO_OPS = ("grid", "marker", "barnum")  # the song's ops, in the tempo log; the rest are the active version's
+
+def _validate_start(op: dict) -> None:
+    t = op.get("t")
+    if t is not None and (not isinstance(t, (int, float)) or isinstance(t, bool) or not -60 <= t <= 36000):
+        raise ValueError("启动位置要是歌里的一个时间")
+
+
+register_op("start", _validate_start)
+
+TEMPO_OPS = ("grid", "marker", "barnum", "start")  # the song's ops, in the tempo log; the rest are the active version's
 MARKER_NAME_MAX = 16
 
 
@@ -480,6 +492,26 @@ def barnum_state(log: dict) -> int | None:
         if op["op"] == "barnum":
             first = op.get("first")
     return first
+
+
+def start_state(log: dict) -> float | None:
+    """Where an outside start signal starts the song, set by hand (the last "start" op in effect), or None."""
+    t = None
+    for op in log["ops"][: log["head"]]:
+        if op["op"] == "start":
+            t = op.get("t")
+    return t
+
+
+def start_bar(log: dict, bar_starts: list[float], first: int) -> int:
+    """Index (into the song's bars) of the bar an outside start signal starts on: the bar line nearest the time set by
+    hand, else the bar numbered 1 (first: the number of bars[0])."""
+    if not bar_starts:
+        return 0
+    t = start_state(log)
+    if t is None:
+        return min(max(1 - first, 0), len(bar_starts) - 1)
+    return int(np.argmin(np.abs(np.asarray(bar_starts) - t)))
 
 
 def first_bar(log: dict, bar_beats: list[int]) -> int:

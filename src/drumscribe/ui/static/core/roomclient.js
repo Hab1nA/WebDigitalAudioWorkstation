@@ -16,7 +16,7 @@ export function roomPosition(st, serverNow) {
   return t;
 }
 
-export function connectRoom({ role = "follower", token = "", onState, onMembers, onStatus, onSong } = {}) {
+export function connectRoom({ role = "follower", token = "", onState, onMembers, onStatus, onSong, onRemote } = {}) {
   let ws = null, closed = false, retry = 0, timer = null, syncTimer = null, hello = null, lastHeard = 0, pinged = 0;
   const samples = []; // [rtt, offset]
   const room = {
@@ -89,6 +89,8 @@ export function connectRoom({ role = "follower", token = "", onState, onMembers,
         onMembers?.(msg.members, room);
       } else if (msg.type === "song") {
         onSong?.(msg.song, room); // a song's scores changed
+      } else if (msg.type === "remote") {
+        onRemote?.(msg, room); // an outside start / stop signal (ui/room.py), for the master
       }
     };
     sock.onclose = () => {

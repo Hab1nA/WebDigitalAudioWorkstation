@@ -4,7 +4,8 @@
 // The 「房间」 panel shows how to join (address + QR code), who is following, and the band members' own scores for
 // this song (ui/band.py): import a Guitar Pro / MuseScore / MusicXML file, set the bar it starts on, remove it.
 
-import { currentTime, loopActive, playingLoop } from "./audio.js";
+import { currentTime, loopActive, play, playingLoop, prepare, renderTransport, seek, stop } from "./audio.js";
+import { countInBars } from "./countin.js";
 import { icon } from "./icons.js";
 import { editOp } from "./edits.js";
 import { connectRoom } from "./roomclient.js";
@@ -50,6 +51,43 @@ function tick() {
   if (!R.on || S.song?.id !== S.songId) return;
   const v = S.song?.versions?.active || null;
   if (S.songId !== R.last.song || v !== R.last.version || (S.playing && performance.now() - R.last.at > 3000)) send();
+}
+
+// ------------------------------------------------------------------ outside signals (ui/room.py: cue / song / play / stop)
+
+async function openSong(id) {
+  if (id === S.songId && S.song?.id === id) return;
+  const app = await import("./app.js"); // loaded already; imported here, not at the top, as app.js imports this module
+  location.hash = `song=${encodeURIComponent(id)}`;
+  await app.route();
+}
+
+async function onRemote(m, rc) {
+  try {
+    if (m.action === "stop") { stop(); return; }
+    if (m.song) await openSong(m.song);
+    if (!S.song) return;
+    if (m.action === "song") { // ready for the cue: its audio loaded now, not then
+      setStatus(`外部信号：打开「${S.song.title}」`);
+      await prepare(S.rate);
+      return;
+    }
+    if (S.playing || S.pending) stop();
+    if (m.action === "play") {
+      if (m.pos != null) seek(m.pos);
+      play();
+      return;
+    }
+    // cue: from the song's start bar, after the count-in, counted from when the signal arrived
+    const i = Math.min(S.song.start_bar ?? 0, S.song.bars.length - 1), bars = m.bars ?? countInBars();
+    S.loop.on = false;
+    renderTransport();
+    seek(S.song.bars[i]?.start ?? 0);
+    play({ countIn: true, bars, at: m.at, serverNow: () => rc.serverNow() });
+    setStatus(`外部信号：「${S.song.title}」${bars ? `预备 ${bars} 小节后` : ""}从第 ${barNo(i)} 小节进`);
+  } catch (e) {
+    notifyError(`外部信号没执行成：${e.message}`);
+  }
 }
 
 // ------------------------------------------------------------------ the panel
@@ -109,7 +147,23 @@ function renderPanel() {
     ${join}
     <h4>在看谱的人（${fs.length}）</h4><div class="whos">${who}</div>
     <h4>这首歌的声部谱</h4>${rows}
-    ${a?.token ? `<p class="muted tok">其他电脑当 master（或以后接 DAW 的 HTTP 信号）：请求带上 <code>?token=${esc(a.token)}</code></p>` : ""}`;
+    ${cuePanel(a)}
+    ${a?.token ? `<p class="muted tok">其他电脑当 master：请求带上 <code>?token=${esc(a.token)}</code></p>` : ""}`;
+}
+
+// outside start signals: where this song starts, and the request a setlist app sends
+function cuePanel(a) {
+  if (!S.song) return "";
+  const i = S.song.start_bar ?? 0;
+  const origin = a?.join?.[0] ? new URL(a.join[0]).origin : location.origin;
+  const url = `${origin}/api/room/cue?token=${a?.token || ""}&bars=2&song=${encodeURIComponent(S.song.title)}`;
+  return `<h4>外部启动信号</h4>
+    <label>收到信号后，预备拍数完从第 <input type="number" data-a="cuebar" value="${barNo(i)}" step="1"> 小节进</label>
+    ${S.song.start_set ? `<button data-a="cuebar-reset">恢复默认（第 1 小节）</button>` : ""}
+    <p class="muted">预备拍从收到信号的那一刻开始数（请求里的 bars，不写就用演出模式的「预备」设置）。歌单软件放歌的同时发：</p>
+    <div class="url">POST ${esc(url)}</div>
+    <p class="muted">song 写歌名就行（库里的标题，前面的编号、标点、大小写不用一致）；不写 song 就放这里开着的歌。
+      还有 <code>/api/room/song?song=…</code>（先打开、加载好，等信号）和 <code>/api/room/stop</code>。这个页面要一直开着。</p>`;
 }
 
 async function openPanel(force) {
@@ -147,7 +201,7 @@ window.__room = R; // debugging aid
 
 export function initRoom() {
   try { R.on = localStorage.getItem("drumscribe.roomsync") !== "0"; } catch {}
-  R.rc = connectRoom({ role: "master", token: TOKEN,
+  R.rc = connectRoom({ role: "master", token: TOKEN, onRemote,
     onMembers: (m) => { R.members = m; renderButton(); renderPanel(); } });
   window.addEventListener("drumscribe:transport", () => send());
   setInterval(tick, 1000);
@@ -166,6 +220,12 @@ export function initRoom() {
       const n = Math.round(Number(e.target.value));
       if (!Number.isFinite(n)) return;
       try { await bandRequest(`/${fid}/settings`, { start_bar: n - barNo(0) }); } catch (err) { setStatus(`没改成：${err.message}`); }
+    } else if (a === "cuebar") {
+      const n = Math.round(Number(e.target.value)), i = n - barNo(0);
+      const bar = S.song?.bars[i];
+      if (!bar) { setStatus(`没有第 ${n} 小节`); renderPanel(); return; }
+      await editOp({ op: "start", t: bar.start }, `外部启动：从第 ${n} 小节进`);
+      renderPanel();
     } else if (e.target.id === "bandfile" && e.target.files[0]) {
       importBand(e.target.files[0]);
     }
@@ -173,6 +233,7 @@ export function initRoom() {
   el.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "import") $("#bandfile").click();
+    else if (a === "cuebar-reset") { await editOp({ op: "start", t: null }, "外部启动：恢复默认"); renderPanel(); }
     else if (a === "renumber" || a === "renumber-reset") {
       const first = a === "renumber" ? Number(e.target.dataset.first) : null;
       await editOp({ op: "barnum", first }, first === null ? "小节号：恢复默认" : `小节号：第一小节记为 ${first}`);

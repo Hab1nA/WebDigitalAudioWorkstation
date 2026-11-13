@@ -6,6 +6,7 @@ import os
 import unittest
 from unittest import mock
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -92,3 +93,51 @@ class WriteGuard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OutsideSignals(unittest.TestCase):
+    """cue / song / play go to the workspace that plays (the master page); without one they are refused."""
+
+    def setUp(self):
+        self.sent = []
+        self.clients = dict(room.ROOM.clients)
+        room.ROOM.clients.clear()
+
+        async def broadcast(msg):
+            self.sent.append(msg)
+
+        self.patch = mock.patch.object(room.ROOM, "broadcast", broadcast)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        room.ROOM.clients.clear()
+        room.ROOM.clients.update(self.clients)
+
+    def test_no_workspace(self):
+        self.assertEqual(client().post("/api/room/cue").status_code, 409)
+        self.assertEqual(client().post("/api/room/stop").status_code, 200)  # stopping is never refused
+
+    def test_cue(self):
+        room.ROOM.clients[object()] = {"master": True}
+        with mock.patch.object(room, "find_song", lambda n: {"ねえ": "07. 「ねえ、言っちゃうよ。」"}[n]):
+            r = client().post("/api/room/cue?song=ねえ&bars=2")
+        self.assertEqual(r.status_code, 200)
+        m = self.sent[-1]
+        self.assertEqual((m["type"], m["action"], m["song"], m["bars"]), ("remote", "cue", "07. 「ねえ、言っちゃうよ。」", 2))
+        self.assertEqual(client().post("/api/room/cue?bars=20").status_code, 400)
+        self.assertEqual(client(PHONE).post("/api/room/cue").status_code, 403)  # another device: only with the token
+
+    def test_song_names(self):
+        dirs = ["07. 「ねえ、言っちゃうよ。」", "Butter-Fly", "01. Star-mine", "Star"]
+        from pathlib import Path
+
+        with mock.patch("drumscribe.core.song.song_dirs", lambda: [Path(d) for d in dirs]), \
+                mock.patch("drumscribe.core.song.display_title", lambda d: d.name), \
+                mock.patch("drumscribe.ui.common.song_dir", lambda i: Path(i)):
+            for name, want in (("ねえ、言っちゃうよ", dirs[0]), ("07 ねえ", dirs[0]), ("butter fly", dirs[1]),
+                               ("Star-mine", dirs[2]), ("star", dirs[3])):
+                self.assertEqual(room.find_song(name), want, name)
+            with self.assertRaises(HTTPException):
+                room.find_song("没有的歌")
+
