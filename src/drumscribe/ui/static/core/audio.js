@@ -440,6 +440,8 @@ export async function play() {
   A.loop = loopActive() ? { a: S.loop.a, b: S.loop.b } : null;
   A.schedCtx = at;
   A.schedSong = S.pos;
+  A.fresh = true;
+  A.lastClick = null;
   S.playFrom = S.pos;
   S.playing = true;
   redraw(); // wakes the frame loop
@@ -485,6 +487,8 @@ export function seek(t) {
   if (was) play(); else { redraw(); transportChanged(); }
 }
 
+const EARLY = 0.03; // s
+
 // lookahead scheduler for synthesized voices and the metronome, aware of loop wrap-around
 export function schedule() {
   stopAtEnd();
@@ -504,11 +508,15 @@ export function schedule() {
     const sB = s + (end - c) * S.rate;
     const c0 = c, s0 = s;
     const at = (t) => c0 + (t - s0) / S.rate;
-    for (const p of PARTS) p.schedule?.(s, sB, at); // each part's MIDI in song time [s, sB)
-    if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= s && bt < sB) clickAt(at(bt), k === 0); });
-    // after the loop end the song position is exactly the loop start, so its first beat is not skipped
+    // where playback starts or the loop wraps, a beat (or hit) a little before that point still sounds: the start is
+    // rarely exactly on it (a score click, a section's stored time, a beat a few ms before 0 s, a hit played early)
+    const lo = A.fresh ? s - EARLY : s;
+    A.fresh = false;
+    for (const p of PARTS) p.schedule?.(lo, sB, at); // each part's MIDI in song time [lo, sB)
+    if (audible("click")) for (const bar of S.song.bars) bar.beats.forEach((bt, k) => { if (bt >= lo && bt < sB) clickAt(at(bt), k === 0); });
     c = end;
     s = wraps ? lp.a : sB;
+    if (wraps) A.fresh = true;
   }
   A.schedCtx = c;
   A.schedSong = s;
@@ -516,7 +524,11 @@ export function schedule() {
 
 export function clickAt(when, accent) {
   const ctx = S.audio.ctx;
-  if (when < ctx.currentTime) return;
+  if (when < ctx.currentTime - EARLY) return; // a little late (a busy page): still click, at once
+  when = Math.max(when, ctx.currentTime);
+  // one click per moment: at a loop end a hair after a bar line, that bar line and the loop start's both fall there
+  if (Math.abs(when - (S.audio.lastClick ?? -1)) < EARLY) return;
+  S.audio.lastClick = when;
   if (window.__dsDebug) window.__dsDebug.push({ when, accent, song: songTimeAt(when) });
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.frequency.value = accent ? 1760 : 1180;
