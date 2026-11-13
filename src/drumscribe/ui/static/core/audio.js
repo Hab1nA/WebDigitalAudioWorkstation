@@ -2,7 +2,7 @@ import { icon } from "./icons.js";
 import { paneOpening, placeTabs } from "./lower.js";
 import { PARTS } from "./parts.js";
 import { $, api, fmtTime, redraw, S, setStatus, SRC_COLOR, TRACK_NAME, TRACK_TREE, treeParent, viewSec } from "./state.js";
-import { barAt, barIndexAt, resize } from "./timeline.js";
+import { barAt, barIndexAt, barNo, resize } from "./timeline.js";
 import { countIn, countInBars } from "./countin.js";
 import { tourStep } from "./tour.js";
 import { notifyError } from "./ui.js";
@@ -313,6 +313,8 @@ export function toggleLoop() {
 }
 
 export function renderTransport() {
+  const sb = $("#startbar");
+  if (sb && S.song && document.activeElement !== sb) sb.value = String(barNo(S.song.start_bar ?? 0));
   $("#loop").classList.toggle("on", S.loop.on);
   $("#loopinfo").textContent = S.loop.a === null ? "" : `${barAt(S.loop.a + 1e-3)}–${barAt(S.loop.b - 1e-3)}`;
   $("#loopinfo").title = S.loop.a === null ? "在顶部小节栏上拖选一段设置循环范围" : "循环范围（小节）：在小节栏上拖选另设";
@@ -401,6 +403,13 @@ export function stopAtEnd() {
 }
 
 // play / pause by hand (the button, space): in 演出 the metronome counts in first (countin.js)
+// the song's start bar (起点, the "start" op): where everyone comes in, after the count-in; in 演出 the playhead
+// waits there. Its bar line can be a hair before 0 s
+export function startPoint() {
+  const b = S.song?.bars?.[S.song.start_bar ?? 0];
+  return b ? Math.max(0, b.start) : 0;
+}
+
 export function togglePlay() { (S.playing || S.pending) ? stop() : play({ countIn: true }); }
 
 // end of the song on the timeline: the longest decoded track (they all share the audio's time origin)
@@ -442,7 +451,11 @@ export async function play(opts = {}) {
   // a cue's count-in starts when the signal arrived (opts.at, server time): what loading took is skipped
   const late = opts.at != null ? Math.max(0, opts.serverNow() + (at - A.ctx.currentTime) - opts.at) : 0;
   const startPos = (ci ? ci.from : S.pos) + late * rate;
-  const lead = Math.max(0, (S.pos - startPos) / rate), off = Math.max(S.pos, startPos);
+  // from the song's start bar (起点) the count-in is a pre-roll: the recording before it plays (a pickup is heard);
+  // from anywhere else it is silent, the audio comes in at S.pos
+  if (ci) ci.preroll = Math.abs(S.pos - startPoint()) < EARLY;
+  const audioFrom = ci?.preroll ? Math.max(0, startPos) : Math.max(S.pos, startPos);
+  const lead = Math.max(0, (audioFrom - startPos) / rate), off = audioFrom;
   for (const [id, buf] of bufs) {
     const node = A.ctx.createBufferSource();
     node.buffer = buf;
@@ -520,12 +533,14 @@ export function schedule() {
   let c = A.schedCtx, s = A.schedSong;
   for (let guard = 0; c < c1 - 1e-9 && guard < 64; guard++) {
     const ci = A.countIn;
-    if (ci && s < ci.until - 1e-9) { // counting in: its clicks only (heard even with the metronome off), no notes
+    if (ci && s < ci.until - 1e-9) { // counting in: its clicks (heard even with the metronome off); notes in a pre-roll
       const end = Math.min(c1, c + (ci.until - s) / S.rate), sB = s + (end - c) * S.rate, c0 = c, s0 = s;
       // a cue starts a little after its signal (the start's own lead, the network): its first beats still sound,
       // at once, rather than the count losing its "1"
       const lo = A.fresh ? s - COUNT_LATE * S.rate : s;
       A.fresh = false;
+      // (up to just before the start: the start's own segment takes the notes from there, as any start does)
+      if (ci.preroll) for (const p of PARTS) p.schedule?.(Math.max(s, 0), Math.min(sB, ci.until - EARLY), (t) => c0 + (t - s0) / S.rate);
       for (const b of ci.beats) if (b.t >= lo && b.t < sB) clickAt(c0 + (b.t - s0) / S.rate, b.n === 1, countGain(), COUNT_LATE);
       c = end;
       s = sB;

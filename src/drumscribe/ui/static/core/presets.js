@@ -1,4 +1,4 @@
-import { toggleConsole } from "./audio.js";
+import { seek, startPoint, toggleConsole } from "./audio.js";
 import { PARTS } from "./parts.js";
 import { setScorePage, toggleScore } from "./score.js";
 import { $, S } from "./state.js";
@@ -37,6 +37,7 @@ export function applyPreset(name) {
   buildLanes();
   applying = false;
   S.preset = name;
+  if (name === "perform" && S.song && !S.playing && !S.pending) seek(startPoint()); // ready at the start bar (起点)
   renderPresets();
 }
 

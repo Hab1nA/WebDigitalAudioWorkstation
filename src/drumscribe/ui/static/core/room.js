@@ -158,7 +158,7 @@ function cuePanel(a) {
   const origin = a?.join?.[0] ? new URL(a.join[0]).origin : location.origin;
   const url = `${origin}/api/room/cue?token=${a?.token || ""}&bars=2&song=${encodeURIComponent(S.song.title)}`;
   return `<h4>外部启动信号</h4>
-    <label>收到信号后，预备拍数完从第 <input type="number" data-a="cuebar" value="${barNo(i)}" step="1"> 小节进</label>
+    <label>起点：收到信号后，预备拍数完从第 <input type="number" data-a="cuebar" value="${barNo(i)}" step="1"> 小节进（和演出模式的「起点」是同一个）</label>
     ${S.song.start_set ? `<button data-a="cuebar-reset">恢复默认（第 1 小节）</button>` : ""}
     <p class="muted">预备拍从收到信号的那一刻开始数（请求里的 bars，不写就用演出模式的「预备」设置）。歌单软件放歌的同时发：</p>
     <div class="url">POST ${esc(url)}</div>
@@ -224,7 +224,7 @@ export function initRoom() {
       const n = Math.round(Number(e.target.value)), i = n - barNo(0);
       const bar = S.song?.bars[i];
       if (!bar) { setStatus(`没有第 ${n} 小节`); renderPanel(); return; }
-      await editOp({ op: "start", t: bar.start }, `外部启动：从第 ${n} 小节进`);
+      await editOp({ op: "start", t: bar.start }, `起点：第 ${n} 小节`);
       renderPanel();
     } else if (e.target.id === "bandfile" && e.target.files[0]) {
       importBand(e.target.files[0]);
@@ -233,7 +233,7 @@ export function initRoom() {
   el.addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "import") $("#bandfile").click();
-    else if (a === "cuebar-reset") { await editOp({ op: "start", t: null }, "外部启动：恢复默认"); renderPanel(); }
+    else if (a === "cuebar-reset") { await editOp({ op: "start", t: null }, "起点：恢复默认"); renderPanel(); }
     else if (a === "renumber" || a === "renumber-reset") {
       const first = a === "renumber" ? Number(e.target.dataset.first) : null;
       await editOp({ op: "barnum", first }, first === null ? "小节号：恢复默认" : `小节号：第一小节记为 ${first}`);

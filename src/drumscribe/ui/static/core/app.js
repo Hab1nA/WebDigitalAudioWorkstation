@@ -1,6 +1,6 @@
-import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
+import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, startPoint, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
 import { countInBars, setCountInBars } from "./countin.js";
-import { redoEdit, undoEdit } from "./edits.js";
+import { editOp, redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
 import { renderIcons } from "./icons.js";
 import { lowerPref, placeTabs, registerPane } from "./lower.js";
@@ -11,7 +11,7 @@ import { initRoom, roomSongChanged } from "./room.js";
 import { initScore, loadScore, scoreOpen, setScorePage, toggleScore } from "./score.js";
 import { initOverview } from "./sections.js";
 import { $, api, getJSON, redraw, S, setStatus, tOf, viewSec } from "./state.js";
-import { buildLanes, resize, wake } from "./timeline.js";
+import { barNo, buildLanes, resize, wake } from "./timeline.js";
 import { showTour } from "./tour.js";
 import { addCommands, initPlatformKeys, notifyError, openPalette } from "./ui.js";
 import { live, on } from "./events.js";
@@ -26,6 +26,19 @@ export async function loadPeaks(src) {
   if (song !== S.songId) return; // the user switched songs meanwhile
   S.peaks[src] = pk;
   redraw();
+}
+
+// |< and Home: the loop start; else, in 演出, the song's start bar (起点); else 0 s
+const homePos = () => (S.loop.on && S.loop.a !== null ? S.loop.a : S.preset === "perform" ? startPoint() : 0);
+
+// 演出's 「起点」 box: the song's start bar, by its number (an edit: one step to undo, shared by every version)
+async function setStartBar(input) {
+  const n = Math.round(Number(input.value)), bar = S.song?.bars[n - barNo(0)];
+  input.blur();
+  if (!bar) { setStatus(`没有第 ${n} 小节`); renderTransport(); return; }
+  await editOp({ op: "start", t: bar.start }, `起点：第 ${n} 小节`);
+  if (!S.playing) seek(startPoint());
+  renderTransport();
 }
 
 export async function loadSong(id, { keepView = false } = {}) {
@@ -52,7 +65,7 @@ export async function loadSong(id, { keepView = false } = {}) {
   S.scoreTrack = null; // another song's tracks: the score panel picks by instrument again
   S.loop = { on: false, a: null, b: null };
   for (const p of PARTS) await p.onLoad?.(); // a part's own data for the song (drums: templates, samples, editor)
-  S.pos = 0;
+  S.pos = S.preset === "perform" ? startPoint() : 0; // 演出: waiting at the start bar
   S.t0 = 0;
   if (keepView) Object.assign(S, view); // refreshed after an import step: stay where the user was
   buildLanes();
@@ -132,7 +145,7 @@ export function init() {
   renderIcons();
   $("#play").onclick = () => togglePlay();
   $("#stop").onclick = () => { stop(); seek(S.playFrom); };
-  $("#to-start").onclick = () => seek(S.loop.on && S.loop.a !== null ? S.loop.a : 0);
+  $("#to-start").onclick = () => seek(homePos());
   $("#loop").onclick = () => toggleLoop();
   $("#console-toggle").onclick = () => toggleConsole();
   initScore();
@@ -156,6 +169,7 @@ export function init() {
   $("#click").onclick = () => { const c = S.mix.click; c.mute = !c.mute; applyMixer(); };
   $("#countin").value = String(countInBars());
   $("#countin").onchange = (e) => { setCountInBars(Number(e.target.value)); e.target.blur(); };
+  $("#startbar").onchange = (e) => setStartBar(e.target);
   // keep horizontal trackpad swipes from turning into browser back / forward
   window.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault(); }, { passive: false });
   $("#zoom-in").onclick = () => zoom(1.5, (S.lanes[0]?.canvas.clientWidth || 800) / 2);
@@ -206,7 +220,7 @@ export function init() {
     if (e.code === "Space") { e.preventDefault(); if (!e.repeat) togglePlay(); }
     else if (e.key === "+" || e.key === "=") zoom(1.5, viewSec() * S.pps / 2);
     else if (e.key === "-") zoom(1 / 1.5, viewSec() * S.pps / 2);
-    else if (e.key === "Home") seek(0);
+    else if (e.key === "Home") seek(homePos());
     else if (e.key === "l" || e.key === "L") toggleLoop();
     else if (e.key === "x" || e.key === "X") toggleConsole();
     else if (e.key === "s" || e.key === "S") e.shiftKey ? setScorePage(!S.scorePage) : toggleScore();

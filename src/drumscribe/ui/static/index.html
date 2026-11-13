@@ -35,6 +35,7 @@
       <button id="click" title="节拍器（C）：按识别出的网格打拍，每小节第一拍重音"><i data-ic="metronome"></i><span class="txt"> 节拍器</span></button>
       <label id="countin-pick" class="speed" title="预备拍（演出时）：按播放后节拍器先数几小节再进歌（节拍器关着也响）；从小节中间开始时，数完整小节后再数到开始的那一拍">
         <select id="countin"><option value="0">预备 关</option><option value="1">预备 1 小节</option><option value="2">预备 2 小节</option></select></label>
+      <label id="startpick" class="speed" title="起点（每首歌一个，可以撤销）：大家一起进的那个小节。演出时播放头停在这里，按播放先数预备拍再从这里进；它前面的录音在预备拍里照常放（弱起会响）。|< 和 Home 回到这里">起点 第 <input id="startbar" type="number" step="1"> 小节</label>
       <label class="speed" title="变速不变调（[ 和 ] 每次 5%）。每个速度第一次使用时要处理 15–20 秒，之后即时">
         <select id="rate">
           <option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option>
