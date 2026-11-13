@@ -7,16 +7,19 @@
 export const COUNT_IN_KEY = "drumscribe.countin";
 const EARLY = 0.03; // s: a start this close after a beat counts as on it (as the metronome's start, audio.js)
 
-// song: {bars: [{beats}], pickup, grid: {beats_per_bar}}; p: the start (song seconds); bars: whole bars to count.
+// song: {bars: [{beats}], pickup?, grid: {beats_per_bar}}; p: the start (song seconds); bars: whole bars to count.
 // Returns null (nothing to count) or {from, until: p, beats: [{t, n}]}: n is the beat's number in its bar (1 = bar
 // line, accented); from is the first beat's time (may be before 0 s).
 export function countIn(song, p, bars) {
   const sb = song?.bars || [];
   if (!(bars > 0) || !sb.length) return null;
   const bpb = song.grid?.beats_per_bar || 4;
+  // a pickup: a first bar shorter than the others (the workspace's song data has no "pickup" flag; the follow view's
+  // does) — its first beat is not a bar line
+  const pickup = song.pickup ?? (sb.length > 1 && sb[0].beats.length < bpb);
   const real = [];
   sb.forEach((bar, i) => bar.beats.forEach((t, k) => {
-    if (!real.length || t > real[real.length - 1].t + 1e-6) real.push({ t, line: k === 0 && !(i === 0 && song.pickup) });
+    if (!real.length || t > real[real.length - 1].t + 1e-6) real.push({ t, line: k === 0 && !(i === 0 && pickup) });
   }));
   if (real.length < 2) return null;
   const firstLine = real.findIndex((b) => b.line);

@@ -58,3 +58,13 @@ test('off, or after the last beat: nothing to count', () => {
   assert.equal(context.countIn(song(0, 8), 2, 0), null);
   assert.equal(context.countIn(song(0, 8), 99, 1), null);
 });
+
+test('a pickup is found by its length when the song data has no pickup flag (the workspace\'s)', () => {
+  // 一体いつから: a 1-beat pickup, start bar = the second full bar, 2 bars of count-in: 8 beats, the pickup is the 4th
+  const s = song(0.5, 8, 1);
+  delete s.pickup;
+  const r = countIn(s, 2.5, 2);
+  assert.deepEqual(ts(r), [-1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2]);
+  assert.equal(ns(r), '12341234');
+});
+
