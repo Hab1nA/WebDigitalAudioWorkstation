@@ -184,6 +184,13 @@ class BandTest(unittest.TestCase):
                           '<note><notations><slur type="start"/></notations></note></measure></part></score-partwise>')
         assert musicxml.drop_tab_slurs(r) == 0 and len(list(r.iter("slur"))) == 1  # tablature only: kept
 
+    def test_drop_chord_beams(self):
+        note = lambda chord, beam: f"<note>{'<chord/>' if chord else ''}<beam number='1'>{beam}</beam></note>"  # noqa: E731
+        r = ET.fromstring("<score-partwise><part id='P1'><measure>" + note(False, "begin") + note(True, "begin")
+                          + note(False, "end") + note(True, "end") + "</measure></part></score-partwise>")
+        assert musicxml.drop_chord_beams(r) == 2
+        assert [n.findtext("beam") for n in r.iter("note")] == ["begin", None, "end", None]  # a chord's first note keeps it
+
     def test_import_records_its_steps_and_reads_old_sources(self):
         import tempfile
         from pathlib import Path
@@ -193,7 +200,7 @@ class BandTest(unittest.TestCase):
             up = d / "up.musicxml"
             musicxml.write(score(["", FWD, BACK, ""]), up)
             meta = sources.import_file(d, up, "Bass.musicxml")
-            assert [s["step"] for s in meta["steps"]] == ["convert", "unroll", "tidy_dynamics", "drop_tab_slurs"]
+            assert [s["step"] for s in meta["steps"]] == ["convert", "unroll", "tidy_dynamics", "drop_tab_slurs", "drop_chord_beams"]
             assert meta["steps"][1] == {"step": "unroll", "from": 4, "to": 6, "changed": True}
             assert (d / "sources" / meta["id"] / "linear.musicxml").exists() and not up.exists()
             # a source from before sources/ (band/<id>/, an older build): found where it is, rebuilt on reading

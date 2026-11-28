@@ -40,7 +40,7 @@ MUSESCORE_EXT = (".gp", ".gpx", ".gp3", ".gp4", ".gp5", ".gtp", ".mscz", ".mscx"
 XML_EXT = (".musicxml", ".xml", ".mxl")
 EXT = MUSESCORE_EXT + XML_EXT
 ET_ERRORS = (musicxml.ET.ParseError, KeyError, StopIteration)
-BUILD = 5  # how linear.musicxml and notes.json are made (build()); a source built by an older version is built again
+BUILD = 6  # how linear.musicxml and notes.json are made (build()); a source built by an older version is built again
 
 
 class NotFound(LookupError):
@@ -228,6 +228,7 @@ def build(f: Path) -> dict:
         steps.append({"step": "fill_empty_bars", "bars": empty})
     steps.append({"step": "tidy_dynamics", "removed": musicxml.tidy_dynamics(linear)})
     steps.append({"step": "drop_tab_slurs", "removed": musicxml.drop_tab_slurs(linear)})
+    steps.append({"step": "drop_chord_beams", "removed": musicxml.drop_chord_beams(linear)})
     musicxml.write(linear, f / "linear.musicxml")
     tmp = f / (NOTES + ".tmp")
     tmp.write_text(json.dumps({p.get("id"): musicxml.notes(p) for p in linear.findall("part")}))

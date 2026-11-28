@@ -430,6 +430,21 @@ def drop_tab_slurs(root: ET.Element) -> int:
     return removed
 
 
+def drop_chord_beams(root: ET.Element) -> int:
+    """Beams on the other notes of a chord (Guitar Pro exports repeat the chord's first note's <beam> on every note
+    of it). MusicXML reads a chord's beam from its first note; Verovio takes each repeated "begin" as a beam of its
+    own and loses count of the bar's time (a guitar part's bars of beamed chords came out 1.5 quarters long, so the
+    follow view's cursor ran ahead of the music)."""
+    removed = 0
+    for note in root.iter("note"):
+        if note.find("chord") is None:
+            continue
+        for b in note.findall("beam"):
+            note.remove(b)
+            removed += 1
+    return removed
+
+
 # ------------------------------------------------------------------ the notes of a part
 
 _STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
