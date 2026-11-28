@@ -101,6 +101,21 @@ export function drawNoteheadMarks(root = "#scoresvg") {
   }
 }
 
+// a bar's extent: its first staff's lines, all of them. A tab staff's string lines are drawn in pieces, broken where
+// a fret number sits on them, so the first line alone can be a few pixels wide (the cursor then ran back to the
+// bar's start before its end). { left, right, top, bottom } in page pixels, or null for a bar without staff lines
+export function staffBox(measure) {
+  const staff = measure?.querySelector(":scope > g.staff");
+  let box = null;
+  for (const p of staff ? staff.querySelectorAll(":scope > path") : []) {
+    const r = p.getBoundingClientRect();
+    box = box ? { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right), top: Math.min(box.top, r.top),
+                  bottom: Math.max(box.bottom, r.bottom) }
+      : { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  }
+  return box;
+}
+
 export function interp(xs, ys, x) {
   // piecewise linear, clamped; xs ascending
   if (!xs.length) return 0;

@@ -5,7 +5,7 @@ import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, TRACK_NAME, viewSec } from "./state.js";
 import { loopSection, sectionColor, sections } from "./sections.js";
 import { barAt, barIndexAt, barNo, buildLanes, resize } from "./timeline.js";
-import { drawNoteheadMarks, fixNotehead, interp, loadVerovio, prepareScoreXml } from "./engrave.js";
+import { drawNoteheadMarks, fixNotehead, interp, loadVerovio, prepareScoreXml, staffBox } from "./engrave.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
 // The active version's score as MusicXML (or, for a version imported from MuseScore, the original score, read-only),
@@ -209,7 +209,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
       const el = document.getElementById(e.measureOn);
       // a bar's extent = its staff lines (the measure group's own box can reach far outside the bar); its height =
       // its row (system), so the highlight and the cursor cover the row's notes above and below the staff
-      const r = el?.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
+      const r = staffBox(el);
       const sys = el?.closest("g.system")?.getBoundingClientRect() || r;
       // bar number: the timeline's (barNo), for both scores. The transcription has one measure per grid bar; an
       // imported score's measure is numbered by the grid bar its first beat falls in (the import aligned it beat by

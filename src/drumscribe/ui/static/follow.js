@@ -7,7 +7,7 @@
 // timemap gives the bar and the x of that quarter, as in the workspace's score panel (core/score.js).
 
 import { connectRoom } from "./core/roomclient.js";
-import { drawNoteheadMarks, fixNotehead, interp, prepareScoreXml } from "./core/engrave.js";
+import { drawNoteheadMarks, fixNotehead, interp, prepareScoreXml, staffBox } from "./core/engrave.js";
 import { esc } from "./core/api.js";
 
 const $ = (s) => document.querySelector(s);
@@ -295,7 +295,7 @@ function place(sc, { pages, timemap: tm }) {
   // every bar of the engraving, in order. The timemap only names a bar where something starts in it, so a bar held
   // over from the one before (a tied whole note, common in bass parts) gets its start from its neighbours
   for (const el of svg.querySelectorAll("g.measure")) {
-    const r = el.querySelector(":scope > g.staff > path")?.getBoundingClientRect();
+    const r = staffBox(el);
     if (!r) continue;
     const sys = el.closest("g.system")?.getBoundingClientRect() || r;
     ms.push({ q: measureQ.get(el.id) ?? null, left: r.left - ir.left, rowLeft: Math.min(r.left, sys.left) - ir.left,
