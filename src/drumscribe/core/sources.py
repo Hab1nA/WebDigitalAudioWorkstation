@@ -8,7 +8,8 @@ still a score that can be shown.
                                                the export's clutter tidied away (core/musicxml.py)
                              /notes.json       each part's notes, for its track's lane
                              /meta.json        name, parts, measure lengths, where it sits on the song's bars, and
-                                               "steps": what the import did to the file, in order
+                                               "steps": what the import did to the file, in order; "drop_chords":
+                                               its chord symbols left out (asked for per score)
 
 Sources imported before there were tracks are in work/<song>/band/<sid>/, read where they are.
 
@@ -229,14 +230,17 @@ def build(f: Path) -> dict:
     steps.append({"step": "tidy_dynamics", "removed": musicxml.tidy_dynamics(linear)})
     steps.append({"step": "drop_tab_slurs", "removed": musicxml.drop_tab_slurs(linear)})
     steps.append({"step": "drop_chord_beams", "removed": musicxml.drop_chord_beams(linear)})
+    try:
+        old = _meta(f)
+    except (OSError, ValueError):
+        old = {}
+    if old.get("drop_chords"):
+        steps.append({"step": "drop_chord_symbols", "removed": musicxml.drop_chord_symbols(linear)})
     musicxml.write(linear, f / "linear.musicxml")
     tmp = f / (NOTES + ".tmp")
     tmp.write_text(json.dumps({p.get("id"): musicxml.notes(p) for p in linear.findall("part")}))
     tmp.replace(f / NOTES)
-    try:
-        before = [s for s in _meta(f).get("steps", []) if s.get("step") == "convert"]
-    except (OSError, ValueError):
-        before = []
+    before = [s for s in old.get("steps", []) if s.get("step") == "convert"]
     return {"build": BUILD, "parts": parts, "measures": [{"length": round(m.length, 4), "time_q": round(m.time_q, 4)} for m in ms],
             "pickup": musicxml.pickup(ms), "source_measures": src_n, "unrolled": order != list(range(src_n)),
             "steps": before + steps}
@@ -273,6 +277,18 @@ def set_label(d: Path, sid: str, label: str) -> None:
     meta = _meta(f)
     meta["label"] = " ".join(label.split())[:60] or meta["file"]
     _save_meta(f, meta)
+
+
+def set_drop_chords(d: Path, sid: str, drop: bool) -> dict:
+    """Leave the score's chord symbols out of what is shown (musicxml.drop_chord_symbols), or put them back. The
+    shown score is made again; the uploaded file is not touched."""
+    f = source_dir(d, sid)
+    meta = _meta(f)
+    meta["drop_chords"] = bool(drop)
+    _save_meta(f, meta)
+    meta.update(build(f))
+    _save_meta(f, meta)
+    return meta
 
 
 def set_align(d: Path, sid: str, align: list[dict]) -> None:

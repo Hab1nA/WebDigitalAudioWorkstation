@@ -191,6 +191,13 @@ class BandTest(unittest.TestCase):
         assert musicxml.drop_chord_beams(r) == 2
         assert [n.findtext("beam") for n in r.iter("note")] == ["begin", None, "end", None]  # a chord's first note keeps it
 
+    def test_drop_chord_symbols(self):
+        words = lambda w: f"<direction><direction-type><words>{w}</words></direction-type></direction>"  # noqa: E731
+        r = ET.fromstring("<score-partwise><part id='P1'><measure><harmony><root><root-step>F</root-step></root></harmony>"
+                          + "".join(map(words, ["F#", "Bbm7", "G/B", "Clean", "Overdrive &amp; Wah"])) + "<note/></measure></part></score-partwise>")
+        assert musicxml.drop_chord_symbols(r) == 4
+        assert [w.text for w in r.iter("words")] == ["Clean", "Overdrive & Wah"] and r.find(".//harmony") is None
+
     def test_import_records_its_steps_and_reads_old_sources(self):
         import tempfile
         from pathlib import Path

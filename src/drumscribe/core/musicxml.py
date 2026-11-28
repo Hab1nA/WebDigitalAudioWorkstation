@@ -445,6 +445,28 @@ def drop_chord_beams(root: ET.Element) -> int:
     return removed
 
 
+_CHORD_NAME = re.compile(r"[A-G][#b♯♭]?(maj|min|dim|aug|sus|add|m|M)?\d*(\([^)]*\))?(/[A-G][#b♯♭]?)?")
+
+
+def drop_chord_symbols(root: ET.Element) -> int:
+    """Chord symbols: <harmony> elements, and directions that are only a chord name written as text ("F#", "Bbm7",
+    "G/B"). For a player who reads the notes and finds them clutter (asked for per score: sources.py "drop_chords")."""
+    removed = 0
+    for parent in root.iter("measure"):
+        for el in list(parent):
+            if el.tag == "harmony":
+                parent.remove(el)
+                removed += 1
+            elif el.tag == "direction":
+                kinds = el.findall("direction-type")
+                texts = [w.text or "" for k in kinds for w in k]
+                if (len(kinds) == 1 and len(kinds[0]) and all(w.tag == "words" for w in kinds[0])
+                        and all(_CHORD_NAME.fullmatch(t.strip()) for t in texts)):
+                    parent.remove(el)
+                    removed += 1
+    return removed
+
+
 # ------------------------------------------------------------------ the notes of a part
 
 _STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
