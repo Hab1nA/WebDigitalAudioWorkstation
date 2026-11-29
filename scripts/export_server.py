@@ -1,6 +1,8 @@
 """Export what a small server needs to show some songs, read-only, on the internet:
 
     python scripts/export_server.py ["1205-M0[1-7]*" …]   ->  python-export/server-<date>/{drumscribe/, library/}
+    python scripts/export_server.py --code-only            ->  python-export/server-<date>/drumscribe/ only (a new
+                                                               version of the program; the library on the server stays)
 
 drumscribe/  the viewer only: src/drumscribe from this checkout as it is now (uncommitted changes too; not dev/), with
              a pyproject.toml of what the viewer imports (no torch, no separation or transcription models: nothing
@@ -271,13 +273,17 @@ SetEnvIf Request_URI "^/band/api/events" no-gzip=1
 
 
 def main() -> None:
-    patterns = sys.argv[1:] or DEFAULT_SONGS
+    code_only = "--code-only" in sys.argv[1:]
+    patterns = [a for a in sys.argv[1:] if a != "--code-only"] or DEFAULT_SONGS
     day = datetime.date.today().isoformat()
     n, root = 1, CHECKOUT / "python-export" / f"server-{day}"
     while root.exists():
         n += 1
         root = CHECKOUT / "python-export" / f"server-{day}-{n}"
     export_code(root / "drumscribe")
+    if code_only:  # a new version of the program for a library already on the server
+        log(f"\n{root / 'drumscribe'}")
+        return
     titles = export_library(patterns, root / "library")
     log(f"\n{root}")
     for t in titles:
