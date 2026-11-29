@@ -22,7 +22,7 @@ export const live = () => source?.readyState === EventSource.OPEN;
 
 function connect() {
   if (source || typeof EventSource === "undefined") return;
-  source = new EventSource("/api/events");
+  source = new EventSource("api/events");
   source.onopen = () => {
     if (opened) emit("reconnect", {});
     opened = true;

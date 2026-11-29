@@ -25,6 +25,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import audiofile
+
 STEPS_JSON = "steps.json"
 
 
@@ -149,9 +151,9 @@ def _legacy(song_dir: Path) -> dict:
     tr_files = [p for p in tr_files if not p.name.startswith("transcription.revised")]
     done: dict[str, bool] = {
         "beats": (song_dir / "beats.json").exists() or bool(tr_files),
-        "stems": any(song_dir.glob("drums*.wav")),
+        "stems": bool(audiofile.glob(song_dir, "drums*")),
         "drums": bool(tr_files),
-        "drumsep": len(list((song_dir / "drumsep").glob("*.wav"))) >= 6,
+        "drumsep": len(audiofile.glob(song_dir / "drumsep")) >= 6,
     }
     done["fine"] = done["drums"] and done["drumsep"] and _has_fine(
         song_dir / f"transcription.{tag}.json" if (song_dir / f"transcription.{tag}.json").exists() else tr_files[0])

@@ -24,8 +24,22 @@ export const TOKEN = (() => {
 // a URL the browser loads by itself (an <img>): the token goes in the query
 export const withToken = (url) => (TOKEN ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(TOKEN)}` : url);
 
+// The server was started with --read-only (ui/access.py; /api/config says so): a write is refused here, with the
+// server's own reason, before it is sent. What still writes: signing in / out, the room's playback (its master only)
+let readOnly = false;
+export const setReadOnly = (v) => { readOnly = !!v; };
+export const isReadOnly = () => readOnly;
+export const READ_ONLY_MSG = "只读模式：这里只能看和听，不能修改";
+const READ_ONLY_OK = /^\/api\/(login|logout|room\/)/;
+
 // opts: method (GET), json (sent as the JSON body), body (a file, sent as it is), raw (the Response, not its JSON)
 export async function request(url, { method = "GET", json, body, raw = false } = {}) {
+  if (readOnly && method !== "GET" && !READ_ONLY_OK.test(url)) {
+    const err = new Error(READ_ONLY_MSG);
+    err.status = 403;
+    err.readOnly = true;
+    throw err;
+  }
   const headers = {};
   if (TOKEN) headers["X-Room-Token"] = TOKEN;
   if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
@@ -34,6 +48,9 @@ export async function request(url, { method = "GET", json, body, raw = false } =
     r = await fetch(url, { method, headers, body });
   } catch {
     throw new Error("连不上服务器");
+  }
+  if (r.status === 401) { // --login: signed out (the cookie expired, or the name was taken off): sign in again
+    location.href = `login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
   }
   if (!r.ok) {
     // detail: the server's message; a list for a request that does not fit its model (FastAPI's 422)

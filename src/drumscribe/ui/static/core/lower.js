@@ -25,5 +25,8 @@ export function placeTabs(save = true) {
 
 // the pane to open with a song: the last one (the editor the first time)
 export function lowerPref() {
-  try { return localStorage.getItem("drumscribe.lower") ?? "editor"; } catch { return "editor"; }
+  let v = "editor";
+  try { v = localStorage.getItem("drumscribe.lower") ?? "editor"; } catch {}
+  // read-only (ui/access.py): nothing to edit, the score instead
+  return v === "editor" && document.body.classList.contains("readonly") ? "score" : v;
 }

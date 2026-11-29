@@ -71,6 +71,7 @@ function enqueue(request, msg, what = "操作") {
       // that can be made again (an edit batch keeps its ops) gets a retry button; it goes after anything queued since
       if (song !== S.songId) return;
       setStatus("");
+      if (err.readOnly) { setStatus(err.message); return; } // --read-only: nothing to retry, nothing to keep on screen
       const retry = typeof request === "function"
         ? [{ label: "重试", run: () => { if (song === S.songId) enqueue(request, msg, what); } }] : [];
       notifyError(`${typeof what === "function" ? what() : what}没有保存：${err.message}`, { actions: retry });

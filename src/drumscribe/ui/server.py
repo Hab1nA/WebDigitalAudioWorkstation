@@ -18,7 +18,6 @@ from pathlib import Path
 
 import librosa
 import numpy as np
-import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
@@ -32,10 +31,10 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from ..core import editlog, ingest, paths, steps
+from ..core import audiofile, editlog, ingest, paths, steps
 from ..core import song as core_song
 from ..parts.drums import api as drums_api
-from . import band, data, events, jobs, room
+from . import access, band, data, events, jobs, room
 from .common import cache as _cache, file_lock, song_dir as _song_dir, stretched as _stretched, write_atomic
 
 STATIC = Path(__file__).parent / "static"
@@ -51,12 +50,13 @@ async def _lifespan(_app):
     problem = paths.check_library(paths.WORK)  # never mkdir a library on a disconnected drive
     if problem:
         print(f"曲目库不可用：{problem}", flush=True)
-    else:
+    run_jobs = not problem and not access.read_only()  # --read-only: nothing is processed either
+    if run_jobs:
         jobs.start()
     try:
         yield
     finally:
-        if not problem:
+        if run_jobs:
             jobs.stop()
 
 
@@ -89,7 +89,10 @@ class _RemoteReadOnly:
             await self.app(scope, receive, send)
             return
         request = Request(scope)
-        if not room.is_master(request):
+        if request.url.path in ("/api/login", "/api/logout"):  # the sign-in form (access.py)
+            await self.app(scope, receive, send)
+            return
+        if not (room.is_master(request) or access.may_write(request)):
             host = request.client.host if request.client else ""
             detail = ("拒绝了来自其他网页的修改请求" if host in room.LOOPBACK
                       else "其他设备只能看谱：修改要在运行服务的电脑上做（或用房间 token）")
@@ -109,6 +112,8 @@ class _RemoteReadOnly:
 
 
 app.add_middleware(_RemoteReadOnly)
+app.add_middleware(access.Gate)  # --login / --read-only (access.py): outside the write guard, inside the host check
+access.install(app)
 
 
 def _announce(request: Request) -> None:
@@ -145,6 +150,7 @@ class _HostGuard:
 
 
 app.add_middleware(_HostGuard)
+app.add_middleware(access.BasePath)  # --base-path: outermost, so every check sees the path without the prefix
 
 
 @app.get("/follow")
@@ -368,7 +374,7 @@ def peaks(song_id: str, src: str):
     cache = _cache(song_id) / f"peaks.v2.{src}.bin"
     with file_lock(cache):
         if not cache.exists() or cache.stat().st_mtime < path.stat().st_mtime:
-            y, sr = sf.read(path, dtype="float32", always_2d=True)
+            y, sr = audiofile.read(path, dtype="float32", always_2d=True)
             write_atomic(cache, waveform_peaks(y.mean(1), sr).tobytes())
     return Response(cache.read_bytes(), media_type="application/octet-stream")
 
@@ -574,7 +580,10 @@ def redo_edit(song_id: str):
 def config(request: Request):
     # local: the page runs on this computer (it may show a file in Finder); not for a master elsewhere with the token
     return {"peaks_per_sec": PEAKS_PER_SEC, "spec_fps": SPEC_FPS, "spec_tile_sec": SPEC_TILE_SEC, "spec_bins": SPEC_BINS,
-            "spec_fmin": 30, "spec_fmax": 15000, "local": room.from_this_computer(request)}
+            "spec_fmin": 30, "spec_fmax": 15000, "local": room.from_this_computer(request),
+            # access.py: nobody may change anything (the page hides what edits); who is signed in (a 退出 button)
+            "read_only": access.read_only(), "user": access.who(request), "room": access.room_enabled(),
+            "can_edit": not access.read_only() and (room.is_master(request) or access.may_write(request))}
 
 
 class RevealReq(BaseModel):

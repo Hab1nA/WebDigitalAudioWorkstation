@@ -3,19 +3,46 @@
 
 // load the bundled Verovio script once and wait for its runtime
 let loading = null;
-export function loadVerovio(url = "vendor/verovio-toolkit-wasm.js") {
+// The engraver, once per page. It is big (7.7 MB, ~2.5 MB compressed): downloaded here with its progress
+// (onProgress(stage, fraction): "download" with the share of its bytes in, the server saying how many there are;
+// "start" while it compiles, which has nothing to measure), then run from what was downloaded.
+let progressFns = [];
+export function loadVerovio(url = "vendor/verovio-toolkit-wasm.js", onProgress = null) {
+  if (onProgress) progressFns.push(onProgress);
+  const report = (stage, f) => { for (const fn of progressFns) try { fn(stage, f); } catch {} };
   loading ||= (async () => {
     if (!window.verovio) {
+      let total = 0;
+      try { total = (await (await fetch("api/room/boot")).json()).engine_bytes || 0; } catch {}
+      report("download", 0);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`Verovio 下载失败（${r.status}）`);
+      let code;
+      if (r.body && total) {
+        const reader = r.body.getReader(), parts = [];
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          report("download", Math.min(1, got / total));
+        }
+        code = new Blob(parts, { type: "text/javascript" });
+      } else code = new Blob([await r.arrayBuffer()], { type: "text/javascript" });
+      report("start", null);
+      const src = URL.createObjectURL(code);
       await new Promise((res, rej) => {
         const s = document.createElement("script");
-        s.src = url;
+        s.src = src;
         s.onload = res;
-        s.onerror = () => { s.remove(); loading = null; rej(new Error("Verovio 加载失败")); };
+        s.onerror = () => { s.remove(); rej(new Error("Verovio 加载失败")); };
         document.head.append(s);
-      });
+      }).finally(() => URL.revokeObjectURL(src));
     }
     await new Promise((res) => (window.verovio.module.calledRun ? res() : (window.verovio.module.onRuntimeInitialized = res)));
-  })();
+    progressFns = [];
+  })().catch((e) => { loading = null; progressFns = []; throw e; });
   return loading;
 }
 

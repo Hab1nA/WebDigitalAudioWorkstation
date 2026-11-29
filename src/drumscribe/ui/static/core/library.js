@@ -114,7 +114,7 @@ function refreshSoon() {
 async function refresh() {
   clearTimeout(L.timer);
   try {
-    const r = await get("/api/library");
+    const r = await get("api/library");
     Object.assign(L, { songs: r.songs, tasks: r.tasks, catalog: r.catalog, limits: r.limits || {} });
     renderLocation(r.location);
   } catch (err) {
@@ -135,7 +135,7 @@ function loadStats() {
     const s = todo.shift();
     if (!s) return;
     L.statsLoading.add(s.id);
-    get(`/api/library/${encodeURIComponent(s.id)}/stats`).catch(() => null).then((st) => {
+    get(`api/library/${encodeURIComponent(s.id)}/stats`).catch(() => null).then((st) => {
       L.statsLoading.delete(s.id);
       if (st) { L.stats[s.id] = st; renderCard(s.id); }
       next();
@@ -261,7 +261,7 @@ async function importFiles(files) {
     box.innerHTML = `<div class="jtop"><b>${esc(f.name)}</b><span class="jstatus">上传并检查中…</span></div>`;
     $("#libnotice").append(box);
     try {
-      await upload(`/api/library/import?name=${encodeURIComponent(f.name)}`, f);
+      await upload(`api/library/import?name=${encodeURIComponent(f.name)}`, f);
     } catch (err) {
       notice(f.name, `没有导入：${err.message}`);
     } finally {
@@ -272,7 +272,7 @@ async function importFiles(files) {
 }
 
 async function taskAction(action, id) {
-  try { await post(`/api/library/tasks/${action}`, { id }); } catch (err) { notice(id, err.message); }
+  try { await post(`api/library/tasks/${action}`, { id }); } catch (err) { notice(id, err.message); }
 }
 
 async function onClick(e) {
@@ -285,7 +285,7 @@ async function onClick(e) {
     const ops = s?.edits?.ops ? `这首歌有 ${s.edits.ops} 次人工修改，也会一起移走。\n` : "";
     if (!await ask({ title: `删除「${titleOf(s || { id: del })}」？`, text: `${ops}文件移到 work/_trash/，需要时可以找回。`,
       ok: "删除", danger: true })) return;
-    try { await post(`/api/library/${encodeURIComponent(del)}/delete`); }
+    try { await post(`api/library/${encodeURIComponent(del)}/delete`); }
     catch (err) { notice(titleOf(s || { id: del }), `删除失败：${err.message}`); }
     await refresh();
     return;
@@ -293,7 +293,7 @@ async function onClick(e) {
   const pr = e.target.closest("[data-process]")?.dataset.process;
   if (pr) {
     e.stopPropagation();
-    try { await post(`/api/library/${encodeURIComponent(pr)}/process`); }
+    try { await post(`api/library/${encodeURIComponent(pr)}/process`); }
     catch (err) { notice(pr, `没能重新处理：${err.message}`); }
     await refresh();
     return;
@@ -330,7 +330,7 @@ async function rename(id) {
   const title = await ask({ title: "重命名", text: "留空恢复成文件夹名", value: titleOf(s), ok: "保存" });
   if (title == null) return;
   try {
-    s.title = (await post(`/api/library/${encodeURIComponent(id)}/title`, { title })).title;
+    s.title = (await post(`api/library/${encodeURIComponent(id)}/title`, { title })).title;
     renderSongs();
   } catch (err) {
     notice(titleOf(s), `重命名失败：${err.message}`);

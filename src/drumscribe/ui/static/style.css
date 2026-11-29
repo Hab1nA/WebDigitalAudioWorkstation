@@ -221,6 +221,7 @@ kbd { font: var(--fs-xs) ui-monospace, monospace; color: var(--muted); border: 1
 #prep { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-s); }
 #prep[hidden] { display: none; }
 #prepbar { width: 110px; height: 8px; accent-color: #ffb020; }
+@media (max-width: 1100px) { #preptext { display: none; } } /* the bar only; its tooltip has the text */
 
 #review-toggle b { font-weight: 600; color: #f0b43c; }
 #review-toggle.on b { color: #0d1117; }
@@ -526,7 +527,8 @@ body.view-library #library { display: block; }
 
 /* narrower windows (last in the file, so it wins): button texts go first, then the song title (tooltips still name
    things) */
-@media (max-width: 1500px) { #toolbar { gap: 10px; } #toolbar .txt, #preptext { display: none; } #prepbar { width: 70px; }
+@media (max-width: 1500px) { #toolbar { gap: 10px; } #toolbar .txt { display: none; } #prepbar { width: 70px; }
+  #preptext { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #songtitle, #toolbar .songid select { max-width: 150px; } }
 @media (max-width: 1180px) { #loopinfo, #lcd .lcdsub { display: none; } #songtitle, #toolbar .songid select { max-width: 120px; } }
 /* the four presets as one dropdown */
@@ -587,3 +589,13 @@ dialog.palette li[aria-selected="true"] { background: var(--panel-2); outline: 1
 dialog.palette li.none { color: var(--muted); cursor: default; }
 dialog.palette kbd { font: var(--fs-xs) ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
   border: 1px solid var(--line); border-radius: var(--r-s); padding: 1px 6px; white-space: nowrap; }
+
+/* --read-only (ui/access.py): what edits is not shown; the mixer, score, loop, speed and count-in stay */
+body.readonly :is(#undo, #redo, .verpick, #review-toggle, #export-revised, #editor-toggle, #process-toggle,
+  #presets [data-preset="proof"], [data-g], .libimport, .libhint, .libloc, .libadv, #libdrop, [data-rename], [data-delete], [data-process],
+  .scoretrack [data-kind], .scoretrack [data-more], .scoretrack [data-ver], [data-kit]) { display: none !important; }
+body.readonly #startbar { pointer-events: none; }
+body.noroom #room-toggle { display: none !important; }
+#statusbar .who { color: var(--muted, #8a93a6); font-size: 12px; padding: 0 4px; }
+#statusbar .logout { color: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; text-decoration: none; opacity: .8; }
+#statusbar .logout:hover { opacity: 1; background: rgba(255,255,255,.08); }

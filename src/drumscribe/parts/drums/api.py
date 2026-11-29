@@ -150,7 +150,7 @@ def kit_build(song_id: str, method: str = oneshots.KIT_METHOD[0]):
 @router.get("/kit/sample/{name}")
 def kit_sample(song_id: str, name: str):
     f = oneshots.kit_dir(_song_dir(song_id)) / name
-    if "/" in name or not name.endswith(".wav") or not f.exists():
+    if "/" in name or not name.endswith((".wav", ".flac")) or not f.exists():
         raise HTTPException(404, "no such sample")
     return FileResponse(f)
 

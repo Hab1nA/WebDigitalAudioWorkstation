@@ -85,7 +85,7 @@ function render() {
 
 const songPost = (path, body) => post(api(path), body);
 async function task(action, id) {
-  await post(`/api/library/tasks/${action}`, { id });
+  await post(`api/library/tasks/${action}`, { id });
 }
 
 async function onClick(e) {

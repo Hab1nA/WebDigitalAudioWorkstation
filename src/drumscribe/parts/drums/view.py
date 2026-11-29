@@ -5,6 +5,7 @@ with the song's own data (core/song.py, the tempo map).
 
 import json
 import logging
+import threading
 from pathlib import Path
 
 from ...core import song, tempo
@@ -72,8 +73,10 @@ def base_transcription(song_dir: Path, version: str | None = None) -> Transcript
 def audio_sources(song_dir: Path) -> dict[str, Path]:
     """The drum kit-piece sub-stems (drumsep), named by piece."""
     src = {}
-    for p in sorted((song_dir / "drumsep").glob("*.wav")):
-        src[p.name.split("_(")[1].split(")")[0] if "_(" in p.name else p.stem] = p
+    from ...core import audiofile
+
+    for p in audiofile.glob(song_dir / "drumsep"):
+        src[p.stem.split("_(")[1].split(")")[0] if "_(" in p.stem else p.stem] = p
     return src
 
 
@@ -163,6 +166,15 @@ def original_score(song_dir: Path) -> tuple[Path, dict] | None:
     return xml, json.loads(rec.read_text())
 
 
+_score_locks: dict[Path, threading.Lock] = {}
+_score_locks_guard = threading.Lock()
+
+
+def _score_lock(p: Path) -> threading.Lock:
+    with _score_locks_guard:
+        return _score_locks.setdefault(p, threading.Lock())
+
+
 def score_musicxml(song_dir: Path, source: str = "transcription") -> Path | None:
     """MusicXML for the score panel: the active version's score (written fresh from its edits each time, to
     ui_cache/score.revised.musicxml, with the song's sections as rehearsal marks), or the original MuseScore score
@@ -170,15 +182,28 @@ def score_musicxml(song_dir: Path, source: str = "transcription") -> Path | None
     if source == "original":
         orig = original_score(song_dir)
         return orig[0] if orig else None
-    from .export import write_musicxml
+    from . import export
+    from ...core import editlog
 
     out = song_dir / "ui_cache" / "score.revised.musicxml"
     out.parent.mkdir(exist_ok=True)
-    bars = revised_bars(song_dir)
-    vs = revision.versions(song_dir)
-    name = next(v["name"] for v in vs["versions"] if v["id"] == vs["active"])
-    first = revision.first_bar(revision.load_tempo(song_dir), [len(b.beats) for b in bars])
-    write_musicxml(bars, out, f"{song.display_title(song_dir)}（{name}）", bar_marks(song_dir, bars), first=first)
+    # written again only when what it is made from changed: every follow view asks for it on each song change, and
+    # several at once must not read it while it is being rewritten (it is replaced whole, under a lock)
+    inputs = [revision.edits_path(song_dir), editlog.tempo_path(song_dir), song_dir / editlog.VERSIONS_JSON,
+              song.title_path(song_dir), song.transcription_path(song_dir), Path(export.__file__)]
+    stamp = json.dumps([[str(p), p.stat().st_mtime_ns if p.exists() else 0] for p in inputs])
+    made = out.with_name(out.name + ".from")
+    with _score_lock(out):
+        if out.exists() and made.exists() and made.read_text() == stamp:
+            return out
+        bars = revised_bars(song_dir)
+        vs = revision.versions(song_dir)
+        name = next(v["name"] for v in vs["versions"] if v["id"] == vs["active"])
+        first = revision.first_bar(revision.load_tempo(song_dir), [len(b.beats) for b in bars])
+        tmp = out.with_name(out.name + ".tmp")
+        export.write_musicxml(bars, tmp, f"{song.display_title(song_dir)}（{name}）", bar_marks(song_dir, bars), first=first)
+        tmp.replace(out)
+        made.write_text(stamp)
     return out
 
 

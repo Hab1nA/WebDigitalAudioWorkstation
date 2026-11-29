@@ -7,7 +7,7 @@ reference scores are matched in by dev/reference.py.
 
 from pathlib import Path
 
-from ..core import editlog, ingest, song, sources, tempo, tracks
+from ..core import audiofile, editlog, ingest, song, sources, tempo, tracks
 from ..core.song import display_title, has_beats, has_transcription, song_dirs, transcription_path
 from ..parts.drums import revision, view
 from ..parts.drums.events import Transcription
@@ -128,7 +128,7 @@ def song_tracks(song_dir: Path, bars: list[dict], first_bar: int, drum_versions:
         k = knots[m["id"]]
         entry = {**t, "editable": False, "instrument": v["part_name"],
                  "versions": [{"id": x["id"], "name": x["name"], "source": x["source"], "part": x["part"]} for x in t["versions"]],
-                 "score": {"url": f"/api/songs/{song_dir.name}/band/{m['id']}/score.musicxml?part={v['part']}", "knots": k,
+                 "score": {"url": f"api/songs/{song_dir.name}/band/{m['id']}/score.musicxml?part={v['part']}", "knots": k,
                            "source": m["id"], "part": v["part"]}}
         if notes:
             kq, kt = [x[0] for x in k], [x[1] for x in k]
@@ -140,7 +140,8 @@ def song_tracks(song_dir: Path, bars: list[dict], first_bar: int, drum_versions:
 
 
 def song_scores(song_dir: Path, timeline: dict) -> list[dict]:
-    """Every score the song can show, one per track that has one (its active version's): {"key": the track's id,
+    """Every score the song can show, one per track that has one (its active version's; "url" relative to the page,
+    so it works under --base-path too): {"key": the track's id,
     "name", "kind", "detail": the version's name, "instrument", "url", "knots": [[quarter, seconds]] of the score
     against the song's time}. The workspace's score panel and the follow view show the same list."""
     scores = []
@@ -153,7 +154,7 @@ def song_scores(song_dir: Path, timeline: dict) -> list[dict]:
                 info = {"available": False}
             if not info.get("available"):
                 continue
-            score = {"url": f"/api/songs/{song_dir.name}/score.musicxml?source={info['source']}",
+            score = {"url": f"api/songs/{song_dir.name}/score.musicxml?source={info['source']}",
                      "knots": [[i, x] for i, x in enumerate(info["quarter_times"])]}
         else:
             score = t["score"]
@@ -230,8 +231,8 @@ def library_entry(song_dir: Path) -> dict:
         "imported": bool(meta),  # added in the library: its folder name is an internal id, not worth showing
         "audio_ok": song.mix_path(song_dir).exists(),
         "duration": round(duration, 1) if duration else None,
-        "stages": {"beats": has_beats(song_dir), "stem": any(song_dir.glob("drums*.wav")), "transcription": has_tr,
-                   "drumsep": any((song_dir / "drumsep").glob("*.wav")),
+        "stages": {"beats": has_beats(song_dir), "stem": bool(audiofile.glob(song_dir, "drums*")),
+                   "transcription": has_tr, "drumsep": bool(audiofile.glob(song_dir / "drumsep")),
                    "templates": (song_dir / "templates_cache" / "result.json").exists()},
         "edits": {"ops": edits["head"], "minutes": edits["minutes"]},
         "touched": max(song.mtime(tr_path), _edits_mtime(song_dir)),

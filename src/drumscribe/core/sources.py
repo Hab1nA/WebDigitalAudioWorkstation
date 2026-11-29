@@ -25,6 +25,7 @@ marks are ignored, so a song that speeds up or slows down still lines up.
 from __future__ import annotations
 
 import json
+import threading
 import shutil
 import time
 import uuid
@@ -307,15 +308,43 @@ def delete(d: Path, sid: str) -> None:
     shutil.move(str(f), str(trash / f"{sid}@{time.strftime('%Y%m%d-%H%M%S')}"))
 
 
+_PART_XML: dict[tuple, bytes] = {}  # (linear.musicxml, its mtime and size, part) -> the part's document
+_PART_XML_MAX = 64  # parts kept (a guitar part is a few MB; a set list's worth of songs × parts)
+_part_xml_lock = threading.Lock()
+_part_xml_making: dict[tuple, threading.Lock] = {}  # one lock per part being made
+
+
 def part_xml(d: Path, sid: str, part: str) -> bytes:
-    """One part of the source's shown score, as a MusicXML document."""
+    """One part of the source's shown score, as a MusicXML document. Kept once made: every follow view asks for it on
+    each song change, and cutting a part out of a whole Guitar Pro score takes up to a second (more on a small
+    server). A rebuilt or re-imported score is a new file (another mtime), so it is made again."""
     f = source_dir(d, sid)
     current(f)
-    try:
-        root = musicxml.only_part(musicxml.read(f / "linear.musicxml"), part)
-    except KeyError:
-        raise NotFound(part) from None
-    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + musicxml.ET.tostring(root, encoding="utf-8")
+    lin = f / "linear.musicxml"
+    st = lin.stat()
+    key = (str(lin), st.st_mtime_ns, st.st_size, part)
+    with _part_xml_lock:
+        hit = _PART_XML.get(key)
+        making = _part_xml_making.setdefault(key, threading.Lock())
+    if hit is not None:
+        return hit
+    with making:  # asked for by several at once (the follow views, the room's head start): made once, the rest wait
+        with _part_xml_lock:
+            hit = _PART_XML.get(key)
+        if hit is not None:
+            return hit
+        try:
+            root = musicxml.only_part(musicxml.read(lin), part)
+        except KeyError:
+            raise NotFound(part) from None
+        xml = b'<?xml version="1.0" encoding="UTF-8"?>\n' + musicxml.ET.tostring(root, encoding="utf-8")
+        with _part_xml_lock:
+            _PART_XML[key] = xml
+            while len(_PART_XML) > _PART_XML_MAX:
+                old_key = next(iter(_PART_XML))
+                _PART_XML.pop(old_key)
+                _part_xml_making.pop(old_key, None)
+    return xml
 
 
 def part_notes(d: Path, sid: str, part: str) -> list[list[float]]:

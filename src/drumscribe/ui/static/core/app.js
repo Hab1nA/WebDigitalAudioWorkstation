@@ -1,4 +1,4 @@
-import { applyMixer, DEFAULT_VOL, MASTER, onMixerInput, renderTransport, seek, setMaster, setRate, setVol, startPoint, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
+import { applyMixer, DEFAULT_VOL, dropOtherLoads, MASTER, onMixerInput, preload, renderTransport, seek, setMaster, setRate, setVol, startPoint, stop, toggleConsole, toggleLoop, togglePlay, updateClock } from "./audio.js";
 import { countInBars, setCountInBars } from "./countin.js";
 import { editOp, redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
@@ -15,6 +15,7 @@ import { barNo, buildLanes, resize, wake } from "./timeline.js";
 import { showTour } from "./tour.js";
 import { addCommands, initPlatformKeys, notifyError, openPalette } from "./ui.js";
 import { live, on } from "./events.js";
+import { esc, setReadOnly } from "./api.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -49,10 +50,11 @@ export async function loadSong(id, { keepView = false } = {}) {
   S.peaks = {};
   S.peakMax = {};
   S.tiles = {};
+  dropOtherLoads(id); // still loading for the song being left: stopped, not left to hold up this one
   S.audio.buffers = {};
   S.audio.loading = {};
   clearInterval(S.prepTimer);
-  S.prepJob = null;
+  S.prepJob = S.prepKey = null;
   $("#prep").hidden = true;
   if (!location.hash.includes(`song=${encodeURIComponent(id)}`)) location.hash = `song=${encodeURIComponent(id)}`;
   $("#songtitle").textContent = id;
@@ -73,6 +75,7 @@ export async function loadSong(id, { keepView = false } = {}) {
   updateClock();
   renderTransport();
   if (scoreOpen()) loadScore();
+  preload(); // its audio starts coming now: Play waits only for what is left
   watchImport(id);
   refreshProcess();
   roomSongChanged();
@@ -98,7 +101,7 @@ function watchImport(id, force = false) {
     if (S.songId !== id) return;
     clearTimeout(importTimer);
     let r = tasks && { tasks };
-    if (!r) try { r = await getJSON("/api/library/tasks"); } catch { importTimer = setTimeout(tick, 10000); return; }
+    if (!r) try { r = await getJSON("api/library/tasks"); } catch { importTimer = setTimeout(tick, 10000); return; }
     const mine = r.tasks.filter((t) => t.song === id);
     const active = mine.filter((t) => t.status === "queued" || t.status === "running");
     const ended = mine.filter((t) => !["queued", "running"].includes(t.status));
@@ -179,7 +182,7 @@ export function init() {
   $("#redo").onclick = () => redoEdit();
   $("#to-library").onclick = () => { location.hash = "library"; };
   initProcess();
-  initRoom();
+  if (S.cfg?.room !== false) initRoom(); // read-only (ui/access.py): no room, each page plays on its own
   $("#keys-help").onclick = (e) => { e.stopPropagation(); $("#keyshelp").hidden = !$("#keyshelp").hidden; };
   $("#tour-again").onclick = () => { $("#keyshelp").hidden = true; showTour(true); };
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#keyshelp, #keys-help")) $("#keyshelp").hidden = true; });
@@ -248,12 +251,26 @@ export async function route() {
   hideLibrary();
   if (id !== S.songId) await loadSong(id);
   else resize();
-  showTour();
+  if (!S.cfg?.read_only) showTour(); // the tour is about editing
+}
+
+// ui/access.py: --read-only hides what edits (body.readonly, style.css) and refuses writes before they are sent
+// (core/api.js); --login puts who is signed in, and 退出, in the status bar
+function initAccess(cfg) {
+  setReadOnly(cfg.read_only);
+  document.body.classList.toggle("readonly", !!cfg.read_only);
+  document.body.classList.toggle("noroom", cfg.room === false);
+  if (cfg.read_only) $("#startbar").disabled = true;
+  if (cfg.user) {
+    const tools = $("#statusbar .sbtools");
+    tools.insertAdjacentHTML("afterbegin", `<span class="who" title="已登录">${esc(cfg.user === "guest" ? "访客" : cfg.user)}</span><a class="logout" href="api/logout" title="退出登录">退出</a><span class="sep"></span>`);
+  }
 }
 
 export async function main() {
+  S.cfg = await getJSON("api/config");
+  initAccess(S.cfg); // first: read-only decides which panes open (core/lower.js)
   init();
-  S.cfg = await getJSON("/api/config");
   initLibrary({ onOpen: (id) => { location.hash = `song=${encodeURIComponent(id)}`; } });
   wake();
   await route();

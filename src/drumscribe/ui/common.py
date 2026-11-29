@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from ..core import paths
+from ..core import audiofile, paths
 from . import events
 
 
@@ -79,12 +79,16 @@ def _render_stretch(path: Path, out: Path, rate: float, progress=lambda p: None)
     if not out.exists() or out.stat().st_mtime < path.stat().st_mtime:
         out.parent.mkdir(exist_ok=True)
         wav = out.with_suffix(".part.wav")
+        src = out.with_suffix(".src.wav")  # an .m4a source, decoded for rubberband (core/audiofile.py)
         hint = "（变速要 Rubber Band 3.0 以上的 rubberband 命令；python -m drumscribe.doctor 可检查）"
         try:
             progress(0.0)
-            code, err = _rubberband(["rubberband", "-3", "-T", f"{rate}", str(path), str(wav)], progress)
-        except OSError as e:
+            code, err = _rubberband(["rubberband", "-3", "-T", f"{rate}", str(audiofile.to_wav(path, src)), str(wav)],
+                                    progress)
+        except (OSError, RuntimeError) as e:
             raise HTTPException(500, f"rubberband failed: {e}{hint}")
+        finally:
+            src.unlink(missing_ok=True)
         if code != 0 or not wav.exists():
             raise HTTPException(500, f"rubberband failed: {err.decode(errors='replace')[-300:]}{hint}")
         progress(0.9)

@@ -56,5 +56,5 @@ export function setStatus(msg) { $("#status").textContent = msg || ""; }
 
 // requests: core/api.js; here the open song's (paths relative to /api/songs/<id>)
 export const getJSON = get;
-export const api = (path) => `/api/songs/${encodeURIComponent(S.songId)}${path}`;
+export const api = (path) => `api/songs/${encodeURIComponent(S.songId)}${path}`;
 export const postJSON = (path, body) => post(api(path), body || {});

@@ -40,7 +40,7 @@ async function send() {
   const body = snapshot();
   R.last = { song: body.song, version: body.version, at: performance.now() };
   try {
-    await post("/api/room/state", body);
+    await post("api/room/state", body);
   } catch (err) {
     if (err.status === 403) { R.on = false; renderButton(); setStatus("这个页面不是房间的 master（没有 token），播放不会同步给看谱的人"); }
   }
@@ -101,12 +101,12 @@ function renderButton() {
 }
 
 async function loadAdmin() {
-  try { R.admin = await get("/api/room/admin"); } catch { R.admin = null; }
+  try { R.admin = await get("api/room/admin"); } catch { R.admin = null; }
 }
 
 async function loadBand() {
   if (!S.songId) { R.band = null; return; }
-  try { R.band = await get(`/api/songs/${encodeURIComponent(S.songId)}/band`); } catch { R.band = null; }
+  try { R.band = await get(`api/songs/${encodeURIComponent(S.songId)}/band`); } catch { R.band = null; }
 }
 
 function renderPanel() {
@@ -116,11 +116,11 @@ function renderPanel() {
   const url = a?.join?.[0];
   const join = !a ? `<p class="muted">读不到房间信息</p>`
     : !a.reachable ? `<p class="warn">服务现在只在这台电脑上：其他设备连不上。退出后用 <code>python -m drumscribe.ui --host 0.0.0.0</code> 重新启动。</p>
-       <p class="muted">在这台电脑上试看：<a href="/follow" target="_blank">打开看谱页</a></p>`
-    : `<div class="join"><img class="qr" alt="二维码" src="${esc(withToken(`/api/room/qr.svg?url=${encodeURIComponent(url)}`))}">
+       <p class="muted">在这台电脑上试看：<a href="follow" target="_blank">打开看谱页</a></p>`
+    : `<div class="join"><img class="qr" alt="二维码" src="${esc(withToken(`api/room/qr.svg?url=${encodeURIComponent(url)}`))}">
          <div><div>手机 / 平板扫码，或打开</div><div class="url">${esc(url)}</div>
          ${a.join.length > 1 ? `<div class="muted">其他地址：${a.join.slice(1).map(esc).join("、")}</div>` : ""}
-         <div class="muted">要在同一个 Wi-Fi 里；连不上时试试用这台电脑开热点。<a href="/follow" target="_blank">在这里预览</a></div></div></div>`;
+         <div class="muted">要在同一个 Wi-Fi 里；连不上时试试用这台电脑开热点。<a href="follow" target="_blank">在这里预览</a></div></div></div>`;
   const fs = followers();
   const who = fs.length
     ? fs.map((m) => `<span class="who">${esc(m.name || "（没写名字）")}${m.part ? ` · ${esc(m.part)}` : ""}</span>`).join("")
@@ -178,7 +178,7 @@ async function openPanel(force) {
 }
 
 async function bandRequest(path, body) {
-  R.band = await post(`/api/songs/${encodeURIComponent(S.songId)}/band${path}`, body || {});
+  R.band = await post(`api/songs/${encodeURIComponent(S.songId)}/band${path}`, body || {});
   renderPanel();
 }
 
@@ -187,7 +187,7 @@ async function importBand(file) {
   setStatus(`导入「${file.name}」…`);
   el.classList.add("busy");
   try {
-    R.band = await upload(`/api/songs/${encodeURIComponent(S.songId)}/band/import?name=${encodeURIComponent(file.name)}`, file);
+    R.band = await upload(`api/songs/${encodeURIComponent(S.songId)}/band/import?name=${encodeURIComponent(file.name)}`, file);
     setStatus(`已导入「${file.name}」`);
   } catch (e) {
     notifyError(`导入失败：${e.message}`);

@@ -116,6 +116,7 @@ function applyGains() {
   const A = S.audio, r = route();
   if (A.ctx) for (const id of Object.keys(S.mix)) if (S.mix[id].kind !== "folder") gainNode(id).gain.setTargetAtTime(gainOf(id, r), A.ctx.currentTime, 0.01);
   if (S.playing && Object.values(S.mix).some((c) => c.kind === "buffer" && gainOf(c.id, r) > 0 && !A.nodes[c.id])) restart();
+  else if (!S.playing && !S.pending) preload(); // tracks now heard and not loaded: fetched now, not on Play
 }
 
 export const DEFAULT_VOL = { click: 0.5 };
@@ -253,34 +254,75 @@ export function prepare(rate) {
   for (const p of PARTS) for (const id of p.extraBuffers?.() || []) if (!ids.includes(id)) ids.push(id);
   const missing = ids.filter((id) => !A.buffers[`${S.songId}|${id}@${rate}`]);
   const job = Promise.all(ids.map(async (id) => [id, await buffer(id, rate)]));
-  if (missing.length) showPrep(rate, missing, job);
-  else { S.prepJob = null; clearInterval(S.prepTimer); $("#prep").hidden = true; } // ready: drop a stale bar
+  // the same tracks still on their way (a Play after a preload, a fader moved): the bar showing them goes on
+  const prepKey = `${S.songId}|${rate}|${missing.join(",")}`;
+  if (missing.length && !(S.prepJob && S.prepKey === prepKey)) { S.prepKey = prepKey; showPrep(rate, missing, job); }
+  else if (!missing.length) { S.prepJob = null; S.prepKey = null; clearInterval(S.prepTimer); $("#prep").hidden = true; } // ready: drop a stale bar
   return job; // [[channel id, AudioBuffer], ...]
 }
 
 const stretchProgress = {}; // "song|track@rate" -> 0..1, as the server renders it
 on("stretch", (m) => { stretchProgress[`${m.song}|${m.key}@${m.rate}`] = m.p; });
 
+const MB = (b) => (b / 1e6).toFixed(b < 1e7 ? 1 : 0);
+const SHOW_AFTER = 300; // ms: a load that ends sooner shows nothing (on this computer, or cached)
+
+// The bar and its text, from what has really happened: bytes in, tracks decoded, the server's own progress while it
+// stretches a speed. Time left only once there is a measured rate to go by; a step with nothing to measure (waiting
+// for the server's first answer) shows an empty bar that moves, not a filling one.
 export function showPrep(rate, ids, job) {
   const el = $("#prep"), bar = $("#prepbar"), txt = $("#preptext");
-  const dur = S.song?.duration || 240;
-  // Rubber Band R3 takes ~0.06 s per second of audio (tracks run in parallel); plus download + decode
-  const expected = rate === 1 ? 2 : dur * 0.07 + 3;
-  const t0 = performance.now();
-  el.hidden = false;
+  const t0 = performance.now(), song = S.songId, samples = [];
   clearInterval(S.prepTimer);
-  const what = rate === 1 ? "加载音频" : `变速 ${Math.round(rate * 100)}% 处理中`;
-  const song = S.songId;
+  const stretching = rate !== 1;
+  let firstStretch = null; // [ms, p] of the first progress the server reported
   const tick = () => {
-    const e = (performance.now() - t0) / 1000;
-    // the server's own progress for the tracks it is stretching (core/events.js); an estimate until they report
-    // (and for tracks already rendered, which only download)
-    const real = ids.map((id) => stretchProgress[`${song}|${id}@${rate}`]).filter((p) => p != null);
-    const p = real.length ? real.reduce((a, b) => a + b, 0) / real.length : null;
-    const left = p != null && p > 0.05 ? (e / p) * (1 - p) : expected - e;
-    bar.value = Math.min(0.95, p ?? e / expected);
-    txt.textContent = `${what}（${ids.length} 条音轨）· 约剩 ${Math.max(1, Math.round(left))} 秒`;
-    el.title = txt.textContent; // narrow windows show only the bar
+    const now = performance.now();
+    if (now - t0 < SHOW_AFTER) return;
+    const keys = ids.map((id) => `${song}|${id}@${rate}`);
+    const st = keys.map((k) => LOADS[k]).filter(Boolean);
+    const done = keys.filter((k) => S.audio.buffers[k]).length;
+    const waiting = st.filter((x) => x.phase === "wait").length, decoding = st.filter((x) => x.phase === "decode").length;
+    const got = st.reduce((a, x) => a + x.got, 0);
+    const sized = st.filter((x) => x.phase !== "wait" && x.total), total = sized.reduce((a, x) => a + x.total, 0);
+    const sizedGot = sized.reduce((a, x) => a + Math.min(x.got, x.total), 0);
+    let text, title, frac = null, left = null;
+    if (stretching && waiting) {
+      // the server renders the speed before it sends anything; it reports each track's progress (core/events.js)
+      const ps = ids.map((id) => stretchProgress[`${song}|${id}@${rate}`]).filter((p) => p != null);
+      const p = ps.length ? ps.reduce((a, b) => a + b, 0) / ids.length : null;
+      if (p != null && p > 0) {
+        firstStretch ??= [now, p];
+        frac = p;
+        const [ta, pa] = firstStretch;
+        if (now - ta > 1500 && p > pa) left = (now - ta) / 1000 / (p - pa) * (1 - p);
+        text = `变速 ${Math.round(rate * 100)}%：服务器处理中 ${Math.round(p * 100)}%`;
+      } else text = `变速 ${Math.round(rate * 100)}%：等服务器开始处理…`;
+      title = `${text}（${ids.length} 条音轨，第一次用这个速度时要处理；之后即时）`;
+    } else if (got || st.some((x) => x.phase === "download")) {
+      // download speed over the last few seconds, once a second of it is in
+      samples.push([now, got]);
+      while (samples.length > 2 && now - samples[0][0] > 4000) samples.shift();
+      const [ta, ga] = samples[0], speed = now - ta > 1000 ? (got - ga) / ((now - ta) / 1000) : null;
+      const unsized = st.length - sized.length - decoding;
+      if (total && !unsized) {
+        frac = 0.92 * (sizedGot / total) + 0.08 * (done / ids.length);
+        if (speed > 0) left = (total - sizedGot) / speed;
+      }
+      text = total && !unsized ? `下载音频 ${MB(sizedGot)} / ${MB(total)} MB` : `下载音频 ${MB(got)} MB`;
+      title = `${text}（${ids.length} 条音轨${done ? `，${done} 条已好` : ""}）${speed ? ` · ${MB(speed)} MB/s` : ""}`;
+      if (decoding && sizedGot >= total) text = `解码音频 ${done}/${ids.length}`;
+    } else if (decoding) {
+      frac = done / ids.length;
+      text = title = `解码音频 ${done}/${ids.length}`;
+    } else {
+      text = title = "连接服务器…";
+    }
+    if (left != null && left >= 1) text += ` · 约 ${left < 90 ? Math.round(left) + " 秒" : Math.round(left / 60) + " 分钟"}`;
+    el.hidden = false;
+    if (frac == null) bar.removeAttribute("value"); else bar.value = Math.min(0.99, frac); // no value: moving, not filling
+    txt.textContent = text;
+    el.title = title + (left != null && left >= 1 ? `，约 ${Math.round(left)} 秒` : "");
   };
   tick();
   S.prepTimer = setInterval(tick, 250);
@@ -288,13 +330,19 @@ export function showPrep(rate, ids, job) {
   job.then(() => {
     if (S.prepJob !== job) return; // superseded (other speed / song): leave the newer bar alone
     clearInterval(S.prepTimer);
+    S.prepJob = S.prepKey = null;
+    if (el.hidden) return; // over before it was worth showing
     bar.value = 1;
-    txt.textContent = `${Math.round(rate * 100)}% 就绪`;
-    setTimeout(() => { if (bar.value === 1) el.hidden = true; }, 1500);
+    txt.textContent = rate === 1 ? "音频就绪" : `${Math.round(rate * 100)}% 就绪`;
+    setTimeout(() => { if (!S.prepJob) el.hidden = true; }, 1500);
   }, (err) => {
     if (S.prepJob !== job) return;
     clearInterval(S.prepTimer);
-    txt.textContent = `处理失败：${err.message}`;
+    S.prepJob = S.prepKey = null;
+    if (err?.name === "AbortError") { el.hidden = true; return; } // another song was opened
+    el.hidden = false;
+    bar.value = 0;
+    txt.textContent = `加载失败：${err.message}`;
   });
 }
 
@@ -362,6 +410,11 @@ export function songTimeAt(ctxT) {
 
 export function currentTime() { return S.playing ? songTimeAt(S.audio.ctx.currentTime) : S.pos; }
 
+// What each track being loaded has got so far (showPrep reads it): "song|track@rate" -> {phase: "wait" (asked, no
+// answer yet: the server may still be stretching it) | "download" | "decode", got / total bytes (total 0: unknown),
+// t: when its first bytes came}
+const LOADS = {};
+
 export async function buffer(src, rate = 1) {
   const A = S.audio;
   const key = `${S.songId}|${src}@${rate}`; // song id: a late response must not land in another song's cache
@@ -369,11 +422,58 @@ export async function buffer(src, rate = 1) {
   if (!A.loading[key]) {
     const base = src.startsWith("tpl:") ? api(`/templates/audio/${src.slice(4)}`) : api(`/audio/${src}`);
     const url = rate === 1 ? base : `${base}?rate=${rate}`;
-    A.loading[key] = fetch(url).then((r) => { if (!r.ok) throw new Error(`${src}: ${r.status}`); return r.arrayBuffer(); })
-      .then((b) => A.ctx.decodeAudioData(b)).then((buf) => (A.buffers[key] = buf))
-      .catch((e) => { delete A.loading[key]; throw e; });
+    const abort = new AbortController();
+    const st = (LOADS[key] = { phase: "wait", got: 0, total: 0, t: 0, song: S.songId, abort });
+    A.loading[key] = (async () => {
+      const r = await fetch(url, { signal: abort.signal });
+      if (!r.ok) throw new Error(`${src}: ${r.status}`);
+      // the size the server says, unless the body is compressed on the way (then what arrives is bigger than it)
+      st.total = r.headers.get("content-encoding") ? 0 : Number(r.headers.get("content-length")) || 0;
+      st.phase = "download";
+      let bytes;
+      if (r.body) {
+        const reader = r.body.getReader(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!st.t) st.t = performance.now();
+          parts.push(value);
+          st.got += value.length;
+        }
+        bytes = new Uint8Array(st.got);
+        let at = 0;
+        for (const v of parts) { bytes.set(v, at); at += v.length; }
+      } else {
+        bytes = new Uint8Array(await r.arrayBuffer());
+        st.got = st.total = bytes.length;
+      }
+      st.phase = "decode";
+      const buf = await A.ctx.decodeAudioData(bytes.buffer);
+      A.buffers[key] = buf;
+      return buf;
+    })().finally(() => { delete LOADS[key]; }).catch((e) => { delete A.loading[key]; throw e; });
   }
   return A.loading[key];
+}
+
+// another song was opened: what is still loading for the others is dropped (on a slow connection it would hold up
+// the new song's audio)
+export function dropOtherLoads(songId) {
+  const A = S.audio;
+  for (const [key, st] of Object.entries(LOADS)) {
+    if (st.song === songId) continue;
+    st.abort.abort();
+    delete LOADS[key];
+    delete A.loading[key];
+  }
+}
+
+// Start loading what would play, without playing: when a song opens (at normal speed: a speed of its own has the
+// server stretch every track, which waits for Play) and when the mixer brings in tracks not loaded yet (去掉吉他:
+// the mix gives way to the stems). Play then waits only for what is left.
+export function preload() {
+  if (!S.song || S.song.id !== S.songId || S.rate !== 1) return;
+  prepare(1).catch(() => {}); // a failure is reported by the Play that needs it
 }
 
 export function ensureCtx() {

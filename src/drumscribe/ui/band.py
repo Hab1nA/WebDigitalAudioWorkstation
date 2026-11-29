@@ -5,8 +5,12 @@ follow.js). The paths say "band" because the first use was each band member's ow
 
 from __future__ import annotations
 
+import logging
+import re
+import threading
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -21,6 +25,42 @@ from .common import song_dir as _song_dir
 router = APIRouter(prefix="/api/songs/{song_id}")
 
 MAX_BYTES = 50 * 1024**2
+log = logging.getLogger(__name__)
+
+
+# ------------------------------------------------------------------ getting a song's scores ready
+
+_warming: set[str] = set()
+_warming_lock = threading.Lock()
+
+
+def warm_scores(song_id: str) -> None:
+    """The room moved to a song (room.py): make each of its scores now, in the background (core/sources.py and the
+    drum part keep them), so the follow views, all asking at once a moment later, get them without waiting."""
+    with _warming_lock:
+        if song_id in _warming:
+            return
+        _warming.add(song_id)
+
+    def run():
+        from ..parts.drums import view
+
+        try:
+            d = _song_dir(song_id)
+            for sc in data.song_scores(d, data.song_timeline(d)):
+                q = parse_qs(urlsplit(sc["url"]).query)
+                m = re.search(r"/band/([^/]+)/score\.musicxml$", urlsplit(sc["url"]).path)
+                if m:
+                    sources.part_xml(d, m.group(1), q.get("part", [""])[0])
+                else:
+                    view.score_musicxml(d, q.get("source", ["transcription"])[0])
+        except Exception as e:  # only a head start: a follow view asking makes it, or says why it cannot
+            log.info("scores of %s not made ahead: %s", song_id, e)
+        finally:
+            with _warming_lock:
+                _warming.discard(song_id)
+
+    threading.Thread(target=run, name=f"warm-{song_id}", daemon=True).start()
 
 
 # ------------------------------------------------------------------ routes

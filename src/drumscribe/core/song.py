@@ -5,7 +5,7 @@ parts add their own audio sources and data on top (parts/drums/view.py).
 import json
 from pathlib import Path
 
-from . import ingest, paths, steps, tempo
+from . import audiofile, ingest, paths, steps, tempo
 
 DEFAULT_TAG = "BS-Roformer-SW"
 INSTRUMENT_STEMS = ["vocals", "guitar", "bass", "piano", "other"]  # the separator's non-drum stems, arrange order
@@ -82,6 +82,8 @@ def mix_path(song_dir: Path, audio: str | None = None) -> Path:
     """The song's original audio: source.flac for songs imported in the library; the file the CLI was run on
     otherwise (`audio`, or the one its transcription names; relative paths are relative to the data root)."""
     src = song_dir / ingest.SOURCE
+    if not src.exists():  # a slimmed library's copy (core/audiofile.py: source.m4a)
+        src = audiofile.find(src.with_suffix("")) or src
     if src.exists() or audio is None and not has_transcription(song_dir):
         return src
     if audio is None:
@@ -90,17 +92,15 @@ def mix_path(song_dir: Path, audio: str | None = None) -> Path:
 
 
 def audio_seconds(song_dir: Path, audio: str | None = None) -> float:
-    import soundfile as sf
-
     try:
-        return float(sf.info(str(mix_path(song_dir, audio))).duration)
+        return audiofile.duration(mix_path(song_dir, audio))
     except Exception:
         return 0.0
 
 
 def _stem_part(p: Path) -> str:
     """'<song>_(bass)_BS-Roformer-SW.wav' -> 'bass' (the song name itself may contain '_(')."""
-    return p.name.rsplit("_(", 1)[1].split(")")[0] if "_(" in p.name else p.stem
+    return p.stem.rsplit("_(", 1)[1].split(")")[0] if "_(" in p.stem else p.stem
 
 
 def audio_sources(song_dir: Path, audio: str | None = None) -> dict[str, Path]:
@@ -110,13 +110,14 @@ def audio_sources(song_dir: Path, audio: str | None = None) -> dict[str, Path]:
     stem_dir = song_dir / f"stems.{tag}"
     if not stem_dir.is_dir():
         stem_dir = next(iter(sorted(d for d in song_dir.glob("stems.*") if not d.name.endswith(".part"))), stem_dir)
-    found = {_stem_part(p): p for p in stem_dir.glob("*.wav")} if stem_dir.is_dir() else {}
+    found = {_stem_part(p): p for p in audiofile.glob(stem_dir)}
     for part in INSTRUMENT_STEMS:
         if part in found:
             src[part] = found[part]
-    for name in (f"drums.{tag}.wav", f"drums.{DEFAULT_TAG}.wav", "drums.wav"):
-        if (song_dir / name).exists():
-            src["drums"] = song_dir / name
+    for name in (f"drums.{tag}", f"drums.{DEFAULT_TAG}", "drums"):
+        p = audiofile.find(song_dir / name)
+        if p:
+            src["drums"] = p
             break
     return {k: v for k, v in src.items() if v.exists()}
 

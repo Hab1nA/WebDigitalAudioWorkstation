@@ -244,6 +244,10 @@ async def set_state(req: StateReq, request: Request):
         from .common import song_dir
 
         song_dir(change["song"])  # 404 for an unknown song
+        if change["song"] != ROOM.state["song"]:
+            from .band import warm_scores
+
+            warm_scores(change["song"])  # the followers' scores, made while they are told
     return await _apply(change)
 
 

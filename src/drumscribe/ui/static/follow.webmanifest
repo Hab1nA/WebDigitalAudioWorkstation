@@ -1,7 +1,7 @@
 {
   "name": "drumscribe 看谱",
   "short_name": "看谱",
-  "start_url": "/follow",
+  "start_url": "follow",
   "scope": "/",
   "display": "fullscreen",
   "orientation": "any",

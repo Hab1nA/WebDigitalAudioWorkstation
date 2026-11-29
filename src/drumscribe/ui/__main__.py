@@ -1,6 +1,9 @@
 """Start the viewer:
 
     python -m drumscribe.ui [--port 8765] [--host 0.0.0.0] [--library FOLDER]
+                            [--login NAME:PASSWORD ...] [--login-token TOKEN ...] [--login-file FILE] [--read-only] [--base-path /band]
+
+--login / --login-token / --login-file / --read-only: for a server on the public internet (ui/access.py).
 
 --library: the folder the song library lives in (one sub-folder per song), e.g. on an external drive. It is
 remembered (~/.config/drumscribe/config.json), so the next start without --library uses it again; `--library default`
@@ -21,6 +24,16 @@ def main() -> None:
     ap.add_argument("--library", help='曲目库文件夹（每首歌一个子文件夹），会被记住；"default" = 回到默认位置（项目里有 work/ 就用它，否则 ~/Music/drumscribe）')
     ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
                     help="也接受用这个名字访问（例如反向代理或 Tailscale 的域名）；IP 地址、localhost 和本机名总是可以")
+    ap.add_argument("--login", action="append", default=[], metavar="NAME:PASSWORD",
+                    help="要登录才能打开（可以写多个）：用这个名字和密码登录（ui/access.py）")
+    ap.add_argument("--login-token", action="append", default=[], metavar="TOKEN",
+                    help="要登录才能打开：用这个访问码登录，或者直接打开 /?key=TOKEN 这样的链接")
+    ap.add_argument("--login-file", metavar="FILE",
+                    help="同 --login / --login-token，从文件读：每行一个「名字:密码」或一个访问码，# 开头是注释（密码不出现在命令行里）")
+    ap.add_argument("--base-path", metavar="/PATH", default="",
+                    help="网页在反向代理后的子路径下，例如 /band（https://域名/band/）；代理转发时去不去掉这个前缀都可以")
+    ap.add_argument("--read-only", action="store_true",
+                    help="只读：谁都不能修改曲子（这台电脑也不行），只能看谱、听、调自己的调音台；也不跑处理任务，乐队房间关掉（各自播放）")
     args = ap.parse_args()
     if args.allow_host:
         os.environ["DRUMSCRIBE_ALLOWED_HOSTS"] = ",".join(args.allow_host)
@@ -39,6 +52,30 @@ def main() -> None:
         paths.save_config(library=str(paths.WORK))
     # the import jobs (subprocesses) use exactly this library, whatever the config says meanwhile
     os.environ["DRUMSCRIBE_LIBRARY"] = str(paths.WORK)
+    # after the library is settled: access.py imports core/paths.py, which reads where the library is when imported
+    logins = []
+    try:
+        from .access import parse_login
+
+        lines = [ln.strip() for ln in Path(args.login_file).expanduser().read_text().splitlines()] if args.login_file else []
+        for value in args.login + [ln for ln in lines if ln and not ln.startswith("#") and ":" in ln]:
+            logins.append(parse_login(value))
+        for t in args.login_token + [ln for ln in lines if ln and not ln.startswith("#") and ":" not in ln]:
+            if len(t) < 8:
+                raise ValueError(f"访问码至少 8 个字符（{t!r}）")
+            logins.append({"token": t})
+    except (OSError, ValueError) as e:
+        sys.exit(f"不能启动：{e}")
+    if args.login_file and not logins:
+        sys.exit(f"不能启动：{args.login_file} 里没有登录信息")
+    if logins:
+        import json
+
+        os.environ["DRUMSCRIBE_LOGINS"] = json.dumps(logins, ensure_ascii=False)
+    if args.read_only:
+        os.environ["DRUMSCRIBE_READ_ONLY"] = "1"
+    if args.base_path.strip("/"):
+        os.environ["DRUMSCRIBE_BASE_PATH"] = "/" + args.base_path.strip().strip("/")
     print(f"曲目库：{paths.WORK}" + ("" if paths.WORK_FROM == "default" else f"（来自 {paths.WORK_FROM}）"), flush=True)
 
     os.environ["DRUMSCRIBE_HOST"], os.environ["DRUMSCRIBE_PORT"] = args.host, str(args.port)
@@ -47,7 +84,13 @@ def main() -> None:
     from . import events, room
     from .server import app
 
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
+    if logins:
+        print(f"登录：{len(logins)} 个账号 / 访问码，其他设备要先在 /login 登录（这台电脑自己的页面不用）", flush=True)
+    if os.environ.get("DRUMSCRIBE_BASE_PATH"):
+        print(f"子路径：{os.environ['DRUMSCRIBE_BASE_PATH']}/（反向代理把这个路径转发到 http://127.0.0.1:{args.port}/）", flush=True)
+    if args.read_only:
+        print("只读模式：谁都不能修改曲子，只能看、听、调调音台；乐队房间关着（各自播放各自的）", flush=True)
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.read_only:  # read-only: no room
         urls = room.join_urls()
         print(f"乐队房间：其他设备打开 {urls[0] if urls else f'http://<这台电脑的地址>:{args.port}/follow'} 看谱（只读）", flush=True)
         print(f"  在别的电脑上控制（master）：在地址后加 ?token={room.token()}", flush=True)

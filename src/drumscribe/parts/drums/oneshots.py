@@ -24,6 +24,8 @@ import librosa
 import numpy as np
 import soundfile as sf
 
+from ...core import audiofile
+
 SR = 44100
 STEMS = ["kick", "snare", "toms", "hh", "ride", "crash"]
 STEM_OF = {"kick": "kick", "snare": "snare", "snare_ghost": "snare", "cross_stick": "snare",
@@ -46,7 +48,7 @@ MEDIAN_K = 12  # best hits averaged into a median sample
 def stem_paths(song_dir: Path) -> dict[str, Path]:
     out = {}
     for s in STEMS:
-        ps = [p for p in (song_dir / "drumsep").glob("*.wav") if f"({s})" in p.name.lower()]
+        ps = [p for p in audiofile.glob(song_dir / "drumsep") if f"({s})" in p.name.lower()]
         if ps:
             out[s] = ps[0]
     return out
@@ -60,7 +62,7 @@ def drum_stem_path(song_dir: Path) -> Path:
 
 
 def _load(p: Path) -> np.ndarray:
-    y, sr = sf.read(p, dtype="float32", always_2d=True)
+    y, sr = audiofile.read(p, dtype="float32", always_2d=True)
     if sr != SR:
         y = librosa.resample(y.T, orig_sr=sr, target_sr=SR).T
     return y.T  # (channels, n)
@@ -620,9 +622,36 @@ def load_song_kit(song_dir: Path) -> dict | None:
     return meta
 
 
+_LEVELS: dict[tuple, list] = {}  # (kit, hh sub-stem, hits) -> hit_levels' answer
+_LEVELS_MAX = 16
+
+
 def hit_levels(song_dir: Path, hits: list[tuple[float, str]], meta: dict | None = None) -> list[tuple | None]:
     """(onset offset s, level dB, hat cluster or None) per (time, label), from the kit's stored sub-stem envelopes;
-    hat hits are assigned to the kit's hat bank by their own sound on the hh sub-stem."""
+    hat hits are assigned to the kit's hat bank by their own sound on the hh sub-stem. Kept for the same kit, sub-stem
+    and hits: the page asks on every song open, and reading the whole hh sub-stem again each time (an .m4a: decoded
+    by ffmpeg) was most of a second on a small server."""
+    def stamp(p: Path) -> tuple:
+        try:
+            st = p.stat()
+            return (str(p), st.st_mtime_ns, st.st_size)
+        except OSError:
+            return (str(p),)
+
+    hh_path = stem_paths(song_dir).get("hh")
+    key = (stamp(kit_dir(song_dir) / "kit.json"), stamp(kit_dir(song_dir) / "env.npz"),
+           stamp(hh_path) if hh_path else None, json.dumps((meta or {}).get("hat_bank"), sort_keys=True),
+           tuple((round(t, 4), lab) for t, lab in hits))
+    if key in _LEVELS:
+        return _LEVELS[key]
+    out = _hit_levels(song_dir, hits, meta)
+    _LEVELS[key] = out
+    while len(_LEVELS) > _LEVELS_MAX:
+        _LEVELS.pop(next(iter(_LEVELS)))
+    return out
+
+
+def _hit_levels(song_dir: Path, hits: list[tuple[float, str]], meta: dict | None = None) -> list[tuple | None]:
     z = np.load(kit_dir(song_dir) / "env.npz")
     env = {s: z[s] for s in z.files}
     hb = (meta or {}).get("hat_bank")

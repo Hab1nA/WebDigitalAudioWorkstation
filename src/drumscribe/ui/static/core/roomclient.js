@@ -54,9 +54,11 @@ export function connectRoom({ role = "follower", token = "", onState, onMembers,
     for (let i = 0; i < n; i++) setTimeout(() => send({ type: "ping", c: localNow() }), i * 70);
   }
   function open() {
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const q = new URLSearchParams({ role, ...(token ? { token } : {}) });
-    ws = new WebSocket(`${proto}://${location.host}/api/room/ws?${q}`);
+    // relative to the page, so it works under a path prefix too (--base-path, ui/access.py)
+    const url = new URL("api/room/ws", location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    url.search = new URLSearchParams({ role, ...(token ? { token } : {}) }).toString();
+    ws = new WebSocket(url);
     const sock = ws;
     sock.onopen = () => {
       retry = 0;

@@ -64,7 +64,13 @@ export function scoreOpen() { return !$("#scorepanel").hidden; }
 
 export async function verovio() {
   if (verovioTk) return verovioTk;
-  await loadVerovio(VEROVIO_URL);
+  // while no score is showing, the panel says how far the engraver's download is (the first visit on a slow link)
+  await loadVerovio(VEROVIO_URL, (stage, f) => {
+    if (S.score?.ready) return;
+    scorePlaceholder(stage === "download"
+      ? `<progress max="1" value="${f.toFixed(3)}"></progress> 下载排版引擎 ${Math.round(f * 100)}%（第一次打开要下载约 2.5 MB，之后会快很多）`
+      : `<progress></progress> 启动排版引擎…`);
+  });
   verovioTk = new window.verovio.toolkit();
   return verovioTk;
 }

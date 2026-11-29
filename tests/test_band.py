@@ -1,5 +1,6 @@
 """Band parts: repeats written out in playing order, measure lengths, the bar-by-bar map onto the song, the room."""
 
+import os
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -225,6 +226,16 @@ class BandTest(unittest.TestCase):
             with self.assertRaises(sources.NotFound):
                 sources.part_xml(d, meta["id"], "nope")
             assert b"<part " in sources.part_xml(d, meta["id"], "P1")
+            # kept once made (every follow view asks on each song change); made again when the score is rebuilt
+            from unittest import mock
+
+            with mock.patch.object(musicxml, "only_part", side_effect=AssertionError("made again")):
+                sources.part_xml(d, meta["id"], "P1")
+            lin = d / "sources" / meta["id"] / "linear.musicxml"
+            os.utime(lin, ns=(lin.stat().st_atime_ns, lin.stat().st_mtime_ns + 10**9))
+            with mock.patch.object(musicxml, "only_part", wraps=musicxml.only_part) as made:
+                sources.part_xml(d, meta["id"], "P1")
+            assert made.call_count == 1
 
 
     def test_room_position_and_loop(self):

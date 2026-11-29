@@ -12,7 +12,10 @@ import { esc } from "./core/api.js";
 
 const $ = (s) => document.querySelector(s);
 const F = { songId: null, info: null, version: null, key: null, ready: false, ms: [], kq: [], kt: [], req: 0,
-            manualUntil: 0, lastRowTop: null, lastPos: null, lastPlaying: false, width: 0 };
+            manualUntil: 0, lastRowTop: null, lastPos: null, lastPlaying: false, width: 0,
+            // what the screen shows (screen()): "connecting" | "waiting" (no song open at the master) | "loading" (F.load)
+            // | "noscore" | "failed" | "ready" (the score; a reload of it shows the small badge instead)
+            view: "connecting", note: null, load: null };
 
 // ------------------------------------------------------------------ preferences (this device only)
 
@@ -39,9 +42,15 @@ setPaper(!!pref.get("paper", false));
 
 const room = connectRoom({
   onState: (st) => {
-    if (st.song && st.song === F.songId && F.failed) { loadSong(st.song); return; } // the last try failed: again
-    if (!st.song) { message("等 master 打开一首歌…", "连上了"); F.songId = null; return; }
-    if (st.song !== F.songId) loadSong(st.song);
+    if (!st.song) { // nothing open at the master: a load still on its way is dropped
+      F.req++;
+      Object.assign(F, { songId: null, info: null, ready: false, load: null });
+      setView("waiting");
+      renderTitle();
+      return;
+    }
+    if (st.song === F.songId && F.failed) { loadSong(st.song, { title: st.title }); return; } // the last try failed: again
+    if (st.song !== F.songId) loadSong(st.song, { title: st.title });
     else if (st.version && F.version && st.version !== F.version) loadSong(st.song, { reload: true }); // another version of the drums
     renderTitle();
   },
@@ -50,7 +59,7 @@ const room = connectRoom({
     $("#dot").className = r.connected ? (r.synced() ? "ok" : "wait") : "";
     $("#dot").title = r.connected ? "已连接" : "连接中断，正在重连…";
     $("#syncinfo").textContent = r.connected && r.rtt !== null ? `和服务器的时钟误差约 ±${Math.max(1, Math.round(r.rtt * 500))} ms` : "未连接";
-    if (!r.connected && !F.songId) message("连不上服务器", "确认和运行 drumscribe 的电脑在同一个网络里");
+    if (!r.connected && !F.songId) setView("connecting", { lost: true });
   },
 });
 window.__follow = { F, room }; // debugging aid, as window.__drumscribe in the workspace
@@ -58,35 +67,66 @@ const sendHello = () => room.hello(pref.get("name", ""), currentScore()?.name ||
 
 // ------------------------------------------------------------------ song and score
 
-function message(text, big = "") {
-  $("#msg").innerHTML = `<div>${big ? `<div class="big">${esc(big)}</div>` : ""}${esc(text)}</div>`;
-  $("#msg").classList.add("on");
+// ------------------------------------------------------------------ what the screen says
+// One place decides it, from the state: the engraver's own loading never covers "waiting for the master", and a song
+// being loaded is named by the song it is (the room says its title), not the one before.
+
+function setView(view, note = null) {
+  F.view = view;
+  F.note = note;
+  if (view !== "loading") F.load = null;
+  screen();
 }
-const hideMessage = () => $("#msg").classList.remove("on");
+
+function screen() {
+  const el = $("#msg");
+  if (F.view === "ready") { el.classList.remove("on"); return; }
+  const n = F.note || {};
+  let html;
+  if (F.view === "loading" && F.load) html = loadingHtml(F.load);
+  else if (F.view === "waiting") html = box("连上了", "等 master 打开一首歌…", engineHint());
+  else if (F.view === "connecting") html = n.lost ? box("连不上服务器", "确认和运行 drumscribe 的电脑在同一个网络里；正在重连…")
+    : box("准备看谱", "连接中…", engineHint());
+  else html = box(n.big || "", n.text || "", n.hint || "");
+  el.innerHTML = html;
+  el.classList.add("on");
+}
+const box = (big, text, hint = "") => `<div>${big ? `<div class="big">${esc(big)}</div>` : ""}${esc(text)}${hint ? `<div class="hint">${esc(hint)}</div>` : ""}</div>`;
+// while waiting, the engraver gets ready meanwhile: said in a line under the message, not instead of it
+function engineHint() {
+  if (engine.worker) return "";
+  if (engine.stage === "download") return `排版引擎下载中 ${Math.round(engine.frac * 100)}%（第一次打开要下载一次，之后会快很多）`;
+  return engine.stage === "start" ? "排版引擎启动中…" : "";
+}
+function message(text, big = "", hint = "") { setView("failed", { big, text, hint }); }
 const currentScore = () => F.info?.scores.find((s) => s.key === F.key);
 
-async function loadSong(id, { reload = false } = {}) {
+async function loadSong(id, { reload = false, title = "" } = {}) {
   const req = ++F.req;
   F.songId = id;
-  if (!reload) { F.ready = false; setLoad(engine.worker ? "read" : engine.stage || "download", engine.stage === "download" ? engine.progress / 0.55 : 0); }
+  if (!reload) {
+    Object.assign(F, { ready: false, info: null, version: null });
+    beginLoad(title || "加载中…");
+  }
   let info;
   try {
-    const r = await fetch(`/api/songs/${encodeURIComponent(id)}/follow`);
+    const r = await fetch(`api/songs/${encodeURIComponent(id)}/follow`);
     if (!r.ok) throw new Error(r.status === 409 ? "这首歌还在处理中" : `${r.status}`);
     info = await r.json();
   } catch (e) {
-    if (req === F.req) { F.failed = true; message(`${e.message}（稍后自动重试）`, "谱面加载失败"); retryLater(id, req); }
+    if (req === F.req) { F.failed = true; message(`${e.message}（3 秒后自动重试）`, "谱面加载失败"); retryLater(id, req); }
     return;
   }
   F.failed = false;
   if (req !== F.req) return;
   F.info = info;
   F.version = info.version;
-  if (choose(info.scores) !== F.key) F.ready = false; // another score: the loading screen, not the old one
+  if (choose(info.scores) !== F.key && F.ready) { F.ready = false; beginLoad(info.title); } // another score: not the old one
+  if (F.load) F.load.title = info.title;
   F.key = choose(info.scores);
   renderTitle();
   renderParts();
-  if (!F.key) { F.ready = false; message("master 那边还没给这首歌导入谱子", info.title); return; }
+  if (!F.key) { F.ready = false; setView("noscore", { big: info.title, text: "master 那边还没给这首歌导入谱子" }); return; }
   await render(req);
 }
 
@@ -113,13 +153,19 @@ const norm = (s) => String(s || "").replace(/[(（][^)）]*[)）]/g, "").trim().
 // browser's cache. Parsing and engraving run in engrave-worker.js, so a slow tablet keeps following and answering
 // taps while a song or a new size is being engraved.
 
-const engine = { worker: null, ready: null, calls: new Map(), seq: 0, progress: 0, stage: "", loaded: null };
+const engine = { worker: null, ready: null, calls: new Map(), seq: 0, stage: "", frac: 0, loaded: null, last: Promise.resolve() };
+function engineStage(stage, frac = 0) {
+  engine.stage = stage;
+  engine.frac = frac;
+  if (F.load) F.load.engine = { stage, frac };
+  screen();
+}
 
 function startEngine() {
   engine.ready ||= (async () => {
-    setLoad("download", 0);
+    engineStage("download", 0);
     let total = 0;
-    try { total = (await (await fetch("/api/room/boot")).json()).engine_bytes || 0; } catch {}
+    try { total = (await (await fetch("api/room/boot")).json()).engine_bytes || 0; } catch {}
     // fetched here for the progress bar; the worker's importScripts then finds it in the HTTP cache
     const r = await fetch(ENGINE_URL);
     if (!r.ok) throw new Error(`排版引擎下载失败（${r.status}）`);
@@ -130,10 +176,10 @@ function startEngine() {
         const { done, value } = await reader.read();
         if (done) break;
         got += value.length;
-        setLoad("download", Math.min(1, got / total));
+        engineStage("download", Math.min(1, got / total));
       }
     } else await r.arrayBuffer();
-    setLoad("start");
+    engineStage("start");
     const w = new Worker("engrave-worker.js");
     await new Promise((res, rej) => {
       w.onmessage = (e) => {
@@ -146,8 +192,9 @@ function startEngine() {
       w.onerror = (e) => rej(new Error(e.message || "排版引擎启动失败"));
     });
     engine.worker = w;
+    engineStage("ready");
     return w;
-  })().catch((e) => { engine.ready = null; throw e; });
+  })().catch((e) => { engine.ready = null; engine.stage = ""; throw e; });
   return engine.ready;
 }
 const ENGINE_URL = "vendor/verovio-toolkit-wasm.js";
@@ -155,24 +202,77 @@ const ENGINE_URL = "vendor/verovio-toolkit-wasm.js";
 async function engrave(op, payload) {
   const w = await startEngine();
   const id = ++engine.seq;
-  return new Promise((res, rej) => { engine.calls.set(id, { res, rej }); w.postMessage({ id, op, ...payload }); });
+  const p = new Promise((res, rej) => { engine.calls.set(id, { res, rej }); w.postMessage({ id, op, ...payload }); });
+  engine.last = p.catch(() => {});
+  return p;
 }
 
-// the loading screen: one bar over the steps (download, start the engine, read the score, engrave)
-const STEPS = { download: [0, 0.55, "下载排版引擎"], start: [0.55, 0.7, "启动排版引擎"], read: [0.7, 0.78, "读取谱面"],
-                layout: [0.78, 1, "排版"] };
-function setLoad(step, frac = 0) {
-  const [a, b, text] = STEPS[step];
-  engine.stage = step;
-  engine.progress = a + (b - a) * frac;
-  if (F.ready) return; // a score is showing: the small badge says it (setBusy)
-  const pct = Math.round(engine.progress * 100);
-  const detail = step === "download" && frac > 0 ? ` ${Math.round(frac * 100)}%` : "…";
-  $("#msg").innerHTML = `<div class="loading"><div class="big">${esc(F.info?.title || "准备看谱")}</div>
-    <div class="pbar"><i style="width:${pct}%"></i></div><div>${text}${detail}</div>
-    ${step === "download" ? `<div class="hint">第一次打开要下载一次，之后会快很多</div>` : ""}</div>`;
-  $("#msg").classList.add("on");
+// The worker does one thing at a time and cannot be stopped: a score is only sent once what it has is done, and only
+// for the song still wanted (a master going through the set list quickly must not leave a queue of skipped songs)
+async function engineFree(req) {
+  for (;;) {
+    const l = engine.last;
+    await l;
+    if (req !== F.req) return false;
+    if (l === engine.last) return true;
+  }
 }
+
+// The loading screen for a song: its steps, each as it really is. Downloads show their bytes; reading and laying out
+// the score run inside the worker as one call each, with nothing to measure, so their part of the bar fills only by how
+// long they took on this device before (per KB of score, remembered), never past 90 %, and just moves when there is
+// no such history yet.
+const STEP_NAME = { engine: "排版引擎", fetch: "下载谱面", read: "读取谱面", layout: "排版" };
+
+function beginLoad(title) {
+  F.load = { title, steps: engine.worker ? ["fetch", "read", "layout"] : ["engine", "fetch", "read", "layout"], done: new Set(),
+             cur: null, t: performance.now(), est: null, got: 0, waiting: true, engine: { stage: engine.stage, frac: engine.frac } };
+  setView("loading");
+}
+function step(name, { est = null } = {}) {
+  const L = F.load;
+  if (!L) return;
+  for (const s of L.steps) { if (s === name) break; if (s !== "engine") L.done.add(s); } // fetch / read before this one: done
+  Object.assign(L, { cur: name, t: performance.now(), est });
+  screen();
+}
+function stepDone(name) { if (F.load) { F.load.done.add(name); screen(); } }
+
+function loadingHtml(L) {
+  const now = performance.now();
+  if (engine.worker) L.done.add("engine");
+  const cur = L.steps.find((s) => !L.done.has(s)) || L.steps.at(-1);
+  let frac = null, text = STEP_NAME[cur];
+  if (cur === "engine") {
+    const e = L.engine || engine;
+    if (e.stage === "download") { frac = e.frac; text = `下载排版引擎 ${Math.round(e.frac * 100)}%`; }
+    else text = "启动排版引擎…";
+  } else if (cur === "fetch") {
+    text = L.waiting ? "等服务器准备谱面…" : `下载谱面 ${Math.round(L.got / 1024)} KB`;
+  } else if (L.cur === cur) {
+    const secs = (now - L.t) / 1000;
+    if (L.est) frac = Math.min(0.9, (now - L.t) / L.est);
+    text = `${STEP_NAME[cur]}… ${secs >= 1 ? `${secs.toFixed(0)} 秒` : ""}`;
+  }
+  const i = L.steps.indexOf(cur);
+  const segs = L.steps.map((s, k) => k < i || L.done.has(s) ? '<i class="done"></i>'
+    : k === i ? (frac == null ? '<i class="cur moving"></i>' : `<i class="cur" style="--f:${frac.toFixed(3)}"></i>`) : "<i></i>").join("");
+  const hint = cur === "engine" && (L.engine || engine).stage === "download" ? "第一次打开要下载一次，之后会快很多" : "";
+  return `<div class="loading"><div class="big">${esc(L.title)}</div><div class="psteps">${segs}</div>
+    <div>第 ${i + 1}/${L.steps.length} 步 · ${esc(text)}</div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+}
+setInterval(() => { if (F.view === "loading") screen(); }, 250);
+
+// how long reading / laying out took here, per KB of score: what the next one's bar goes by
+const speed = pref.get("speed", {});
+function remember(what, ms, kb) {
+  if (!(kb > 0) || !(ms > 0)) return;
+  const v = ms / kb;
+  speed[what] = speed[what] ? speed[what] * 0.6 + v * 0.4 : v;
+  pref.set("speed", speed);
+}
+const estimate = (what, kb) => (speed[what] ? speed[what] * kb : null);
+
 const setBusy = (on) => $("#busy").classList.toggle("on", on);
 
 // ------------------------------------------------------------------ engraving a score
@@ -184,30 +284,38 @@ async function render(req = F.req) {
   const loadKey = `${sc.url}|${F.version}`;
   try {
     // the worker holds one score: only the request still current may load one, and engine.loaded says which it is
-    // (set when the load is sent: the worker takes messages in order). Two songs switched in quick succession could
-    // otherwise have the first one's score, arriving late, replace the second's under its title
+    // (set when the load is sent: the worker takes messages in order)
     if (engine.loaded !== loadKey) {
       const engineReady = startEngine();
-      const xml = await fetch(sc.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
+      step("fetch");
+      const xml = await fetchText(sc.url, req);
+      if (xml == null) return; // another song meanwhile
+      stepDone("fetch");
       await engineReady;
-      if (req !== F.req) return;
-      setLoad("read");
+      if (!(await engineFree(req))) return;
+      const kb = xml.length / 1024;
+      step("read", { est: estimate("read", kb) });
       engine.loaded = loadKey;
       // no instrument name before the first row: the header says which part this is, and the name would take the
       // room the row's bar number needs
+      const t = performance.now();
       const res = await engrave("load", { data: prepareScoreXml(xml.replace(/<(part-name|part-abbreviation)\b([^>]*)>[^<]*<\/\1>/g, "<$1$2></$1>")) });
       if (req !== F.req) { if (engine.loaded === loadKey && res.mei) engine.loaded = null; return; } // left unfixed
       if (res.mei) await engrave("load", { data: res.mei.replace(/<note [^>]*>/g, fixNotehead) });
+      remember("read", performance.now() - t, kb);
+      F.scoreKb = kb;
     }
     if (req !== F.req) return;
-    setLoad("layout");
+    step("layout", { est: estimate("layout", F.scoreKb) });
     if (F.ready) setBusy(true);
     const width = body.clientWidth, left = 60; // px for the row's bar number (and a brace joining two staves)
+    const t = performance.now();
     // pages about a screen high: the ones off screen are skipped when painting (content-visibility in follow.css)
     const out = await engrave("render", { options: { breaks: "auto", scale, adjustPageHeight: true, header: "none", footer: "none",
       pageWidth: Math.round(Math.max(300, width - 4) * 100 / scale), pageHeight: Math.round(Math.max(600, body.clientHeight) * 100 / scale),
       pageMarginTop: 30, pageMarginBottom: 0, pageMarginLeft: Math.round(left * 100 / scale), pageMarginRight: 30, spacingSystem: 12 } });
     if (req !== F.req) return;
+    remember("layout", performance.now() - t, F.scoreKb);
     if (!Array.isArray(out.timemap)) throw new Error("Verovio 没有返回时间表");
     F.width = width;
     place(sc, out);
@@ -216,6 +324,24 @@ async function render(req = F.req) {
   } finally {
     if (req === F.req) setBusy(false);
   }
+}
+
+// the score's text, its bytes counted on the loading screen (the server may first be making it: no bytes yet); null
+// when another song was asked for meanwhile
+async function fetchText(url, req) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`谱面下载失败（${r.status}）`);
+  if (F.load) F.load.waiting = false;
+  if (!r.body) return req === F.req ? r.text() : null;
+  const reader = r.body.getReader(), parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (req !== F.req) { reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+    if (F.load) F.load.got += value.length;
+  }
+  return req === F.req ? new TextDecoder().decode(await new Blob(parts).arrayBuffer()) : null;
 }
 
 // bars without a start of their own: spread evenly between the known ones (bars of one length, as such runs are);
@@ -325,7 +451,7 @@ function place(sc, { pages, timemap: tm }) {
   F.ready = ms.length > 0;
   F.lastPos = null;
   F.lastRowTop = null;
-  if (F.ready) hideMessage(); else message("谱里没有小节");
+  if (F.ready) setView("ready"); else message("谱里没有小节");
   sendHello();
 }
 
@@ -454,6 +580,8 @@ $("#partlist").addEventListener("click", (e) => {
   pref.set("part", { key: sc.key, kind: sc.kind, instrument: sc.instrument });
   $("#sheet").hidden = true;
   F.ready = false;
+  F.req++; // the part shown before, if it is still loading, gives way
+  beginLoad(F.info?.title || "");
   renderTitle();
   render();
 });
@@ -486,7 +614,8 @@ async function keepAwake() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
 document.addEventListener("click", keepAwake, { once: true });
 keepAwake();
-startEngine().catch((e) => { if (!F.ready) message(e.message, "排版引擎加载失败"); });
+screen();
+startEngine().catch((e) => { if (!F.ready) message(`${e.message}（刷新页面再试）`, "排版引擎加载失败"); });
 
 // ------------------------------------------------------------------ full screen
 // The browser's own bars take a lot of a small screen. Android Chrome and iPad Safari can show a page full screen
