@@ -15,7 +15,7 @@ import { barNo, buildLanes, resize, wake } from "./timeline.js";
 import { showTour } from "./tour.js";
 import { addCommands, initPlatformKeys, notifyError, openPalette } from "./ui.js";
 import { live, on } from "./events.js";
-import { esc, setReadOnly } from "./api.js";
+import { early, esc, setReadOnly } from "./api.js";
 
 // ------------------------------------------------------------------ data loading
 
@@ -268,15 +268,16 @@ function initAccess(cfg) {
 }
 
 export async function main() {
-  S.cfg = await getJSON("api/config");
+  S.cfg = (await early("config")) || await getJSON("api/config");
   initAccess(S.cfg); // first: read-only decides which panes open (core/lower.js)
   init();
   initLibrary({ onOpen: (id) => { location.hash = `song=${encodeURIComponent(id)}`; } });
   wake();
   await route();
+  document.body.classList.remove("booting");
 }
 
-main().catch((e) => notifyError(`错误：${e.message}`));
+main().catch((e) => { document.body.classList.remove("booting"); notifyError(`错误：${e.message}`); });
 
 // ------------------------------------------------------------------ the command palette (core/ui.js, ⌘K)
 

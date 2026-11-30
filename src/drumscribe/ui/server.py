@@ -35,7 +35,7 @@ from ..core import audiofile, editlog, ingest, paths, steps
 from ..core import song as core_song
 from ..parts.drums import api as drums_api
 from . import access, band, data, events, jobs, room
-from .common import cache as _cache, file_lock, song_dir as _song_dir, stretched as _stretched, write_atomic
+from .common import cache as _cache, file_lock, song_dir as _song_dir, stretch_or_job, write_atomic
 
 STATIC = Path(__file__).parent / "static"
 PEAKS_PER_SEC = 200
@@ -362,7 +362,10 @@ def song(song_id: str):
 
 @app.get("/api/songs/{song_id}/audio/{src}")
 def audio(song_id: str, src: str, rate: float = 1.0):
-    return FileResponse(_stretched(song_id, _source(song_id, src), src, round(rate, 2)))
+    """The track, at this speed: the file once made; until then 202 with its place in the queue (common.py), and the
+    page asks again."""
+    r = stretch_or_job(song_id, _source(song_id, src), src, round(rate, 2))
+    return FileResponse(r) if isinstance(r, Path) else JSONResponse(r, status_code=202)
 
 
 @app.get("/api/songs/{song_id}/peaks/{src}")
@@ -616,14 +619,49 @@ def reveal(song_id: str, req: RevealReq, request: Request):
     return {"ok": True}
 
 
+_GZIPPED: dict[tuple, bytes] = {}  # (file, mtime, size) -> its gzip, made once
+GZIP_TYPES = (".js", ".css", ".html", ".json", ".webmanifest", ".svg")
+
+
 class FreshStatic(StaticFiles):
     """Front-end files with "no-cache": the browser revalidates every load (an unchanged file is still a 304), so a
-    plain reload picks up new code instead of mixing a cached old module with a newer server."""
+    plain reload picks up new code instead of mixing a cached old module with a newer server.
+
+    Text files are compressed once per version of the file and kept, not again for every request: on a small server
+    (one CPU) compressing the engraver (7.7 MB) for each new visitor held up everything else meanwhile. The response
+    says it is compressed, so the GZip middleware leaves it alone; it keeps the file's ETag, so a revisit is still a
+    304."""
 
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-cache"
-        return response
+        f = getattr(response, "path", None)
+        if (response.status_code != 200 or not f or not str(f).endswith(GZIP_TYPES)
+                or "gzip" not in Headers(scope=scope).get("accept-encoding", "")):
+            return response
+        st = Path(f).stat()
+        key = (str(f), st.st_mtime_ns, st.st_size)
+        if key not in _GZIPPED:
+            import gzip
+
+            _GZIPPED[key] = await run_in_threadpool(lambda: gzip.compress(Path(f).read_bytes(), 6))
+        headers = {k: v for k, v in response.headers.items() if k.lower() not in ("content-length", "content-encoding")}
+        return Response(_GZIPPED[key], headers={**headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+
+
+# the workspace page, with every module it imports named up front (<link rel="modulepreload">): the browser fetches
+# them all at once instead of finding them one import level at a time (7 round trips on a far-away server)
+MODULE_DIRS = ("core", "drums")
+
+
+@app.get("/")
+@app.get("/index.html")
+def index_page():
+    html = (STATIC / "index.html").read_text()
+    mods = sorted(str(p.relative_to(STATIC)) for d in MODULE_DIRS for p in (STATIC / d).glob("*.js"))
+    links = "".join(f'  <link rel="modulepreload" href="{m}">\n' for m in mods)
+    return Response(html.replace("<!-- modulepreload -->\n", links), media_type="text/html",
+                    headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/", FreshStatic(directory=STATIC, html=True), name="static")

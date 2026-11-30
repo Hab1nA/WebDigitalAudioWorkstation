@@ -66,3 +66,16 @@ export async function request(url, { method = "GET", json, body, raw = false } =
 export const get = (url) => request(url);
 export const post = (url, json = {}) => request(url, { method: "POST", json });
 export const upload = (url, file) => request(url, { method: "POST", body: file });
+
+// a request index.html started before the modules arrived (window.__early): its JSON, once; null when there is none or
+// it failed (the caller then asks again the usual way, which reports the error)
+export async function early(name) {
+  const p = window.__early?.[name];
+  if (!p) return null;
+  window.__early[name] = null;
+  try {
+    const r = await p;
+    if (r.status === 401) { location.href = `login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`; return null; }
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}

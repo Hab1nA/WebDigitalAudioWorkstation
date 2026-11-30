@@ -211,6 +211,24 @@ class BasePath(unittest.TestCase):
         self.assertTrue(all(not u.startswith("/") for u in urls), urls)
 
 
+class Startup(unittest.TestCase):
+    """The first load on a far-away server: every module named in the page, the first requests started by the page
+    itself, static files compressed once (and still a 304 on a revisit)."""
+
+    def test_page_and_static(self):
+        c = local()
+        r = c.get("/")
+        self.assertEqual(r.text.count('rel="modulepreload" href="core/app.js"'), 1)
+        self.assertIn("window.__early", r.text)
+        self.assertIn('id="boot"', r.text)
+        a = c.get("/core/app.js", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual((a.status_code, a.headers.get("content-encoding")), (200, "gzip"))
+        self.assertIn("main()", a.text)  # decoded by the client: the same file
+        again = c.get("/core/app.js", headers={"Accept-Encoding": "gzip", "If-None-Match": a.headers["etag"]})
+        self.assertEqual(again.status_code, 304)
+        self.assertIsNone(c.get("/core/app.js", headers={"Accept-Encoding": "identity"}).headers.get("content-encoding"))
+
+
 class LoginArg(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(access.parse_login("bass:a:b"), {"user": "bass", "password": "a:b"})

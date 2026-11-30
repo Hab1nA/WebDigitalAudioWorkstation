@@ -5,8 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>drumscribe viewer</title>
   <link rel="stylesheet" href="style.css">
+<!-- modulepreload -->
+  <script>
+    // asked for now, while the modules are still on their way (core/app.js and core/library.js take them): the
+    // settings, and the song list unless a song is being opened. With the room token this page may have (as core/api.js)
+    window.__early = (() => {
+      let t = new URL(location.href).searchParams.get("token") || "";
+      try { t ||= localStorage.getItem("drumscribe.token") || ""; } catch {}
+      const opts = t ? { headers: { "X-Room-Token": t } } : {};
+      return { config: fetch("api/config", opts), library: /song=/.test(location.hash) ? null : fetch("api/library", opts) };
+    })();
+  </script>
 </head>
-<body>
+<body class="booting">
+  <div id="boot"><div><b>drumscribe</b><span>加载中…</span></div></div>
   <header id="toolbar">
     <div class="tgroup">
       <button id="to-library" title="回到曲目库"><i data-ic="back"></i><span class="txt"> 曲目库</span></button>

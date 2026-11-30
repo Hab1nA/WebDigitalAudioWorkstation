@@ -599,3 +599,10 @@ body.noroom #room-toggle { display: none !important; }
 #statusbar .who { color: var(--muted, #8a93a6); font-size: 12px; padding: 0 4px; }
 #statusbar .logout { color: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; text-decoration: none; opacity: .8; }
 #statusbar .logout:hover { opacity: 1; background: rgba(255,255,255,.08); }
+
+/* the first moments (index.html): one quiet screen until the library or the song is ready, not an empty workspace */
+#boot { display: none; }
+body.booting #boot { display: grid; position: fixed; inset: 0; z-index: 1000; place-items: center; background: var(--bg, #15171c);
+  color: var(--muted, #8a93a6); font-size: var(--fs-s, 13px); }
+#boot div { display: grid; gap: 8px; text-align: center; }
+#boot b { color: var(--text, #e6e8ee); font-size: 16px; font-weight: 600; }

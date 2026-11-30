@@ -274,55 +274,66 @@ export function showPrep(rate, ids, job) {
   const el = $("#prep"), bar = $("#prepbar"), txt = $("#preptext");
   const t0 = performance.now(), song = S.songId, samples = [];
   clearInterval(S.prepTimer);
-  const stretching = rate !== 1;
-  let firstStretch = null; // [ms, p] of the first progress the server reported
+  const stretching = rate !== 1, pct = `变速 ${Math.round(rate * 100)}%`;
+  const keys = ids.map((id) => `${song}|${id}@${rate}`);
+  const sizes = {}; // each track's size once known, kept after it is done (the totals must not shrink)
+  // a speed is made on the server first: that part counts for most of a track's share, its download for the rest
+  const SERVER = stretching ? 0.6 : 0;
   const tick = () => {
     const now = performance.now();
-    if (now - t0 < SHOW_AFTER) return;
-    const keys = ids.map((id) => `${song}|${id}@${rate}`);
-    const st = keys.map((k) => LOADS[k]).filter(Boolean);
-    const done = keys.filter((k) => S.audio.buffers[k]).length;
-    const waiting = st.filter((x) => x.phase === "wait").length, decoding = st.filter((x) => x.phase === "decode").length;
-    const got = st.reduce((a, x) => a + x.got, 0);
-    const sized = st.filter((x) => x.phase !== "wait" && x.total), total = sized.reduce((a, x) => a + x.total, 0);
-    const sizedGot = sized.reduce((a, x) => a + Math.min(x.got, x.total), 0);
-    let text, title, frac = null, left = null;
-    if (stretching && waiting) {
-      // the server renders the speed before it sends anything; it reports each track's progress (core/events.js)
-      const ps = ids.map((id) => stretchProgress[`${song}|${id}@${rate}`]).filter((p) => p != null);
-      const p = ps.length ? ps.reduce((a, b) => a + b, 0) / ids.length : null;
-      if (p != null && p > 0) {
-        firstStretch ??= [now, p];
-        frac = p;
-        const [ta, pa] = firstStretch;
-        if (now - ta > 1500 && p > pa) left = (now - ta) / 1000 / (p - pa) * (1 - p);
-        text = `变速 ${Math.round(rate * 100)}%：服务器处理中 ${Math.round(p * 100)}%`;
-      } else text = `变速 ${Math.round(rate * 100)}%：等服务器开始处理…`;
-      title = `${text}（${ids.length} 条音轨，第一次用这个速度时要处理；之后即时）`;
-    } else if (got || st.some((x) => x.phase === "download")) {
-      // download speed over the last few seconds, once a second of it is in
-      samples.push([now, got]);
-      while (samples.length > 2 && now - samples[0][0] > 4000) samples.shift();
-      const [ta, ga] = samples[0], speed = now - ta > 1000 ? (got - ga) / ((now - ta) / 1000) : null;
-      const unsized = st.length - sized.length - decoding;
-      if (total && !unsized) {
-        frac = 0.92 * (sizedGot / total) + 0.08 * (done / ids.length);
-        if (speed > 0) left = (total - sizedGot) / speed;
+    const st = keys.map((k) => LOADS[k]);
+    st.forEach((x, i) => { if (x?.total) sizes[keys[i]] = x.total; });
+    const known = Object.values(sizes), avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 0;
+    let unknown = false;
+    // each track's share done, from what really happened to it
+    const parts = keys.map((k, i) => {
+      if (S.audio.buffers[k]) return 1;
+      const x = st[i];
+      if (!x) return 0;
+      if (x.phase === "wait") {
+        if (!stretching) return 0;
+        const pushed = stretchProgress[`${song}|${ids[i]}@${rate}`];
+        return SERVER * (x.server?.state === "running" ? Math.max(x.server.p || 0, pushed || 0) : 0);
       }
-      text = total && !unsized ? `下载音频 ${MB(sizedGot)} / ${MB(total)} MB` : `下载音频 ${MB(got)} MB`;
-      title = `${text}（${ids.length} 条音轨${done ? `，${done} 条已好` : ""}）${speed ? ` · ${MB(speed)} MB/s` : ""}`;
-      if (decoding && sizedGot >= total) text = `解码音频 ${done}/${ids.length}`;
-    } else if (decoding) {
-      frac = done / ids.length;
-      text = title = `解码音频 ${done}/${ids.length}`;
-    } else {
-      text = title = "连接服务器…";
+      if (x.phase === "decode") return SERVER + (1 - SERVER) * 0.97;
+      const total = x.total || avg;
+      if (!total) { unknown = true; return SERVER; }
+      return SERVER + (1 - SERVER) * 0.95 * Math.min(1, x.got / total);
+    });
+    const frac = unknown ? null : parts.reduce((a, b) => a + b, 0) / keys.length;
+    // time left from how fast that share has grown over the last few seconds
+    let left = null;
+    if (frac != null) {
+      samples.push([now, frac]);
+      // over the last 8 s: long enough to span a track's handover on the server (its share grows in steps)
+      while (samples.length > 2 && now - samples[0][0] > 8000) samples.shift();
+      const [ta, fa] = samples[0];
+      if (now - ta > 3000 && frac > fa) left = (now - ta) / 1000 / (frac - fa) * (1 - frac);
     }
+    if (now - t0 < SHOW_AFTER) return;
+    const done = keys.filter((k) => S.audio.buffers[k]).length;
+    const waiting = st.filter((x) => x?.phase === "wait"), downloading = st.filter((x) => x?.phase === "download");
+    let text;
+    if (stretching && waiting.length) {
+      const made = keys.length - waiting.length, running = waiting.filter((x) => x.server?.state === "running");
+      const queued = waiting.filter((x) => x.server?.state === "queued");
+      if (running.length) text = `${pct}：服务器处理第 ${made + 1}/${keys.length} 条 · ${Math.round(Math.max(...running.map((x) => x.server.p || 0)) * 100)}%`;
+      else if (queued.length) {
+        const ahead = Math.min(...queued.map((x) => x.server.ahead ?? 0));
+        text = ahead && !made ? `${pct}：排队中，服务器前面还有 ${ahead} 条` : `${pct}：服务器处理第 ${made + 1}/${keys.length} 条`;
+      } else text = `${pct}：等服务器回应…`;
+    } else if (downloading.length) {
+      const got = keys.reduce((a, k, i) => a + (S.audio.buffers[k] ? sizes[k] || avg : st[i]?.got || 0), 0);
+      const estimated = keys.some((k) => !sizes[k]);
+      const total = keys.reduce((a, k) => a + (sizes[k] || avg), 0);
+      text = total ? `下载音频 ${MB(got)} / ${estimated ? "约 " : ""}${MB(total)} MB` : `下载音频 ${MB(got)} MB`;
+    } else if (st.some((x) => x?.phase === "decode")) text = `解码音频 ${done}/${keys.length}`;
+    else text = "连接服务器…";
     if (left != null && left >= 1) text += ` · 约 ${left < 90 ? Math.round(left) + " 秒" : Math.round(left / 60) + " 分钟"}`;
     el.hidden = false;
     if (frac == null) bar.removeAttribute("value"); else bar.value = Math.min(0.99, frac); // no value: moving, not filling
     txt.textContent = text;
-    el.title = title + (left != null && left >= 1 ? `，约 ${Math.round(left)} 秒` : "");
+    el.title = `${text}（${keys.length} 条音轨${done ? `，${done} 条已好` : ""}${stretching ? "；这个速度第一次用时服务器要先处理，之后即时" : ""}）`;
   };
   tick();
   S.prepTimer = setInterval(tick, 250);
@@ -425,8 +436,19 @@ export async function buffer(src, rate = 1) {
     const abort = new AbortController();
     const st = (LOADS[key] = { phase: "wait", got: 0, total: 0, t: 0, song: S.songId, abort });
     A.loading[key] = (async () => {
-      const r = await fetch(url, { signal: abort.signal });
-      if (!r.ok) throw new Error(`${src}: ${r.status}`);
+      // a speed not made yet: the server queues it and says where it is (202, ui/common.py); asked again until made
+      let r;
+      for (;;) {
+        r = await fetch(url, { signal: abort.signal });
+        if (r.status !== 202) break;
+        st.server = await r.json(); // {state: "queued" | "running", p, ahead}
+        await sleep(st.server.state === "running" ? 1500 : 2500, abort.signal);
+      }
+      if (!r.ok) {
+        let detail = null;
+        try { detail = (await r.json()).detail; } catch {}
+        throw new Error(detail || `${src}: ${r.status}`);
+      }
       // the size the server says, unless the body is compressed on the way (then what arrives is bigger than it)
       st.total = r.headers.get("content-encoding") ? 0 : Number(r.headers.get("content-length")) || 0;
       st.phase = "download";
@@ -455,6 +477,11 @@ export async function buffer(src, rate = 1) {
   }
   return A.loading[key];
 }
+
+const sleep = (ms, signal) => new Promise((res, rej) => {
+  const t = setTimeout(res, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); rej(new DOMException("dropped", "AbortError")); }, { once: true });
+});
 
 // another song was opened: what is still loading for the others is dropped (on a slow connection it would hold up
 // the new song's audio)

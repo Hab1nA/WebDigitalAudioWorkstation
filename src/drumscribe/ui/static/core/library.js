@@ -7,7 +7,7 @@ import { live, on } from "./events.js";
 import { icon } from "./icons.js";
 import { activity, advanced, chipsHTML, setAdvanced, songSteps } from "./steps.js";
 import { ask } from "./ui.js";
-import { esc, get, post, upload } from "./api.js";
+import { early, esc, get, post, upload } from "./api.js";
 
 const $ = (sel) => document.querySelector(sel);
 const fmtDur = (s) => (s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
@@ -114,7 +114,7 @@ function refreshSoon() {
 async function refresh() {
   clearTimeout(L.timer);
   try {
-    const r = await get("api/library");
+    const r = (await early("library")) || await get("api/library");
     Object.assign(L, { songs: r.songs, tasks: r.tasks, catalog: r.catalog, limits: r.limits || {} });
     renderLocation(r.location);
   } catch (err) {

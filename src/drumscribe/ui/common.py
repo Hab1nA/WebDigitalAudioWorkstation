@@ -2,6 +2,7 @@
 pitch-preserving time stretch of any audio file of it.
 """
 
+import os
 import re
 import subprocess
 import threading
@@ -41,19 +42,120 @@ def write_atomic(path: Path, content: bytes) -> None:
     tmp.replace(path)
 
 
-def stretched(song_id: str, path: Path, key: str, rate: float) -> Path:
-    """Pitch-preserving time stretch: Rubber Band R3 ("finer") engine, encoded to AAC (~7 MB per 4-minute
-    track and speed), cached per song; ~15 s per track the first time."""
+# Speeds are rendered in the background, a few at a time, never inside a request: on a small server a track takes
+# minutes, longer than a reverse proxy waits for an answer (Apache 60 s, Cloudflare 100 s), and running every track at
+# once on one CPU only made each of them slower. A request for a speed not made yet gets its place in the queue (202,
+# stretch_or_job); the page asks again until the file is there.
+#
+#   --stretch-engine finer   Rubber Band R3: the best sound, ~11 s of CPU per 4-minute track on an M3
+#                    faster  R2: ~1-2 s for the same track; for a server with one or two CPUs
+#                    auto    finer with 4 CPUs or more, else faster (the default)
+#   --stretch-workers N      renders at once (default: half the CPUs, at least 1)
+# A speed made with either engine is kept and used, whichever is set now.
+
+def stretch_engine() -> str:
+    e = os.environ.get("DRUMSCRIBE_STRETCH_ENGINE", "auto")
+    if e not in ("finer", "faster"):
+        e = "finer" if (os.cpu_count() or 1) >= 4 else "faster"
+    return e
+
+
+def stretch_workers() -> int:
+    try:
+        n = int(os.environ.get("DRUMSCRIBE_STRETCH_WORKERS") or 0)
+    except ValueError:
+        n = 0
+    return n if n > 0 else max(1, (os.cpu_count() or 1) // 2)
+
+
+def _stretch_out(song_id: str, key: str, rate: float, engine: str) -> Path:
+    return cache(song_id) / "stretch" / f"{key}@{rate:.2f}{'' if engine == 'finer' else '.r2'}.m4a"
+
+
+def _fresh(out: Path, src: Path) -> bool:
+    return out.exists() and out.stat().st_mtime >= src.stat().st_mtime
+
+
+_jobs: dict[Path, dict] = {}  # out file -> {"state": "queued" | "running" | "failed", "p", "error", ...}
+_queue: list[Path] = []  # waiting, in the order asked for
+_jobs_lock = threading.Condition()
+_workers_started = 0
+
+
+def stretch_or_job(song_id: str, path: Path, key: str, rate: float) -> Path | dict:
+    """The track at this speed: its file when made (either engine), else its job, queued now if it was not:
+    {"state": "queued" | "running", "p": 0..1, "ahead": renders before it}. A render that failed raises its error
+    once (500); the next request queues it again."""
     if abs(rate - 1.0) < 1e-6:
         return path
     if rate not in RATES:
         raise HTTPException(400, f"rate must be one of {RATES}")
-    out = cache(song_id) / "stretch" / f"{key}@{rate:.2f}.m4a"
-    # one render per file: a second request for the same track and speed (e.g. after a page reload while the
-    # first is still running) waits for it instead of writing the same temporary files at the same time
-    with file_lock(out):
-        return _render_stretch(path, out, rate, lambda p: events.publish(
-            {"type": "stretch", "song": song_id, "key": key, "rate": rate, "p": round(p, 3)}))
+    for engine in ("finer", "faster"):
+        out = _stretch_out(song_id, key, rate, engine)
+        if _fresh(out, path):
+            out.touch()  # recently used (the cache's trimming)
+            return out
+    out = _stretch_out(song_id, key, rate, stretch_engine())
+    with _jobs_lock:
+        job = _jobs.get(out)
+        if job and job["state"] == "failed":
+            _jobs.pop(out)
+            raise HTTPException(500, job["error"])
+        if not job:
+            job = _jobs[out] = {"state": "queued", "p": 0.0, "error": None, "song": song_id, "key": key, "rate": rate,
+                                "src": path, "engine": stretch_engine()}
+            _queue.append(out)
+            _start_workers()
+            _jobs_lock.notify()
+        ahead = _queue.index(out) + sum(1 for j in _jobs.values() if j["state"] == "running") if out in _queue else 0
+        return {"state": job["state"], "p": round(job["p"], 3), "ahead": ahead, "engine": job["engine"]}
+
+
+def _start_workers() -> None:
+    global _workers_started
+    while _workers_started < stretch_workers():
+        _workers_started += 1
+        threading.Thread(target=_stretch_worker, name=f"stretch-{_workers_started}", daemon=True).start()
+
+
+def _stretch_worker() -> None:
+    while True:
+        with _jobs_lock:
+            while not _queue:
+                _jobs_lock.wait()
+            out = _queue.pop(0)
+            job = _jobs.get(out)
+            if not job:
+                continue
+            job["state"] = "running"
+
+        def progress(p, job=job):
+            job["p"] = p
+            events.publish({"type": "stretch", "song": job["song"], "key": job["key"], "rate": job["rate"], "p": round(p, 3)})
+
+        try:
+            with file_lock(out):
+                _render_stretch(job["src"], out, job["rate"], progress, job["engine"])
+            with _jobs_lock:
+                _jobs.pop(out, None)
+        except Exception as e:
+            msg = e.detail if isinstance(e, HTTPException) else f"{type(e).__name__}: {e}"
+            with _jobs_lock:
+                job.update(state="failed", error=str(msg))
+            events.publish({"type": "stretch", "song": job["song"], "key": job["key"], "rate": job["rate"], "p": None,
+                            "error": str(msg)})
+
+
+def stretched(song_id: str, path: Path, key: str, rate: float, timeout: float = 600) -> Path:
+    """The file at this speed, waiting for it (tests, scripts; the routes answer with the job instead)."""
+    t = time.time()
+    while True:
+        r = stretch_or_job(song_id, path, key, rate)
+        if isinstance(r, Path):
+            return r
+        if time.time() - t > timeout:
+            raise HTTPException(504, "变速处理超时")
+        time.sleep(0.2)
 
 
 _PCT = re.compile(rb"(\d{1,3})%")
@@ -75,7 +177,7 @@ def _rubberband(cmd: list[str], progress) -> tuple[int, bytes]:
     return proc.wait(), tail
 
 
-def _render_stretch(path: Path, out: Path, rate: float, progress=lambda p: None) -> Path:
+def _render_stretch(path: Path, out: Path, rate: float, progress=lambda p: None, engine: str = "finer") -> Path:
     if not out.exists() or out.stat().st_mtime < path.stat().st_mtime:
         out.parent.mkdir(exist_ok=True)
         wav = out.with_suffix(".part.wav")
@@ -83,8 +185,8 @@ def _render_stretch(path: Path, out: Path, rate: float, progress=lambda p: None)
         hint = "（变速要 Rubber Band 3.0 以上的 rubberband 命令；python -m drumscribe.doctor 可检查）"
         try:
             progress(0.0)
-            code, err = _rubberband(["rubberband", "-3", "-T", f"{rate}", str(audiofile.to_wav(path, src)), str(wav)],
-                                    progress)
+            code, err = _rubberband(["rubberband", *(["-3"] if engine == "finer" else []), "-T", f"{rate}",
+                                     str(audiofile.to_wav(path, src)), str(wav)], progress)
         except (OSError, RuntimeError) as e:
             raise HTTPException(500, f"rubberband failed: {e}{hint}")
         finally:

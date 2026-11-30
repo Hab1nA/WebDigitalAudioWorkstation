@@ -32,6 +32,11 @@ def main() -> None:
                     help="同 --login / --login-token，从文件读：每行一个「名字:密码」或一个访问码，# 开头是注释（密码不出现在命令行里）")
     ap.add_argument("--base-path", metavar="/PATH", default="",
                     help="网页在反向代理后的子路径下，例如 /band（https://域名/band/）；代理转发时去不去掉这个前缀都可以")
+    ap.add_argument("--stretch-engine", choices=("auto", "finer", "faster"), default="auto",
+                    help="变速不变调用哪个引擎：finer = Rubber Band R3（音质最好，最费 CPU）；faster = R2（快 6–10 倍，"
+                         "适合 1–2 核的服务器）；auto（默认）= 4 核以上用 finer，否则 faster")
+    ap.add_argument("--stretch-workers", type=int, default=0, metavar="N",
+                    help="同时处理几条音轨的变速（默认 CPU 核数的一半，至少 1）")
     ap.add_argument("--read-only", action="store_true",
                     help="只读：谁都不能修改曲子（这台电脑也不行），只能看谱、听、调自己的调音台；也不跑处理任务，乐队房间关掉（各自播放）")
     args = ap.parse_args()
@@ -74,6 +79,9 @@ def main() -> None:
         os.environ["DRUMSCRIBE_LOGINS"] = json.dumps(logins, ensure_ascii=False)
     if args.read_only:
         os.environ["DRUMSCRIBE_READ_ONLY"] = "1"
+    os.environ["DRUMSCRIBE_STRETCH_ENGINE"] = args.stretch_engine
+    if args.stretch_workers > 0:
+        os.environ["DRUMSCRIBE_STRETCH_WORKERS"] = str(args.stretch_workers)
     if args.base_path.strip("/"):
         os.environ["DRUMSCRIBE_BASE_PATH"] = "/" + args.base_path.strip().strip("/")
     print(f"曲目库：{paths.WORK}" + ("" if paths.WORK_FROM == "default" else f"（来自 {paths.WORK_FROM}）"), flush=True)
@@ -86,6 +94,10 @@ def main() -> None:
 
     if logins:
         print(f"登录：{len(logins)} 个账号 / 访问码，其他设备要先在 /login 登录（这台电脑自己的页面不用）", flush=True)
+    from .common import stretch_engine, stretch_workers
+
+    print(f"变速：{'R3（finer）' if stretch_engine() == 'finer' else 'R2（faster）'}，同时 {stretch_workers()} 条"
+          f"（{os.cpu_count()} 核）", flush=True)
     if os.environ.get("DRUMSCRIBE_BASE_PATH"):
         print(f"子路径：{os.environ['DRUMSCRIBE_BASE_PATH']}/（反向代理把这个路径转发到 http://127.0.0.1:{args.port}/）", flush=True)
     if args.read_only:

@@ -15,11 +15,11 @@ import librosa
 import numpy as np
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...ui import data
-from ...ui.common import song_dir as _song_dir, stretched as _stretched
+from ...ui.common import song_dir as _song_dir, stretch_or_job as _stretch_or_job
 from ...core import ingest
 from ...core import song as core_song
 from . import importer, oneshots, review, revision, samples as smp, templates as tpl, view
@@ -190,7 +190,8 @@ def templates_audio(song_id: str, k: int, rate: float = 1.0):
     f = tpl.cache_dir(_song_dir(song_id)) / f"sep.{k}.wav"
     if not f.exists():
         raise HTTPException(404, "not computed")
-    return FileResponse(_stretched(song_id, f, f"tpl{k}", round(rate, 2)))
+    r = _stretch_or_job(song_id, f, f"tpl{k}", round(rate, 2))
+    return FileResponse(r) if isinstance(r, Path) else JSONResponse(r, status_code=202)
 
 
 class Exemplar(BaseModel):
