@@ -1,86 +1,119 @@
-# drum-transcriber
+# WebDigitalAudioWorkstation
 
-从歌曲中自动扒鼓谱：分轨 → 节拍识别 → 鼓件级事件识别 → MIDI / 鼓谱，配网页端可视化与人工修正。
+网页版的乐队工作站：导入一首歌，自动分轨（人声 / 吉他 / 贝斯 / 钢琴 / 鼓 / 其他），在 DAW 式的界面里练习
+（静音、独奏某一轨，变速不变调，节拍器，循环）；导入 Guitar Pro / MuseScore / MusicXML 乐谱当作声部轨道，
+排练时乐队成员在手机上扫码看自己声部的谱、光标跟着播放走（乐队房间）；鼓手还可以自动扒鼓谱，在编辑器里
+修改，导出 MIDI / MusicXML / PDF。也能登录或只读部署到公网服务器。
 
-## 三层结构
-1. **核心流水线**：复用分轨模型（Demucs / RoFormer）+ 节拍/重拍跟踪
-2. **鼓件识别**（新工作的重心）：kick / snare / hihat / toms / crash / ride 的击打事件检测与分类；利用"同一首歌里的鼓声高度相似"做逐首歌自适应
-3. **网页编辑器**：波形 + 鼓格子视图 + 原声/识别结果对比播放 + 手工修正 + 导出
+代码里的 Python 包、`drumscribe` 命令和配置目录仍沿用项目原名 **drumscribe**。
 
-## 用法
+## 安装
+
+需要 Python 3.11+ 和 [uv](https://docs.astral.sh/uv/)。
+
+**macOS（Apple Silicon）**
+
 ```bash
-uv sync --extra dev          # 依赖（--extra dev：评测 / 实验用的 mir_eval；只用程序本身就 uv sync）；另需 `brew install ffmpeg rubberband lilypond`（lilypond 只用于 PDF）
-.venv/bin/python -m drumscribe.doctor                              # 环境自检：GPU、模型权重、外部命令、曲目库
-.venv/bin/python -m drumscribe.ui                                  # 网页界面 http://127.0.0.1:8765
-.venv/bin/python -m drumscribe.ui --library /Volumes/硬盘/曲目库     # 曲目库放到别处（会被记住；--library default 回到 work/）
-uv run drumscribe "song.flac"            # 默认 BS-RoFormer 分轨 -> work/<song>/ 下的 drums.*.wav, transcription.*.json, drums.*.mid, score.*.pdf
-uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（~1 分钟，镲片较差）
-uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 使用外部分好的鼓轨
-uv run drumscribe "song.flac" --adt-input mix   # 用原曲而不是鼓 stem 做转录（对比用）
-uv run --extra dev python -m drumscribe.dev.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
-uv run --extra dev python -m drumscribe.dev.benchmark    # 跑 benchmark/songs.json 中所有曲目 -> docs/benchmark-report.md
-uv run --extra dev python -m drumscribe.dev.fine_train train   # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
-uv run --extra dev python -m drumscribe.dev.fine_train loso    # 留一首验证细分效果
-.venv/bin/python scripts/export_release.py   # 给别人用的干净副本 -> python-export/<日期>/drumscribe（只含最后一次提交；docs/release/ 里的文件放到副本根目录）
+brew install uv ffmpeg rubberband lilypond     # lilypond 只用于导出 PDF，可以不装
+uv sync
 ```
 
-Linux / WSL2（NVIDIA GPU）上的安装见 [docs/install-linux.md](docs/install-linux.md)。模型默认用 cuda > mps > cpu，`DRUMSCRIBE_DEVICE=cpu` 可强制用 CPU。
+**Linux / WSL2（NVIDIA GPU）**：见 [docs/install-linux.md](docs/install-linux.md)。模型默认用 cuda > mps > cpu，
+`DRUMSCRIBE_DEVICE=cpu` 可强制用 CPU。
 
-流水线：BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍/重拍 → ADTOF(PyTorch 版) 5 类击打检测 → MDX23C-DrumSep 鼓内部分离 + 细分（开/闭镲、ride/crash、嗵鼓高/中/低）→ 逐拍选细分量化 → tempo-map MIDI + LilyPond PDF
+装好后先跑一次环境自检，它会列出缺什么、怎么补：
 
-## 节拍与小节网格
+```bash
+uv run python -m drumscribe.doctor
+```
 
-默认 `--grid auto`：以 Beat This! 的速度范围和正拍相位为起点，用高置信度底鼓/军鼓拟合恒定速度。
-只有全曲周期性、击打贴合率及各个 15 秒窗口都通过检查时才采用（八分音符网格，或对十六分音符密集的律动用更严格容差的十六分网格）；否则回退到局部平滑的跟踪拍点。
-小节线在修复后的拍序上由重拍加权投票决定，默认仍是固定 4/4，不自动识别变拍号。
+模型权重都在第一次处理歌曲时自动下载：分轨模型约 1.1 GB（`~/.cache/audio-separator`）、节拍模型
+Beat This!（`~/.cache/torch/hub/checkpoints/beat_this-final0.ckpt`）。Beat This! 的官方服务器
+2026-10-22 起一度不可用，2026-10-27 已恢复（https://github.com/CPJKU/beat_this/issues/20 ）；
+若自动下载又失败，按该 issue 里的镜像手动下载、保存成上面的文件名，`doctor` 会核对校验和
+（文件名与 sha256 见 [docs/install-linux.md](docs/install-linux.md)）。
+
+## 使用
+
+```bash
+uv run python -m drumscribe.ui                      # 打开 http://127.0.0.1:8765
+uv run python -m drumscribe.ui --library ~/曲目库     # 曲目库放到别处（会被记住；--library default 回到默认位置）
+uv run python -m drumscribe.ui --host 0.0.0.0        # 乐队房间：同一网络里的手机 / 平板能打开
+uv run drumscribe "song.flac"                       # 不开网页，直接跑完整流水线
+```
+
+在网页上「导入」一首歌（mp3 / m4a / flac / wav / ogg / aiff，5 秒 ~ 12 分钟）。拍点几十秒就好，可以先练；
+分轨和鼓谱在后台排队处理，顶栏的「⚙ 处理」可以看进度。界面的详细说明见 [docs/viewer.md](docs/viewer.md)。
+
+**曲目存在哪里**：默认 `~/Music/drumscribe`（没有 `~/Music` 时是 `~/drumscribe`；检出目录下已有 `work/` 时用它），
+不在程序文件夹里。换成新版本的程序时直接用新文件夹启动，歌曲和编辑都还在。
+
+### 声部与乐谱
+
+- **调音台**：分轨出的每条音轨静音 / 独奏；变速不变调（Rubber Band R3 / R2，4 核以下自动用快的）；节拍器；循环。
+- **扒鼓谱**：鼓谱在后台自动生成，鼓格子编辑器里人工修正，每一步改动都进撤销历史；同一首歌可以有多份谱子
+  （版本），也可以把 `.mid` / MuseScore 文件导入成新版本对照。导出 tempo-map MIDI / MusicXML / LilyPond PDF。
+- **导入乐谱**：Guitar Pro（`.gp` `.gpx` `.gp3` `.gp4` `.gp5` `.gtp`）/ MuseScore（`.mscz` `.mscx`）/
+  MusicXML（`.musicxml` `.xml` `.mxl`），每个声部一条轨道、各自有版本（Guitar Pro / MuseScore 文件要装
+  MuseScore 4 转换）。贝斯谱支持闷音、连音、滑弦、slap / pop 等标记。乐谱轨只读，鼓轨可编辑。
+
+### 乐队房间与演出
+
+- **乐队房间**（[docs/band-room.md](docs/band-room.md)）：master 在工作区里放歌，乐队其他人扫码
+  （`http://<这台电脑>:8765/follow`）在手机 / 平板上看**自己声部**的谱，光标经 WebSocket + 时钟同步同时走。
+  排版引擎 Verovio 在后台线程渲染，支持全屏。
+- **演出模式**：每首歌一个起点小节；播放前可加 0 / 1 / 2 小节预备拍；可以从 setlist 应用发外部起播信号，
+  报数后从这首歌的起点小节开始。
+
+### 部署到公网
+
+```bash
+uv run python -m drumscribe.ui --login 名:密码 --read-only              # 登录 + 只读
+uv run python -m drumscribe.ui --login-file 密码文件 --base-path /band  # 反向代理的子路径下
+```
+
+`--login-token`（访问码，或直接打开 `/?key=…` 链接）、`--allow-host`（反向代理 / Tailscale 域名）、
+`--stretch-engine finer|faster`（1–2 核的小服务器用快的 R2）。`scripts/export_server.py` 导出轻量服务器副本：
+只有 viewer（无 torch、不跑分轨和识别），音频转成 m4a。
+
+## 流水线与节拍网格
+
+BS-RoFormer-SW（audio-separator）分轨 → Beat This! 节拍 / 重拍 → ADTOF（PyTorch 版）5 类击打检测
+→ MDX23C-DrumSep 鼓内分离 + 细分（开 / 闭镲、ride / crash、嗵鼓音高）→ 逐拍选细分量化
+→ tempo-map MIDI + MusicXML + LilyPond PDF
+
+节拍网格默认 `--grid auto`：以 Beat This! 的速度和正拍相位为起点，用高置信度底鼓 / 军鼓拟合恒定速度，
+全曲周期性、击打贴合率和每个 15 秒窗口都通过检查才采用；否则回退到局部平滑的跟踪拍点（`--grid tracked`，
+`--grid constant` 强制用恒速候选）。小节线在修复后的拍序上由重拍加权投票决定，默认固定 4/4。
 原始 JSON 拍点不变，重新运行已有歌曲会从缓存重新计算网格，无需重跑分轨和检测。
+细节见 [docs/tempo-map.md](docs/tempo-map.md)，网格对比见 [docs/grid-benchmark.md](docs/grid-benchmark.md)。
+
+命令行的常用选项：
 
 ```bash
-uv run drumscribe "song.flac" --grid auto       # 默认：自动选择
-uv run drumscribe "song.flac" --grid tracked    # 使用跟踪拍点，适合检查回退结果
-uv run drumscribe "song.flac" --grid constant   # 强制使用恒速候选（仍需要足够的击打证据）
-uv run python -m drumscribe.dev.grid_benchmark      # 对比两种网格，参考谱只参与评分
-uv run python -m unittest discover -s tests -v
+uv run drumscribe "song.flac" --separator htdemucs   # 快速模式（Demucs，约 1 分钟，镲片较差）
+uv run drumscribe "song.flac" --stem "xxx (ドラム).wav" --tag logic   # 用外部分好的鼓轨
+uv run drumscribe "song.flac" --adt-input mix       # 用原曲而不是鼓 stem 做转录（对比用）
 ```
 
-提交前跑一遍全部检查（ruff、Python 测试、前端测试）：`scripts/check.sh`。
+## 开发
 
-拟合只搜索跟踪速度附近 ±8%，暂不修复整曲半速/倍速判断错误；短曲或底鼓/军鼓证据不足时自动回退。
-MIDI 保留音频时间起点；跨越音频起点的弱起拍允许负的网格起点，吸附到负时间的音符在 MIDI 中保留于 0 秒。
-验证结果见 [网格对比报告](docs/grid-benchmark.md)。
+```bash
+uv sync --extra dev                                        # mir_eval：评测 / 实验用；只用程序本身就 uv sync
+uv run python -m unittest discover -s tests -v
+scripts/check.sh                                           # 提交前全部检查：ruff、Python 测试、前端测试
+uv run --extra dev python -m drumscribe.dev.benchmark            # 跑 benchmark/songs.json 全部曲目 -> docs/benchmark-report.md
+uv run --extra dev python -m drumscribe.dev.evaluate work/<song>/transcription.<tag>.json reference.mid   # 对照手扒 MIDI 打分
+uv run --extra dev python -m drumscribe.dev.fine_train train     # 用 benchmark 曲目的手扒谱训练镲片细分模型 -> data/cymbal_clf.joblib
+uv run --extra dev python -m drumscribe.dev.fine_train loso      # 留一首验证细分效果
+scripts/export_release.py    # 给别人用的干净副本 -> python-export/<日期>/drumscribe
+```
 
 ## 文档
-- [docs/viewer.md](docs/viewer.md) — 界面说明；[docs/band-room.md](docs/band-room.md) — 乐队房间（每人手机上跟着看自己的声部）
-- [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线、风险、路线图
-- [docs/benchmark-findings.md](docs/benchmark-findings.md) — Benchmark 第一轮问题归纳（3 首手扒谱）
-- [docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲详细分析（`python -m drumscribe.dev.benchmark`）
 
-## 状态
-- 2026-10-10：立项，完成可行性分析
-- 2026-10-10：M1 骨架跑通（两首测试曲出 PDF + MIDI）。已知问题：
-  - 只有 5 类（kick/snare/tom/hihat/cymbal），没有开合镲、ride/crash、嗵鼓高低区分
-  - 固定 4/4，相位由重拍投票；Star-mine 200 BPM 已确认正确，但主歌 16 分踩镲偏多，待查
-  - 鬼音只按力度阈值加括号，未校准
-  - 下一步：从 Logic 导出手扒 MIDI → evaluate 打分；stem vs mix 输入对比
-- 2026-10-10：节拍网格做局部线性平滑（Beat This! 输出量化在 20 ms 帧上，导致速度偏到 176，实际 182），网格从 t=0 开始。
-  いつだって僕らは 对照手扒谱（MuseScore 导出 MIDI）：
-
-  | | kick | snare | tom | hihat | cymbal |
-  |---|---|---|---|---|---|
-  | 原始检测 F1（±50 ms） | 0.94 | 0.93 | 0.78 | 0.74 | 0.80 |
-  | 量化后 F1（±30 ms） | 0.94 | 0.92 | 0.77 | 0.74 | 0.79 |
-
-  量化几乎无损，误差全在检测/分类：踩镲误报（多在底鼓位置、ride 段落）、嗵鼓漏检（落地嗵/高嗵）、底鼓在军鼓/落地嗵处误报。
-- 2026-10-10：分轨来源对比（同一首，ADTOF 原始检测 F1 ±50 ms）：
-
-  | 输入 | kick | snare | tom | hihat | cymbal |
-  |---|---|---|---|---|---|
-  | Demucs htdemucs 鼓轨 | 0.94 | 0.93 | 0.78 | 0.74 | 0.80 |
-  | **Logic Pro 鼓轨** | 0.94 | 0.92 | **0.83** | **0.85** | **0.88** |
-  | 原曲 mix | 0.94 | 0.93 | 0.80 | 0.69 | 0.73 |
-
-  - 分轨质量主要影响踩镲/镲片：Demucs 版在 ride 段把 ride 报成 hihat，Logic 版正确报成 cymbal
-  - 追加 BS-RoFormer-SW：kick 0.94 / snare 0.92 / tom 0.83 / hihat 0.84 / cymbal 0.87，与 Logic 持平 → 设为默认分轨（M3 上约 4 分钟/首，首次需下载 ~700 MB 权重）
-  - 系统性误报：**反拍只有底鼓的位置**常多出 hihat/cymbal（用户确认第 11/13 小节只有正拍开镲、36–43 只有正拍 ride）。
-    推测是 ADTOF 的 BiRNN 从音游谱里学到了"底鼓常伴随踩镲"的共现先验。这些误报置信度偏低（中位 ~0.5 vs 真值 ~0.7）
-  - 实验：与底鼓重合的 hihat 要求 conf ≥ 0.55 → hihat F1 0.85→0.88（Logic）/ 0.74→0.80（Demucs），cymbal 无益。只在单曲上调过，暂未进默认流程
+- [docs/viewer.md](docs/viewer.md) — 界面与操作；[docs/band-room.md](docs/band-room.md) — 乐队房间
+- [docs/processing.md](docs/processing.md) — 处理步骤、可选算法、模型下载
+- [docs/tempo-map.md](docs/tempo-map.md) — 速度和小节线怎么定；[docs/grid-benchmark.md](docs/grid-benchmark.md) — 网格对比报告
+- [docs/architecture.md](docs/architecture.md) — 代码结构；[docs/import-risks.md](docs/import-risks.md) — 导入时会检查什么
+- [docs/install-linux.md](docs/install-linux.md) — Linux / WSL2 安装
+- [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线；[docs/benchmark-findings.md](docs/benchmark-findings.md) — benchmark 结论归纳；[docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲报告
