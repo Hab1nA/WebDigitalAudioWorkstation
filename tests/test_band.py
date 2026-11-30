@@ -183,7 +183,48 @@ class BandTest(unittest.TestCase):
         assert musicxml.drop_tab_slurs(r) == 1 and len(list(r.iter("slur"))) == 1
         r = ET.fromstring("<score-partwise><part id='P1'><measure><attributes><clef><sign>TAB</sign></clef></attributes>"
                           '<note><notations><slur type="start"/></notations></note></measure></part></score-partwise>')
-        assert musicxml.drop_tab_slurs(r) == 0 and len(list(r.iter("slur"))) == 1  # tablature only: kept
+        assert musicxml.drop_tab_slurs(r) == 1 and not list(r.iter("slur"))  # tablature only too: the views draw H / P
+
+    def test_mark_tab_techniques(self):
+        import re as _re
+        import tempfile
+        from pathlib import Path
+
+        clefs = ('<attributes><divisions>1</divisions><staves>2</staves><clef number="1"><sign>F</sign></clef>'
+                 '<clef number="2"><sign>TAB</sign></clef></attributes>')
+
+        def note(staff, step, octave, fret=None, tie=None, extra="", tech="", play=""):
+            t = f'<tie type="{tie}"/>' if tie else ""
+            tied = f'<tied type="{tie}"/>' if tie else ""
+            ft = f"<string>3</string><fret>{fret}</fret>" if fret is not None else ""
+            return (f"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>1</duration>{t}"
+                    f"<type>quarter</type><notehead>normal</notehead><staff>{staff}</staff><notations><technical>{tech}{ft}</technical>"
+                    f"{tied}{extra}</notations>{play}</note>")
+
+        mute = "<play><mute>straight</mute></play>"
+        slap = '<?GP <root><bass-attack type="slap"/></root>?>'
+        bar1 = (clefs + note(1, "A", 2, play=mute) + note(1, "B", 2) + note(1, "C", 3) + note(1, "C", 3)
+                + "<backup><duration>4</duration></backup>"
+                + note(2, "A", 1, 0, play=mute) + note(2, "B", 1, 2, tech='<hammer-on type="start" number="1">H</hammer-on>')
+                + note(2, "A", 1, 0, tech='<hammer-on type="stop" number="1"/>', extra=slap)
+                + note(2, "C", 2, 3, tie="start", extra="<articulations><falloff/></articulations>"))
+        bar2 = (note(1, "C", 3) + note(1, "D", 3) + note(1, "D", 3) + note(1, "D", 3) + "<backup><duration>4</duration></backup>"
+                + note(2, "C", 2, 3, tie="stop") + note(2, "D", 2, 5, tie="start") + note(2, "D", 2, 5, tie="stop")
+                + note(2, "D", 2, 5, extra="<articulations><scoop/></articulations>"))
+        xml = f"<score-partwise><part id='P1'><measure number='1'>{bar1}</measure><measure number='2'>{bar2}</measure></part></score-partwise>"
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "s.xml"
+            f.write_text(xml)
+            r = musicxml.read(f)  # Guitar Pro's slap / pop instruction is kept as an element
+        counts = musicxml.mark_tab_techniques(r)
+        ids = [n.get("id") for n in r.iter("note") if (n.findtext("staff") or "1") == "2"]
+        assert ids[0].endswith(".x") and ids[3].endswith(".od")
+        m = _re.fullmatch(r"tab-(\d+)\.lP(\d+)", ids[1])  # 2 -> 0 is a pull-off, though Guitar Pro writes "H"
+        assert m and ids[2] == f"tab-{m.group(2)}.aS"
+        assert ids[4].endswith(".tp") and ids[6].endswith(".th") and ids[7].endswith(".su")  # "(3)" starts bar 2; 5~5 inside it
+        assert [n.findtext("notehead") for n in r.iter("note")][0] == "x"  # the notation's dead note
+        assert all(n.find("notations/tied") is None for n in r.iter("note") if n.findtext("staff") == "2")  # tab: no tie arcs
+        assert not list(r.iter("bass-attack")) and not list(r.iter("falloff")) and counts["x"] == 1
 
     def test_drop_chord_beams(self):
         note = lambda chord, beam: f"<note>{'<chord/>' if chord else ''}<beam number='1'>{beam}</beam></note>"  # noqa: E731

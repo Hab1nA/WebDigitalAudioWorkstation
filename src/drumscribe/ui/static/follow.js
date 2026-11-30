@@ -7,7 +7,7 @@
 // timemap gives the bar and the x of that quarter, as in the workspace's score panel (core/score.js).
 
 import { connectRoom } from "./core/roomclient.js";
-import { drawNoteheadMarks, fixNotehead, interp, prepareScoreXml, staffBox } from "./core/engrave.js";
+import { drawNoteheadMarks, drawTabMarks, fixNotehead, interp, prepareScoreXml, staffBox } from "./core/engrave.js";
 import { esc } from "./core/api.js";
 
 const $ = (s) => document.querySelector(s);
@@ -403,6 +403,7 @@ function place(sc, { pages, timemap: tm }) {
   pageGeo = new WeakMap();
   evenPageBreaks(svg);
   drawNoteheadMarks("#svg");
+  drawTabMarks("#svg");
   // notation and tablature together (a Guitar Pro bass / guitar part): the tab's rhythm stems repeat the notation's
   svg.classList.toggle("tabboth", !!svg.querySelector("g.tabGrp") && !!svg.querySelector("g.notehead"));
   for (const b of svg.querySelectorAll("g.beam")) if (b.querySelector(":scope > g.tabGrp")) b.classList.add("tabbeam");

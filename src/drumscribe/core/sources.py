@@ -42,7 +42,7 @@ MUSESCORE_EXT = (".gp", ".gpx", ".gp3", ".gp4", ".gp5", ".gtp", ".mscz", ".mscx"
 XML_EXT = (".musicxml", ".xml", ".mxl")
 EXT = MUSESCORE_EXT + XML_EXT
 ET_ERRORS = (musicxml.ET.ParseError, KeyError, StopIteration)
-BUILD = 6  # how linear.musicxml and notes.json are made (build()); a source built by an older version is built again
+BUILD = 7  # how linear.musicxml and notes.json are made (build()); a source built by an older version is built again
 
 
 class NotFound(LookupError):
@@ -67,9 +67,22 @@ def current(f: Path) -> dict:
     """The source's meta, its shown score rebuilt first if an older version made it."""
     meta = _meta(f)
     if meta.get("build") != BUILD:
+        if meta.get("build", 0) < 7:
+            _reconvert_xml(f)
         meta.update(build(f))
         _save_meta(f, meta)
     return meta
+
+
+def _reconvert_xml(f: Path) -> None:
+    """A MusicXML upload converted before BUILD 7 lost Guitar Pro's slap / pop marks (musicxml.read now keeps
+    them): its score.musicxml is made again from the uploaded file."""
+    src = next((p for p in f.glob("source.*") if p.suffix.lower() in XML_EXT), None)
+    if src is not None:
+        try:
+            convert(src, f / "score.musicxml")
+        except ET_ERRORS + (OSError, ValueError):
+            pass
 
 
 def source_dir(d: Path, sid: str) -> Path:
@@ -231,6 +244,9 @@ def build(f: Path) -> dict:
     steps.append({"step": "tidy_dynamics", "removed": musicxml.tidy_dynamics(linear)})
     steps.append({"step": "drop_tab_slurs", "removed": musicxml.drop_tab_slurs(linear)})
     steps.append({"step": "drop_chord_beams", "removed": musicxml.drop_chord_beams(linear)})
+    marks = musicxml.mark_tab_techniques(linear)
+    if marks:
+        steps.append({"step": "mark_tab_techniques", **marks})
     try:
         old = _meta(f)
     except (OSError, ValueError):

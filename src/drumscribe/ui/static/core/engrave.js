@@ -128,6 +128,180 @@ export function drawNoteheadMarks(root = "#scoresvg") {
   }
 }
 
+// Bass / guitar tab marks as a player reads Guitar Pro's tab, drawn onto the engraving: Verovio draws none of them
+// on a tab staff. The import names what each note needs in its id (core/musicxml.py mark_tab_techniques):
+// "tab-<n>.<token>..." on the tab staff, "nt-<n>.<token>..." on the notation staff.
+//   x: the fret becomes X (dead note)       th: a tied note's continuation, no number; tp: "(n)" (it starts a bar
+//   or has a mark of its own)
+//   su / sd: a slide into the note from below / above; ou / od: out of it, up / down (a short stroke before / after)
+//   aS / aP: S / P (slap / pop) above the tab staff (below a tab-only staff: its rhythm stems are above)
+//   lH<k> / lP<k> / lG<k>: hammer-on / pull-off / slide to note tab-<k>: a small arc over the staff with H / P / "sl."
+//   and for a slide a line between the two numbers
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function svgEl(parent, tag, attrs, text) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, typeof v === "number" ? Math.round(v * 10) / 10 : v);
+  if (text != null) el.textContent = text;
+  parent.append(el);
+  return el;
+}
+
+// a tab staff's string lines: Verovio draws each in pieces, broken where a number sits on it
+function stringLines(staff) {
+  if (staff._lines) return staff._lines;
+  const lines = [];
+  for (const p of staff.querySelectorAll(":scope > path")) {
+    const m = (p.getAttribute("d") || "").match(/^M\s*([-\d.]+)\s+([-\d.]+)\s*L\s*([-\d.]+)\s+([-\d.]+)\s*$/);
+    if (m && Math.abs(+m[2] - +m[4]) < 1) lines.push({ p, x1: +m[1], x2: +m[3], y: +m[2] });
+  }
+  staff._lines = lines;
+  return lines;
+}
+
+const lineYs = (staff) => [...new Set(stringLines(staff).map((l) => l.y))].sort((a, b) => a - b);
+
+// the gap Verovio left in the line at y around x (for the number there)
+function gapAt(staff, y, x) {
+  let a = -Infinity, b = Infinity;
+  for (const l of stringLines(staff)) {
+    if (Math.abs(l.y - y) > 1) continue;
+    if (l.x2 <= x) a = Math.max(a, l.x2);
+    if (l.x1 >= x) b = Math.min(b, l.x1);
+  }
+  return [a, b];
+}
+
+// widen the line's gap to [a, b] (a longer text there); a piece left shorter than `min` goes too (a stray dot
+// between two numbers)
+function cutLine(staff, y, a, b, min = 0) {
+  for (const l of [...stringLines(staff)]) {
+    if (Math.abs(l.y - y) > 1 || l.x2 <= a || l.x1 >= b) continue;
+    const sw = l.p.getAttribute("stroke-width");
+    if (l.x1 < a) {
+      l.p.setAttribute("d", `M${l.x1} ${l.y} L${a} ${l.y}`);
+      if (l.x2 > b) {
+        const p = svgEl(staff, "path", { d: `M${b} ${l.y} L${l.x2} ${l.y}`, "stroke-width": sw });
+        l.p.after(p);
+        stringLines(staff).push({ p, x1: b, x2: l.x2, y: l.y });
+      }
+      l.x2 = a;
+    } else if (l.x2 > b) {
+      l.p.setAttribute("d", `M${b} ${l.y} L${l.x2} ${l.y}`);
+      l.x1 = b;
+    } else l.p.setAttribute("d", `M${l.x1} ${l.y} L${l.x1} ${l.y}`);
+  }
+  for (const l of stringLines(staff))
+    if (Math.abs(l.y - y) <= 1 && l.x2 - l.x1 < min && l.x2 > a - min && l.x1 < b + min) { l.p.setAttribute("d", `M${l.x1} ${l.y} L${l.x1} ${l.y}`); l.x2 = l.x1; }
+}
+
+export function drawTabMarks(root = "#scoresvg") {
+  const notes = [...document.querySelectorAll(`${root} g.note[id^="tab-"], ${root} g.note[id^="nt-"]`)];
+  if (!notes.length) return;
+  // the marks go above the tab staff, as Guitar Pro puts them; a tab-only part has its rhythm stems there (hidden
+  // only under a notation staff), so they go below it
+  const above = !!document.querySelector(`${root} g.notehead`);
+  const byNum = new Map(), info = new Map();
+  for (const g of notes) {
+    const [head, ...tokens] = g.id.split(".");
+    const tab = head.startsWith("tab-");
+    const it = { g, tab, tokens };
+    info.set(g, it);
+    if (tab) byNum.set(head.slice(4), g);
+    if (tab) {
+      const text = g.querySelector("text"), span = text?.querySelector("tspan");
+      if (!text || !span) { it.tab = false; it.skip = true; continue; }
+      it.text = text;
+      it.span = span;
+      it.x = +text.getAttribute("x");
+      it.fs = parseFloat(span.getAttribute("font-size")) || 300;
+      it.staff = g.closest("g.staff");
+      const ys = lineYs(it.staff), want = +text.getAttribute("y") - it.fs * 0.33;
+      it.y = ys.reduce((best, y) => (Math.abs(y - want) < Math.abs(best - want) ? y : best), ys[0] ?? want);
+      it.top = ys[0] ?? it.y;
+      it.bottom = ys.at(-1) ?? it.y;
+      it.row = above ? it.top - it.fs * 0.55 : it.bottom + it.fs * 0.95; // S / P baseline
+      it.sw = +(stringLines(it.staff)[0]?.p.getAttribute("stroke-width") || it.fs * 0.07);
+      [it.l, it.r] = gapAt(it.staff, it.y, it.x);
+      if (!Number.isFinite(it.l)) it.l = it.x - it.fs * 0.4;
+      if (!Number.isFinite(it.r)) it.r = it.x + it.fs * 0.4;
+    }
+  }
+  for (const it of info.values()) {
+    if (it.skip) continue;
+    const { g, tokens } = it;
+    const marks = g.querySelector(":scope > g.tabmark") || svgEl(g, "g", { class: "tabmark", fill: "currentColor" });
+    // slide in / out strokes: from the number (tab) or the notehead (notation)
+    let sy, sl, sr, len, d, sw;
+    if (it.tab) {
+      sy = it.y; len = it.fs * 0.6; d = it.fs * 0.22; sw = it.sw * 1.6;
+    } else {
+      const use = g.querySelector(":scope > g.notehead use");
+      if (!use) continue;
+      const size = parseFloat(use.getAttribute("height")) || 720, x = +use.getAttribute("x");
+      sy = +use.getAttribute("y"); len = size * 0.38; d = size * 0.14; sw = size * 0.025;
+      sl = x - size * 0.08; sr = x + size * 0.3 + size * 0.08;
+    }
+    for (const tok of tokens) {
+      if (it.tab && tok === "x") it.span.textContent = "X";
+      else if (it.tab && tok === "th") {
+        it.text.setAttribute("visibility", "hidden"); // kept: the cursor measures the note's place
+        if (Number.isFinite(it.l) && Number.isFinite(it.r)) svgEl(marks, "path", { d: `M${it.l} ${it.y} L${it.r} ${it.y}`, "stroke-width": it.sw, stroke: "currentColor" });
+      } else if (it.tab && tok === "tp") {
+        it.span.textContent = `(${it.span.textContent})`;
+        const half = (it.span.textContent.length * it.fs * 0.5) / 2 + it.fs * 0.12;
+        it.l = Math.min(it.l, it.x - half);
+        it.r = Math.max(it.r, it.x + half);
+        cutLine(it.staff, it.y, it.l, it.r, it.fs * 0.4);
+      }
+    }
+    if (it.tab) { sl = it.l; sr = it.r; }
+    for (const tok of tokens) {
+      const stroke = (x1, y1, x2, y2) => svgEl(marks, "path", { d: `M${x1} ${y1} L${x2} ${y2}`, "stroke-width": sw, stroke: "currentColor", "stroke-linecap": "round" });
+      if (tok === "su") stroke(sl - len, sy + d, sl, sy - d);
+      else if (tok === "sd") stroke(sl - len, sy - d, sl, sy + d);
+      else if (tok === "ou") stroke(sr, sy + d, sr + len, sy - d);
+      else if (tok === "od") stroke(sr, sy - d, sr + len, sy + d);
+      else if (it.tab && (tok === "aS" || tok === "aP"))
+        svgEl(marks, "text", { x: it.x, y: it.row, "text-anchor": "middle", "font-size": `${it.fs * 0.8}px`, class: "tabattack" }, tok[1]);
+    }
+  }
+  // legato pairs, once every number has its final text and gap
+  for (const it of info.values()) {
+    if (!it.tab || it.skip) continue;
+    for (const tok of it.tokens) {
+      const m = tok.match(/^l([HPG])(\d+)$/);
+      if (!m) continue;
+      const to = info.get(byNum.get(m[2]));
+      const marks = it.g.querySelector(":scope > g.tabmark");
+      const label = m[1] === "G" ? "sl." : m[1], fs = it.fs;
+      // the pair broken across rows: the arc runs out to the end of the first note's row
+      const sameRow = to && !to.skip && to.g.closest("g.system") === it.g.closest("g.system");
+      const end = sameRow ? to.x - fs * 0.1 : Math.max(...stringLines(it.staff).map((l) => l.x2));
+      // above the staff, as Guitar Pro draws it: the arc over the top line, its letter on it
+      const dir = above ? -1 : 1;
+      const y0 = above ? (sameRow ? Math.min(it.top, to.top) : it.top) - fs * 0.2 : (sameRow ? Math.max(it.bottom, to.bottom) : it.bottom) + fs * 0.2;
+      const x1 = it.x + fs * 0.1, x2 = Math.max(end, x1 + fs * 0.6), rise = Math.min(fs * 0.3, (x2 - x1) * 0.2);
+      svgEl(marks, "path", { d: `M${x1} ${y0} Q${(x1 + x2) / 2} ${y0 + dir * rise * 2} ${x2} ${y0}`, fill: "none", stroke: "currentColor", "stroke-width": it.sw * 1.2 });
+      const ly = above ? y0 - rise - fs * 0.2 : y0 + rise + fs * 0.75;
+      svgEl(marks, "text", { x: (x1 + x2) / 2, y: ly, "text-anchor": "middle", "font-size": `${fs * 0.7}px`, "font-style": m[1] === "G" ? "italic" : "normal" }, label);
+      if (m[1] === "G" && sameRow) { // the slide itself, from number to number
+        const up = it.y === to.y ? +to.span.textContent.replace(/\D/g, "") >= +it.span.textContent.replace(/\D/g, "") : to.y < it.y;
+        const d = fs * 0.15, a = it.r + fs * 0.05, b = to.l - fs * 0.05;
+        if (b > a) svgEl(marks, "path", { d: `M${a} ${it.y + (up ? d : -d)} L${b} ${to.y + (up ? -d : d)}`, stroke: "currentColor", "stroke-width": it.sw * 1.6 });
+      }
+    }
+  }
+  // Verovio leaves a sliver of string line between two numbers set close together: it reads as a dot
+  for (const staff of new Set(notes.map((g) => g.closest("g.staff")))) {
+    const fs = parseFloat(staff?.querySelector("g.tabGrp tspan")?.getAttribute("font-size"));
+    if (!fs) continue;
+    const ends = Math.min(...stringLines(staff).map((l) => l.x1)), right = Math.max(...stringLines(staff).map((l) => l.x2));
+    for (const l of stringLines(staff))
+      if (l.x2 - l.x1 < fs * 0.3 && l.x1 > ends && l.x2 < right) { l.p.setAttribute("d", `M${l.x1} ${l.y} L${l.x1} ${l.y}`); l.x2 = l.x1; }
+  }
+}
+
 // a bar's extent: its first staff's lines, all of them. A tab staff's string lines are drawn in pieces, broken where
 // a fret number sits on them, so the first line alone can be a few pixels wide (the cursor then ran back to the
 // bar's start before its end). { left, right, top, bottom } in page pixels, or null for a bar without staff lines

@@ -5,7 +5,7 @@ import { PARTS } from "./parts.js";
 import { $, api, getJSON, redraw, S, TRACK_NAME, viewSec } from "./state.js";
 import { loopSection, sectionColor, sections } from "./sections.js";
 import { barAt, barIndexAt, barNo, buildLanes, resize } from "./timeline.js";
-import { drawNoteheadMarks, fixNotehead, interp, loadVerovio, prepareScoreXml, staffBox } from "./engrave.js";
+import { drawNoteheadMarks, drawTabMarks, fixNotehead, interp, loadVerovio, prepareScoreXml, staffBox } from "./engrave.js";
 
 // ------------------------------------------------------------------ score (printed notation, follows playback)
 // The active version's score as MusicXML (or, for a version imported from MuseScore, the original score, read-only),
@@ -187,6 +187,7 @@ export function renderScore(tk, retried = false, fitPass = 0) {
   const pages = page ? tk.getPageCount() : 1;
   $("#scoresvg").innerHTML = Array.from({ length: pages }, (_, i) => tk.renderToSVG(i + 1)).join("");
   drawNoteheadMarks();
+  drawTabMarks();
   const tm = tk.renderToTimemap({ includeMeasures: true });
   if (!Array.isArray(tm)) {
     // a toolkit left in a bad state: start a fresh one once

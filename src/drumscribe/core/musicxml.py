@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 MAX_MEASURES = 4000  # a malformed repeat structure must not loop forever
+# Guitar Pro writes a bass note's slap / pop as a processing instruction, which the parser drops: kept as an element
+# of its own (read by mark_tab_techniques)
+_GP_ATTACK = re.compile(rb'<\?GP\s*<root>\s*<bass-attack type="(slap|pop)"\s*/>\s*</root>\s*\?>')
 
 
 def read(path: Path) -> ET.Element:
@@ -32,7 +35,7 @@ def read(path: Path) -> ET.Element:
             data = z.read(root)
     else:
         data = path.read_bytes()
-    el = ET.fromstring(data)
+    el = ET.fromstring(_GP_ATTACK.sub(rb'<bass-attack type="\1"/>', data))
     if el.tag.endswith("score-timewise"):
         raise ValueError("只支持 partwise 的 MusicXML（MuseScore、Guitar Pro 导出的都是）")
     if not el.tag.endswith("score-partwise"):
@@ -410,15 +413,15 @@ def tidy_dynamics(root: ET.Element) -> int:
 
 
 def drop_tab_slurs(root: ET.Element) -> int:
-    """A part written twice, as notation and as tablature (Guitar Pro exports): its slurs (hammer-ons, pull-offs)
-    are on both staves. On the tab staff the engraver routes them around rhythm stems the score views hide (they
-    repeat the notation's), so they come out as tall arches over nothing; the notation keeps its own. A part that
-    is tablature only keeps them."""
+    """Slurs on a tablature staff (hammer-ons, pull-offs: Guitar Pro exports put them on both staves of a part
+    written twice). The engraver routes them around the tab's rhythm stems, so they come out as tall arches (over
+    nothing, where the score views hide the stems under a notation staff); the score views draw the tab's own arc
+    and H / P instead (mark_tab_techniques). A notation staff keeps its slurs."""
     removed = 0
     for part in root.findall("part"):
         signs = [(c.get("number") or "1", c.findtext("sign") or "") for c in part.iter("clef")]
         tab = {n for n, s in signs if s == "TAB"}
-        if not tab or not any(s and s != "TAB" for _, s in signs):
+        if not tab:
             continue
         for note in part.iter("note"):
             if (note.findtext("staff") or "1") not in tab:
@@ -443,6 +446,125 @@ def drop_chord_beams(root: ET.Element) -> int:
             note.remove(b)
             removed += 1
     return removed
+
+
+_SLIDE_IN_OUT = {"scoop": "su", "plop": "sd", "doit": "ou", "falloff": "od"}
+
+
+def _midi(note: ET.Element) -> int | None:
+    p = note.find("pitch")
+    if p is None or p.findtext("step") not in _STEP:
+        return None
+    return 12 * _int(p.findtext("octave"), 4) + _STEP[p.findtext("step")] + _int(p.findtext("alter"), 0)
+
+
+def mark_tab_techniques(root: ET.Element) -> dict:
+    """A bass / guitar part with a tablature staff, marked up for the score views as a player reads Guitar Pro's
+    tab. Verovio draws none of this on a tab staff, so each note that needs a mark gets an id naming it, and the
+    views draw it onto the engraving (ui/static/core/engrave.js drawTabMarks). An id is "tab-<n>" (tab staff) or
+    "nt-<n>" (notation), then ".token"s:
+      x          dead note (Guitar Pro: <play><mute>straight</mute>, or an x notehead): an X for the fret
+      th / tp    a tied note's continuation: no number in its bar, "(n)" when it starts a bar or has a mark of
+                 its own (a slide out of it)
+      su / sd    slide into the note from below / above (scoop / plop); ou / od: out of it, up / down (doit / falloff)
+      aS / aP    slap / pop, above the tab staff
+      lH<k> / lP<k> / lG<k>  hammer-on / pull-off / legato slide to note "tab-<k>"
+    Dead notes also get an x notehead on the notation staff, and in a part written both ways the tab staff's tie
+    arcs go (the notation shows the tie; the tab shows the number once). Returns counts of what was marked."""
+    counts: dict[str, int] = {}
+    tokens: dict[int, list[str]] = {}  # id(note) -> its tokens
+    nums: dict[int, int] = {}  # id(note) -> its number
+    notes_: list[ET.Element] = []  # the notes numbered, in order
+
+    def num(n: ET.Element) -> int:
+        if id(n) not in nums:
+            nums[id(n)] = len(nums) + 1
+            notes_.append(n)
+        return nums[id(n)]
+
+    def add(n: ET.Element, tok: str) -> None:
+        num(n)
+        tokens.setdefault(id(n), []).append(tok)
+        key = tok[:2] if tok[0] == "l" else tok
+        counts[key] = counts.get(key, 0) + 1
+
+    for part in root.findall("part"):
+        signs = [(c.get("number") or "1", c.findtext("sign") or "") for c in part.iter("clef")]
+        tab = {n for n, s in signs if s == "TAB"}
+        if not tab:
+            continue
+        both = any(s and s != "TAB" for _, s in signs)
+        first_note = len(notes_)
+        open_legato: dict[tuple, ET.Element] = {}  # (staff, kind, number) -> the start note waiting for its stop
+        for m in part.findall("measure"):
+            first: dict[str, bool] = {}  # staff -> is the note being read on the bar's first onset on that staff
+            for n in m.findall("note"):
+                staff = n.findtext("staff") or "1"
+                if n.find("grace") is not None:
+                    continue
+                if n.find("chord") is None:
+                    first[staff] = staff not in first
+                at_start = first.get(staff, True)
+                if n.find("rest") is not None:
+                    continue
+                on_tab = staff in tab
+                dead = (n.findtext("play/mute") or "").strip() == "straight" or (n.findtext("notehead") or "") == "x"
+                if dead:
+                    if on_tab:
+                        add(n, "x")
+                    else:
+                        nh = n.find("notehead")
+                        if nh is None:
+                            nh = ET.Element("notehead")
+                            after = n.find("stem") if n.find("stem") is not None else n.find("type")
+                            n.insert(list(n).index(after) + 1 if after is not None else len(n), nh)
+                        if nh.text != "x":
+                            nh.text = "x"
+                            counts["x_head"] = counts.get("x_head", 0) + 1
+                for art in n.findall("notations/articulations"):
+                    for a in list(art):
+                        if a.tag in _SLIDE_IN_OUT:
+                            add(n, _SLIDE_IN_OUT[a.tag])
+                            if on_tab:
+                                art.remove(a)  # Verovio cannot put articulations on a tab note ("Adding 'artic' to a 'tabGrp'")
+                for nt in n.findall("notations"):
+                    for b in nt.findall("bass-attack"):
+                        if on_tab:
+                            add(n, "aS" if b.get("type") == "slap" else "aP")
+                        nt.remove(b)
+                if not on_tab:
+                    continue
+                if any(t.get("type") == "stop" for t in n.findall("tie")):
+                    add(n, "tp" if at_start else "th")
+                if both:
+                    for nt in n.findall("notations"):
+                        for t in nt.findall("tied"):
+                            nt.remove(t)
+                # legato: hammer-on / pull-off (Guitar Pro writes both as hammer-on "H") and slides between two notes
+                marks = [(t, "h") for t in n.findall("notations/technical/hammer-on")] + \
+                        [(t, "h") for t in n.findall("notations/technical/pull-off")] + \
+                        [(t, "g") for t in n.findall("notations/slide")] + [(t, "g") for t in n.findall("notations/glissando")]
+                for t, kind in sorted(marks, key=lambda tk: tk[0].get("type") != "stop"):  # a chain's middle note: stop first
+                    k = (staff, kind, t.get("number") or "1")
+                    if t.get("type") == "stop" and k in open_legato:
+                        a = open_legato.pop(k)
+                        if kind == "g":
+                            letter = "G"
+                        else:
+                            pa, pb = _midi(a), _midi(n)
+                            letter = "P" if pa is not None and pb is not None and pb < pa else "H"
+                        add(a, f"l{letter}{num(n)}")
+                    elif t.get("type") == "start":
+                        open_legato[k] = n
+        for n in notes_[first_note:]:
+            toks = tokens.get(id(n), [])
+            if "th" in toks and len(toks) > 1:  # a tied note with a mark of its own (a slide out of it): "(n)", as Guitar Pro
+                toks[toks.index("th")] = "tp"
+                counts["th"] -= 1
+                counts["tp"] = counts.get("tp", 0) + 1
+            prefix = "tab" if (n.findtext("staff") or "1") in tab else "nt"
+            n.set("id", ".".join([f"{prefix}-{nums[id(n)]}", *toks]))
+    return counts
 
 
 _CHORD_NAME = re.compile(r"[A-G][#b♯♭]?(maj|min|dim|aug|sus|add|m|M)?\d*(\([^)]*\))?(/[A-G][#b♯♭]?)?")
