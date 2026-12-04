@@ -16,7 +16,6 @@ Run one step (the queue does this in a subprocess):
 """
 
 import argparse
-import fcntl
 import json
 import shutil
 import sys
@@ -24,6 +23,12 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: no flock; msvcrt locks a byte range of the file instead
+    fcntl = None
+    import msvcrt
 
 from . import audiofile
 
@@ -102,12 +107,31 @@ def _path(song_dir: Path) -> Path:
 def _locked(song_dir: Path):
     """steps.json is updated by step subprocesses of the same song that may run at the same time (beats beside
     stems): a file lock around every read-modify-write."""
-    with open(song_dir / ".steps.lock", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    with open(song_dir / ".steps.lock", "a+b") as f:
+        if fcntl is not None:
+            fcntl.flock(f, fcntl.LOCK_EX)
+        else:
+            # msvcrt locks a byte range from the current offset (the file may be empty): make it one byte long,
+            # then retry the same byte until the other process unlocks it (LK_LOCK would give up after ~10 s)
+            f.seek(0, 2)
+            if f.tell() == 0:
+                f.write(b"\0")
+                f.flush()
+            while True:
+                f.seek(0)
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
         try:
             yield
         finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(f, fcntl.LOCK_UN)
+            else:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _read(song_dir: Path) -> dict | None:

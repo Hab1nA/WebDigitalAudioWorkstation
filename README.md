@@ -21,6 +21,30 @@ uv sync
 **Linux / WSL2（NVIDIA GPU）**：见 [docs/install-linux.md](docs/install-linux.md)。模型默认用 cuda > mps > cpu，
 `DRUMSCRIBE_DEVICE=cpu` 可强制用 CPU。
 
+**Windows（原生，服务器 / 查看器）**：用 PowerShell 安装 uv 和 ffmpeg（装完重开终端），再在项目目录同步依赖。
+原生 Windows 目前用于启动服务、看谱、播放、乐队房间和 `/api/room/*`；分轨、扒谱等重处理仍在 macOS / Linux
+（或 WSL2）上跑，处理好的曲库拷到 Windows。
+
+```powershell
+winget install --id astral-sh.uv -e
+winget install Gyan.FFmpeg
+uv sync                                    # 完整处理链（含 torch，下载较大）
+```
+
+启动服务，同机的 CubeSetlistManager 或浏览器访问 `http://127.0.0.1:8768`：
+
+```powershell
+uv run python -m drumscribe.ui --host 127.0.0.1 --port 8768 --library "D:\曲目库"
+```
+
+- `--port` 默认是 8765，按 CubeSetlistManager 里配置的地址改；`--library` 换成实际曲库文件夹（会被记住）。
+- 局域网里的手机、平板要连乐队房间时，用 `--host 0.0.0.0`，并在 Windows 防火墙里放行该端口。
+- `steps.json` 的文件锁在 Windows 上用标准库 `msvcrt`，和 macOS / Linux 的 `flock` 一样是跨进程互斥。
+- 变速不变调要 Rubber Band 3.0+ 的 `rubberband.exe` 在 `PATH` 里；没有时服务照常，只有变速会报错。
+  `uv run python -m drumscribe.doctor` 能看缺什么，但它给的安装命令是 macOS / Linux 的。
+- 只当服务器、不想装 torch：用 `scripts/export_server.py` 生成的轻量副本（无 torch，可在处理曲库的机器上
+  生成），启动命令相同。
+
 装好后先跑一次环境自检，它会列出缺什么、怎么补：
 
 ```bash
