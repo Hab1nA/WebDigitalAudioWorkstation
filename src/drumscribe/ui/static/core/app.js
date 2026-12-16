@@ -2,6 +2,7 @@ import { applyMixer, DEFAULT_VOL, dropOtherLoads, MASTER, onMixerInput, preload,
 import { countInBars, setCountInBars } from "./countin.js";
 import { editOp, redoEdit, undoEdit } from "./edits.js";
 import { hideLibrary, initLibrary, invalidateStats, libraryOpen, showLibrary } from "./library.js";
+import { hideStage1, initStage1, showStage1 } from "./stage1.js";
 import { renderIcons } from "./icons.js";
 import { lowerPref, placeTabs, registerPane } from "./lower.js";
 import { installPartTracks, PARTS } from "./parts.js";
@@ -239,15 +240,25 @@ export function init() {
 
 }
 
-// #song=<id> opens that song's workspace; anything else (#library, no hash) shows the library
+// #song=<id> opens that song's workspace; #stage1[/<project id>] opens the Stage 1 workspace; otherwise the library
 export async function route() {
+  const raw = decodeURIComponent(location.hash.replace(/^#/, ""));
+  if (raw === "stage1" || raw.startsWith("stage1/")) {
+    stop();
+    if (S.songId) invalidateStats(S.songId);
+    hideLibrary();
+    await showStage1(raw.startsWith("stage1/") ? raw.slice(7) : "");
+    return;
+  }
   const id = decodeURIComponent((location.hash.match(/song=([^&]+)/) || [])[1] || "");
   if (!id) {
     stop();
+    hideStage1();
     if (S.songId) invalidateStats(S.songId); // its edit / review counts may have changed
     await showLibrary();
     return;
   }
+  hideStage1();
   hideLibrary();
   if (id !== S.songId) await loadSong(id);
   else resize();
@@ -272,6 +283,7 @@ export async function main() {
   initAccess(S.cfg); // first: read-only decides which panes open (core/lower.js)
   init();
   initLibrary({ onOpen: (id) => { location.hash = `song=${encodeURIComponent(id)}`; } });
+  initStage1();
   wake();
   await route();
   document.body.classList.remove("booting");

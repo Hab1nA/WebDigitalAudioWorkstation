@@ -89,6 +89,23 @@ uv run drumscribe "song.flac"                       # 不开网页，直接跑�
 - **演出模式**：每首歌一个起点小节；播放前可加 0 / 1 / 2 小节预备拍；可以从 setlist 应用发外部起播信号，
   报数后从这首歌的起点小节开始。
 
+### Stage 1 拆解台（Agent 友好的自动扒谱平台）
+
+曲目库页的「Stage 1 拆解台」按钮（或打开 `/#stage1`）进入自动拆谱工作台，自动发现 `work/stage1*` 下的
+Stage 1 工程（`Song.dawproject`、分轨、preview、MIDI、乐谱、分析 JSON、Serum 音色）：
+
+- **项目浏览**：每首歌的 BPM / 调 / 小节 / 四轨音符数 / 主动评估修正数 / 待复核数 / audit 标记，以及 4 条参考
+  preview 与混音/分轨播放、MIDI 与 MusicXML/PDF 乐谱下载、`Song.dawproject` 与 `report.md` 下载。
+- **待复核队列**：主动评估层输出的 `analysis/review_queue.json`（声部 / 种类 / 小节 / 拍 / 时间 / 音高 / 当前值 /
+  候选 / 原因 / 证据 / 优先级），可按声部、类型、优先级筛选，点击一行从对应分轨的时间点试听。
+- **分析数据**：浏览 `tempo / drums / bass / vocals / chords / audit / active_adjustments / review_queue` 等 JSON。
+- **运行新歌**：输入本地音频/文件夹路径，或直接上传音频；后台以子进程运行 `python -m drumscribe.stage1`
+  （与命令行同一套管线：分轨、鼓、贝斯、人声、和弦、主动评估、Serum 音色），进度/日志实时显示，完成后自动出现在列表。
+- **Agent / 脚本接口**：`GET /api/stage1/guide` 给出机器可读工作流；`python scripts/stage1_agent.py list|show|review|run|download|jobs`
+  是纯标准库客户端（`--server` 或 `DRUMSCRIBE_UI_URL` 指定 viewer 地址）。可用环境变量
+  `DRUMSCRIBE_STAGE1_ROOTS`（`;` 分隔的多个工程根目录）与 `DRUMSCRIBE_STAGE1_OUT`（新任务输出目录）调整位置。
+  `--read-only` 下只读浏览，提交任务按钮与写接口被禁用。设计和调查见 [docs/stage1-web-platform-plan.md](docs/stage1-web-platform-plan.md)。
+
 ### 部署到公网
 
 ```bash
@@ -141,3 +158,4 @@ scripts/export_release.py    # 给别人用的干净副本 -> python-export/<日
 - [docs/architecture.md](docs/architecture.md) — 代码结构；[docs/import-risks.md](docs/import-risks.md) — 导入时会检查什么
 - [docs/install-linux.md](docs/install-linux.md) — Linux / WSL2 安装
 - [docs/feasibility.md](docs/feasibility.md) — 可行性分析、技术路线；[docs/benchmark-findings.md](docs/benchmark-findings.md) — benchmark 结论归纳；[docs/benchmark-report.md](docs/benchmark-report.md) — 自动生成的逐曲报告
+- [docs/audio-to-daw-project.md](docs/audio-to-daw-project.md) — 从音频到多乐器工程：MVSEP 分轨、逐配器转录、音色仿制、Cubase DAWproject 的可行性与实验记录
