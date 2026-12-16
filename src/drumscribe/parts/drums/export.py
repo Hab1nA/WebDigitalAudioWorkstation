@@ -14,12 +14,60 @@ from .quantize import Bar, Beat
 
 TPB = 480  # MIDI ticks per beat
 
+# Natural ring time (beats) per drum key. The MIDI note lasts min(this, gap to the next hit of the
+# same key), so repeated hits on one kit piece never overlap themselves, while an isolated crash /
+# ride / snare gets a real duration instead of a 1/8-beat click. The Serum drum patch also has a
+# long release, so even a short notated value lets the sampled one-shot ring out.
+DRUM_RING_BEATS = {
+    "kick": 1.0, "snare": 1.0, "snare_ghost": 0.5, "cross_stick": 0.5,
+    "tom": 1.0, "tom_high": 1.0, "tom_mid": 1.0, "tom_low": 1.0,
+    "hihat": 0.5, "hh_closed": 0.5, "hh_pedal": 0.5, "hh_open": 1.5,
+    "cymbal": 1.5, "ride": 1.5, "ride_bell": 1.5, "crash": 4.0, "crash2": 4.0,
+    "china": 4.0, "splash": 3.0,
+}
+
+
+def drum_hits(bars: list[Bar]) -> list[tuple[float, str, int, float]]:
+    """(beat position from bars[0] start, key, velocity, duration_beats) for every drum hit."""
+    raw: list[tuple[float, str, int]] = []
+    beat0 = 0
+    for bar in bars:
+        for bi, b in enumerate(bar.beats):
+            for slot, cell in b.slots.items():
+                pos = beat0 + bi + slot / max(1, b.subdiv)
+                for key, vel in cell.items():
+                    raw.append((float(pos), key, int(vel)))
+        beat0 += len(bar.beats)
+    raw.sort(key=lambda x: (x[0], x[1]))
+    positions: dict[str, list[float]] = {}
+    for pos, key, _vel in raw:
+        positions.setdefault(key, []).append(pos)
+    next_pos: dict[tuple[float, str], float] = {}
+    for key, ps in positions.items():
+        for i, p in enumerate(ps):
+            if i + 1 < len(ps) and ps[i + 1] > p + 1e-9:
+                next_pos[(p, key)] = ps[i + 1]
+    out: list[tuple[float, str, int, float]] = []
+    for pos, key, vel in raw:
+        ring = DRUM_RING_BEATS.get(key, 1.0)
+        gap = next_pos.get((pos, key))
+        dur = min(ring, gap - pos) if gap is not None else ring
+        out.append((pos, key, vel, max(1 / 32, float(dur))))
+    return out
+
 # ---------------------------------------------------------------- MIDI
 
 
-def write_midi(bars: list[Bar], path: Path, marks: dict[int, str] | None = None) -> None:
+def write_midi(bars: list[Bar], path: Path, marks: dict[int, str] | None = None, *,
+               offset_beats: float = 0.0) -> None:
     """Quantized MIDI with a per-beat tempo map, so bars line up when imported into a DAW / GP; sections as marker
-    events (Logic / Studio One show them on their marker track)."""
+    events (Logic / Studio One show them on their marker track). Each hit lasts for its musical ring time
+    (`drum_hits`), not a fixed 1/8 beat.
+
+    `offset_beats` moves the whole drum part into project coordinates (project beat = raw beat - shift):
+    without it the writer's beat 0 is the audio's beat 0; Stage 1 passes the project beat of audio time 0 so
+    drums.mid lines up with bass.mid / vocal.mid / chords.mid and the DAWproject timeline.
+    """
     marks = marks or {}
     mid = mido.MidiFile(ticks_per_beat=TPB)
     meta, drums = mido.MidiTrack(), mido.MidiTrack()
@@ -27,11 +75,18 @@ def write_midi(bars: list[Bar], path: Path, marks: dict[int, str] | None = None)
     drums.append(mido.MetaMessage("track_name", name="Drums", time=0))
 
     meta_events: list[tuple[int, mido.MetaMessage]] = []
-    notes: list[tuple[int, int, int, bool]] = []  # tick, note, vel, is_on
+    notes: list[tuple[int, int, int, int]] = []  # tick, priority (0 off / 1 on), note, vel
     # Keep audio time zero when the grid starts before/after the audio origin.
     # A negative first beat represents a pickup crossing t=0.
     first = bars[0].beats[0] if bars else None
-    tick = round(first.start / (first.end - first.start) * TPB) if first else 0
+    tick = round((((first.start / (first.end - first.start)) if first else 0.0) + offset_beats) * TPB)
+    base_tick = tick
+    if offset_beats and first is not None:
+        # The song enters later than project bar 1: establish the meter/tempo from beat 0 so the
+        # preceding empty bars are not read at MIDI's default 120 BPM.
+        full_n = max((len(bar.beats) for bar in bars), default=4)
+        meta_events.append((0, mido.MetaMessage("time_signature", numerator=full_n, denominator=4)))
+        meta_events.append((0, mido.MetaMessage("set_tempo", tempo=int((first.end - first.start) * 1e6))))
     prev_n = None
     for k, bar in enumerate(bars):
         if len(bar.beats) != prev_n:
@@ -41,22 +96,29 @@ def write_midi(bars: list[Bar], path: Path, marks: dict[int, str] | None = None)
             meta_events.append((max(0, tick), mido.MetaMessage("marker", text=marks[k])))
         for b in bar.beats:
             meta_events.append((max(0, tick), mido.MetaMessage("set_tempo", tempo=int((b.end - b.start) * 1e6))))
-            for slot, cell in b.slots.items():
-                t = tick + round(slot * TPB / b.subdiv)
-                # An onset snapped just before the audio boundary is kept at t=0.
-                t = max(0, t)
-                for inst, vel in cell.items():
-                    vel = min(vel, GHOST_VEL) if inst == "snare_ghost" else vel
-                    notes += [(t, GM_NOTE[inst], vel, True), (t + TPB // 8, GM_NOTE[inst], 0, False)]
             tick += TPB
+
+    for pos, key, vel, dur in drum_hits(bars):
+        if key not in GM_NOTE:
+            continue
+        vel = min(vel, GHOST_VEL) if key == "snare_ghost" else vel
+        t = max(0, base_tick + round(pos * TPB))
+        t_off = max(t + 1, base_tick + round((pos + dur) * TPB))
+        notes.append((t, 1, GM_NOTE[key], vel))
+        notes.append((t_off, 0, GM_NOTE[key], 0))
 
     if first and first.start > 0:
         meta_events.insert(0, (0, mido.MetaMessage("set_tempo", tempo=int((first.end - first.start) * 1e6))))
-    for track, events in ((meta, meta_events), (drums, [(t, n, v, on) for t, n, v, on in sorted(notes, key=lambda e: (e[0], e[3]))])):
+    for track, events in ((meta, [(e[0], e[1]) for e in sorted(meta_events, key=lambda x: x[0])]),
+                          (drums, sorted(notes, key=lambda e: (e[0], e[1], e[2])))):
         last = 0
         for ev in events:
             t = ev[0]
-            msg = ev[1] if track is meta else mido.Message("note_on" if ev[3] else "note_off", channel=9, note=ev[1], velocity=ev[2])
+            if track is meta:
+                msg = ev[1]
+            else:
+                _tick, prio, key, vel = ev
+                msg = mido.Message("note_on" if prio else "note_off", channel=9, note=key, velocity=vel)
             track.append(msg.copy(time=t - last))
             last = t
     mid.save(path)
@@ -169,7 +231,7 @@ down = \\drummode {{
   \\layout {{ \\context {{ \\Score barNumberVisibility = #all-bar-numbers-visible }} }}
 }}
 """
-    path.write_text(ly)
+    path.write_text(ly, encoding="utf-8")
 
 
 def render_pdf(ly_path: Path) -> Path:
@@ -297,10 +359,27 @@ def _xml_voice_bar(bar: Bar, voice: int, beats_per_bar: int) -> list[str]:
     return out
 
 
+def _rest_xml(beats: int, voice: int) -> list[str]:
+    """A rest of whole beats (1..4) with a matching note type (leading rest in the first measure)."""
+    left = int(beats)
+    out: list[str] = []
+    for b, typ, dots in ((4, "whole", 0), (3, "half", 1), (2, "half", 0), (1, "quarter", 0)):
+        while left >= b:
+            out.append(f"<note><rest/><duration>{DIV * b}</duration><voice>{voice}</voice>"
+                       f"<type>{typ}</type>{'<dot/>' * dots}</note>")
+            left -= b
+    return out
+
+
 def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str] | None = None,
-                   first: int | None = None) -> None:
+                   first: int | None = None, *, lead_bars: int = 0, lead_rest_beats: int = 0) -> None:
     """MusicXML 3.1 drum score: one percussion staff, hands in voice 1 (stems up), feet in voice 2 (stems down);
-    sections as rehearsal marks. first: the number of bars[0] (the song's numbering); None: 0 for a pickup, else 1."""
+    sections as rehearsal marks. first: the number of bars[0] (the song's numbering); None: 0 for a pickup, else 1.
+
+    `lead_bars` (empty full measures before the song) and `lead_rest_beats` (rest before bars[0] inside its
+    first measure) put the score in project coordinates like the bass/vocal/chords scores: the song enters
+    inside project bar 5 instead of at measure 1.
+    """
     from xml.sax.saxutils import escape
 
     marks = marks or {}
@@ -313,20 +392,50 @@ def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str
     midi = "".join(f'<midi-instrument id="P1-I{p + 1}"><midi-channel>10</midi-channel><midi-unpitched>{p + 1}</midi-unpitched></midi-instrument>'
                    for p in used)
     measures = []
+    attrs = (f"<attributes><divisions>{DIV}</divisions><key><fifths>0</fifths></key>"
+             f"<time><beats>{full}</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>"
+             f'<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>'
+             f"<per-minute>{bpm}</per-minute></metronome></direction-type><sound tempo=\"{bpm}\"/></direction>")
+    for m in range(max(0, int(lead_bars))):
+        head = attrs if m == 0 else ""
+        body = ([f'<note><rest measure="yes"/><duration>{DIV * full}</duration><voice>1</voice></note>']
+                + [f"<backup><duration>{DIV * full}</duration></backup>"]
+                + [f'<note><rest measure="yes"/><duration>{DIV * full}</duration><voice>2</voice></note>'])
+        measures.append(f'<measure number="{m + 1}">{"".join([head] + body)}</measure>')
     for k, bar in enumerate(bars):
         n = len(bar.beats)
-        pickup = k == 0 and n < full
-        number = k + first if first is not None else 0 if pickup else k + (0 if bars and len(bars[0].beats) < full else 1)
+        rest_here = int(lead_rest_beats) if k == 0 else 0
+        # Leading rests only fill the unused part of the first measure; an out-of-range value must
+        # never push the measure past its time signature or drop the bar's notes.
+        rest_here = max(0, min(rest_here, max(0, full - n)))
+        if first is not None:
+            pickup = k == 0 and n + rest_here < full
+            number = k + lead_bars + first
+        elif lead_bars > 0:
+            # Project coordinates: leading empty measures are 1..lead_bars and the song's first bar
+            # (including any pickup rests inside it) is lead_bars+1.
+            pickup = False
+            number = k + lead_bars + 1
+        else:
+            rest0 = max(0, min(int(lead_rest_beats), max(0, full - len(bars[0].beats)))) if bars else 0
+            first_complete = bool(bars and len(bars[0].beats) + rest0 >= full)
+            pickup = k == 0 and not first_complete
+            number = 0 if pickup else k + (1 if first_complete or not bars else 0)
         head = ""
-        if k == 0:
-            head = (f"<attributes><divisions>{DIV}</divisions><key><fifths>0</fifths></key>"
-                    f"<time><beats>{full}</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>"
-                    f'<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>'
-                    f"<per-minute>{bpm}</per-minute></metronome></direction-type><sound tempo=\"{bpm}\"/></direction>")
+        if k == 0 and lead_bars <= 0:
+            head = attrs
         if k in marks:
             head += (f'<direction placement="above"><direction-type><rehearsal enclosure="rectangle">{escape(marks[k])}</rehearsal>'
                      f"</direction-type></direction>")
-        body = _xml_voice_bar(bar, 1, full) + [f"<backup><duration>{DIV * n}</duration></backup>"] + _xml_voice_bar(bar, 2, full)
+        if rest_here >= full:
+            v1 = [f'<note><rest measure="yes"/><duration>{DIV * full}</duration><voice>1</voice></note>']
+            v2 = [f'<note><rest measure="yes"/><duration>{DIV * full}</duration><voice>2</voice></note>']
+            span = full
+        else:
+            v1 = _rest_xml(rest_here, 1) + _xml_voice_bar(bar, 1, full)
+            v2 = _rest_xml(rest_here, 2) + _xml_voice_bar(bar, 2, full)
+            span = n + rest_here
+        body = v1 + [f"<backup><duration>{DIV * span}</duration></backup>"] + v2
         implicit = ' implicit="yes"' if pickup else ""
         measures.append(f'<measure number="{number}"{implicit}>{head}{"".join(body)}</measure>')
     xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -335,7 +444,7 @@ def write_musicxml(bars: list[Bar], path: Path, title: str, marks: dict[int, str
            f'<identification><encoding><software>drumscribe</software></encoding></identification>'
            f'<part-list><score-part id="P1"><part-name>Drum Kit</part-name>{insts}{midi}</score-part></part-list>'
            f'<part id="P1">{"".join(measures)}</part></score-partwise>\n')
-    path.write_text(xml)
+    path.write_text(xml, encoding="utf-8")
 
 
 assert set(LY_NAME) == set(GM_NOTE)

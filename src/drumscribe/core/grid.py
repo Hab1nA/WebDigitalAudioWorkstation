@@ -32,7 +32,7 @@ _FITS: dict[tuple, GridFit | None] = {}
 
 
 def fit_constant_grid(tr: Transcription) -> GridFit | None:
-    key = (tuple(tr.beats), tuple((h.time, h.inst, h.confidence) for h in tr.hits if h.inst in ("kick", "snare")))
+    key = (tuple(tr.beats), tuple((h.time, h.inst, h.confidence) for h in tr.hits))
     if key not in _FITS:
         if len(_FITS) >= 16:
             _FITS.pop(next(iter(_FITS)))
@@ -84,6 +84,67 @@ def _fit_constant_grid(tr: Transcription) -> GridFit | None:
     # coherence, 65 % coverage, 40 % worst window; experiments/stage6/grid16.py).
     ok8, coherence, coverage = _judge(times, weights, offset, period / 2, min(0.03, period * 0.10), 0.45, 0.65)
     ok16, coh16, cov16 = _judge(times, weights, offset, period / 4, min(0.02, period / 4 * 0.2), 0.6, 0.8)
+    if not (ok8 or ok16):
+        # A syncopated/shuffled snare pattern can push kick/snare coverage below the threshold while the
+        # pulse is still perfectly constant (邂逅: kick + hi-hat + cymbal sit on the 134 BPM grid, many
+        # ghost snares sit on triplets). Judge the same fitted grid on every confident drum class before
+        # concluding that the tempo is variable.
+        all_hits = [h for h in tr.hits if h.confidence >= 0.5]
+        if len(all_hits) >= 32 and len(all_hits) > len(hits):
+            at = np.array([h.time for h in all_hits])
+            aw = np.array([h.confidence for h in all_hits])
+            a8, ac8, av8 = _judge(at, aw, offset, period / 2, min(0.03, period * 0.10), 0.45, 0.65)
+            a16, ac16, av16 = _judge(at, aw, offset, period / 4, min(0.02, period / 4 * 0.2), 0.6, 0.8)
+            if a8 or a16:
+                ok8, coherence, coverage = a8, ac8, av8
+                ok16, coh16, cov16 = a16, ac16, av16
+    if not (ok8 or ok16):
+        # The tracker's beat can be half/double-time relative to the real pulse (e.g. 叁日蝴蝶:
+        # Beat This! alternates 75/150 BPM while the drums sit on a 150 BPM grid with dense 16ths).
+        # Dense hits on the smallest subdivision make the coherence at the 8th-note frequency
+        # cancel, so the narrow band above misses the true grid. Scan a wider band, refine every
+        # strong periodicity peak as a quarter-period hypothesis and judge it with the same rules.
+        grid_f = np.arange(0.85 / period, 4.6 / period, 1.0 / (duration * 4))
+        coh_grid = np.array([abs(np.sum(weights * np.exp(2j * np.pi * f * times))) / weights.sum()
+                             for f in grid_f])
+        peaks = [i for i in range(1, len(coh_grid) - 1)
+                 if coh_grid[i] >= coh_grid[i - 1] and coh_grid[i] >= coh_grid[i + 1] and coh_grid[i] >= 0.20]
+        peaks = sorted(peaks, key=lambda i: -coh_grid[i])[:8]
+        best_fb = None
+        for ci in peaks:
+            f = float(grid_f[ci])
+            off_c = 0.0
+            ok_ref = True
+            for _ in range(5):
+                z = np.sum(weights * np.exp(2j * np.pi * f * times))
+                off_c = float(np.angle(z) / (2 * np.pi * f))
+                indices = np.round((times - off_c) * f)
+                residual = times - (off_c + indices / f)
+                keep = np.abs(residual) < 0.025
+                if keep.sum() < 16:
+                    ok_ref = False
+                    break
+                stp, off_c = np.polyfit(indices[keep], times[keep], 1, w=np.sqrt(weights[keep]))
+                f = 1.0 / stp
+            if not ok_ref:
+                continue
+            period_c = float(2.0 / max(f, 1e-9))
+            bpm_c = 60.0 / max(period_c, 1e-9)
+            if not (30.0 <= bpm_c <= 260.0):
+                continue
+            offs = off_c + np.arange(2) / max(f, 1e-9)
+            errs = [np.median(np.abs((beats - o + period_c / 2) % period_c - period_c / 2)) for o in offs]
+            off_c = float(offs[int(np.argmin(errs))])
+            c8, coh8c, cov8c = _judge(times, weights, off_c, period_c / 2, min(0.03, period_c * 0.10),
+                                      0.45, 0.65, max_bad_frac=0.15)
+            c16, coh16c, cov16c = _judge(times, weights, off_c, period_c / 4,
+                                         min(0.02, period_c / 4 * 0.2), 0.6, 0.8, max_bad_frac=0.15)
+            if c8 or c16:
+                score = coh8c if c8 else coh16c
+                if best_fb is None or score > best_fb[0]:
+                    best_fb = (score, period_c, off_c, c8, coh8c, cov8c, c16, coh16c, cov16c)
+        if best_fb is not None:
+            _, period, offset, ok8, coherence, coverage, ok16, coh16, cov16 = best_fb
     accepted = ok8 or ok16
     reason = ("stable onset timing across song" + ("" if ok8 else " (16th-note grid)")) if accepted \
         else "insufficient constant-tempo evidence; using tracker"
@@ -91,23 +152,26 @@ def _fit_constant_grid(tr: Transcription) -> GridFit | None:
 
 
 def _judge(times: np.ndarray, weights: np.ndarray, offset: float, step: float, tolerance: float,
-           min_coherence: float, min_coverage: float) -> tuple[bool, float, float]:
+           min_coherence: float, min_coverage: float, max_bad_frac: float = 0.0) -> tuple[bool, float, float]:
     """(accepted, coherence, coverage) of onsets against a grid of `step` through `offset`.
 
     Global periodicity alone can be dominated by one long stable section, so every 15 s window (with >= 8 onsets)
-    must also have half its onsets on the grid and no systematic offset, and there must be at least two windows."""
+    must also have half its onsets on the grid and no systematic offset, and there must be at least two windows.
+    `max_bad_frac` allows a tail/outro window to disagree (a long fade or free-time ending) while the rest of the
+    song holds the constant grid."""
     coherence = float(abs(np.sum(weights * np.exp(2j * np.pi * (times - offset) / step))) / weights.sum())
     residual = (times - offset + step / 2) % step - step / 2
     coverage = float(np.mean(np.abs(residual) < tolerance))
-    windows, windows_ok = 0, True
+    windows, bad = 0, 0
     for start in np.arange(times.min(), times.max(), 15):
         r = residual[(times >= start) & (times < start + 15)]
         if len(r) < 8:
             continue
         windows += 1
         if np.mean(np.abs(r) < tolerance) < 0.5 or abs(float(np.median(r))) > tolerance:
-            windows_ok = False
-    return coherence >= min_coherence and coverage >= min_coverage and windows >= 2 and windows_ok, coherence, coverage
+            bad += 1
+    windows_ok = windows >= 2 and bad <= max_bad_frac * windows
+    return coherence >= min_coherence and coverage >= min_coverage and windows_ok, coherence, coverage
 
 
 def bar_phase(grid: list[float], downbeats: list[float], beats_per_bar: int) -> int:

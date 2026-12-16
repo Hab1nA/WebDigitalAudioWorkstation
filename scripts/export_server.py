@@ -189,7 +189,7 @@ def export_library(patterns: list[str], out: Path) -> list[str]:
 def export_code(out: Path) -> None:
     shutil.copytree(CHECKOUT / "src" / "drumscribe", out / "src" / "drumscribe",
                     ignore=shutil.ignore_patterns("__pycache__", ".*", "dev"))
-    for f in ("data/cymbal_clf.joblib",):  # the fine step's model: imported with the drum part
+    for f in ("data/cymbal_clf.joblib", "data/cymbal_crash_ride_clf.joblib"):  # the fine step's models
         (out / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CHECKOUT / f, out / f)
     shutil.copy2(CHECKOUT / ".python-version", out / ".python-version")

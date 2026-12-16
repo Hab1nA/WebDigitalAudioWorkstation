@@ -14,9 +14,12 @@ FINE = {
     "tom_high": "tom", "tom_mid": "tom", "tom_low": "tom",
     "cross_stick": "snare", "snare_ghost": "snare",
 }
+# GM Standard Kit pitches. Keep tom_mid at 47 (Low-Mid Tom) and tom_low at 43 (High Floor Tom),
+# matching XML_NOTE / the reference scores; tom_high=48 is Hi-Mid Tom. Using 45 here earlier made
+# MIDI and score sound/look like different toms.
 GM_NOTE = {
     "kick": 36, "snare": 38, "tom": 47, "hihat": 42, "cymbal": 49,
-    "hh_closed": 42, "hh_open": 46, "ride": 51, "crash": 49, "tom_high": 48, "tom_mid": 45, "tom_low": 43,
+    "hh_closed": 42, "hh_open": 46, "ride": 51, "crash": 49, "tom_high": 48, "tom_mid": 47, "tom_low": 43,
     "cross_stick": 37, "hh_pedal": 44, "ride_bell": 53, "china": 52, "splash": 55, "crash2": 57, "snare_ghost": 38,
 }
 
@@ -47,10 +50,10 @@ class Transcription:
     downbeats: list[float] = field(default_factory=list)
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps(asdict(self), indent=1, ensure_ascii=False))
+        path.write_text(json.dumps(asdict(self), indent=1, ensure_ascii=False), encoding="utf-8")
 
     @classmethod
     def load(cls, path: Path) -> "Transcription":
-        d = json.loads(path.read_text())
+        d = json.loads(path.read_text(encoding="utf-8"))
         d["hits"] = [Hit(**h) for h in d["hits"]]
         return cls(**d)

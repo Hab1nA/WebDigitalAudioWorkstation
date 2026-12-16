@@ -104,12 +104,99 @@ class GridTests(unittest.TestCase):
         fit = fit_constant_grid(self.busy_sixteenths(drift=0.02))
         self.assertTrue(fit is None or not fit.accepted)
 
+    def test_syncopated_snare_pattern_is_still_constant(self):
+        # 邂逅-like groove: kick / hi-hat / cymbal sit on the 134 BPM grid, many ghost snares sit on
+        # triplet positions. The fitted grid must still be accepted instead of falling back to tracker beats.
+        def make(drift=0.0):
+            rng = np.random.default_rng(5)
+            period = 60 / 134
+            beats = np.arange(0.05, 120, period)
+            warp = lambda x: x + drift * 60 / (2 * np.pi) * np.sin(2 * np.pi * np.asarray(x) / 60)
+            bw = warp(beats)
+            hits = []
+            for i, t in enumerate(beats):
+                hits.append(Hit(float(warp(t) + rng.normal(0, .004)), "kick", 90, .9))
+                hits.append(Hit(float(warp(t + period / 2) + rng.normal(0, .004)), "hihat", 80, .9))
+                if i % 4 == 0:
+                    hits.append(Hit(float(warp(t) + rng.normal(0, .004)), "cymbal", 90, .9))
+                for frac in (1 / 3, 2 / 3):
+                    if rng.random() < 0.55:
+                        hits.append(Hit(float(warp(t + frac * period) + rng.normal(0, .004)),
+                                        "snare", 80, .7))
+            return Transcription("sync", hits, bw.tolist(), bw[::4].tolist())
+
+        fit = fit_constant_grid(make())
+        self.assertTrue(fit.accepted, fit.reason)
+        self.assertAlmostEqual(60 / fit.period, 134, delta=.05)
+        drift_fit = fit_constant_grid(make(drift=0.02))
+        self.assertTrue(drift_fit is None or not drift_fit.accepted)
+
     def test_invalid_beats(self):
         tr = song()
         for beats in ([], [0], [0, 0], [0, float("nan")]):
             tr.beats = beats
             with self.assertRaisesRegex(ValueError, "strictly increasing"):
                 quantize(tr)
+
+
+class ComplexRhythmTests(unittest.TestCase):
+    """Dotted, shuffle, swing and triplet grids on jittered synthetic drums."""
+
+    def _run(self, pattern, *, jitter=0.0, seed=0, beat=0.4, n_beats=8):
+        rng = np.random.default_rng(seed)
+        hits = []
+        truth = []
+        for b in range(n_beats):
+            for frac, inst in pattern:
+                hits.append(Hit(time=beat * (b + frac) + rng.normal(0, jitter), inst=inst,
+                                velocity=100, confidence=1))
+                truth.append((b, frac, inst))
+        tr = Transcription("", hits, [beat * i for i in range(n_beats + 2)],
+                           [beat * i for i in range(0, n_beats, 4)])
+        bars = quantize(tr, beats_per_bar=4, phase=0)
+        got = {}
+        bi = 0
+        for bar in bars:
+            for b in bar.beats:
+                got[bi] = [(s / b.subdiv, set(cell)) for s, cell in b.slots.items()]
+                bi += 1
+        hit = sum(1 for b, frac, inst in truth
+                  if any(abs(f - frac) < 0.02 and inst in cell for f, cell in got.get(b, [])))
+        return bars, hit / len(truth), got
+
+    def test_dotted_eighth_sixteenth(self):
+        bars, acc, _ = self._run([(0.0, "kick"), (0.75, "snare")])
+        self.assertEqual(acc, 1.0)
+        # dotted eighths are straight 16ths (slot 0 and 3 of 4), not a triplet approximation
+        self.assertTrue(any(b.subdiv == 4 and 3 in b.slots for bar in bars for b in bar.beats))
+
+    def test_triplet_and_shuffle(self):
+        _, acc3, _ = self._run([(0.0, "kick"), (1 / 3, "snare"), (2 / 3, "hihat")])
+        _, accs, _ = self._run([(0.0, "kick"), (2 / 3, "hihat")])
+        self.assertEqual(acc3, 1.0)
+        self.assertEqual(accs, 1.0)
+        bars, _, _ = self._run([(0.0, "kick"), (2 / 3, "hihat")])
+        self.assertTrue(any(b.subdiv == 3 and 2 in b.slots for bar in bars for b in bar.beats))
+
+    def test_swing_sixteenth_sextuplet(self):
+        swing = [(0.0, "kick"), (1 / 3, "snare"), (0.5, "kick"), (5 / 6, "hihat")]
+        bars, acc, _ = self._run(swing)
+        self.assertEqual(acc, 1.0)
+        self.assertTrue(any(b.subdiv == 6 for bar in bars for b in bar.beats))
+        _, acc6, _ = self._run([(k / 6, "kick" if k == 0 else "hihat") for k in range(6)])
+        self.assertEqual(acc6, 1.0)
+
+    def test_jitter_tolerance_and_beat_boundary_normalisation(self):
+        # 15 ms jitter: all of these patterns are still recognised at high accuracy; boundary hits that
+        # jitter across a beat line must not leave a phantom near-1.0 onset in the previous beat.
+        for pattern, floor in (
+            ([(0.0, "kick"), (0.75, "snare")], 0.90),
+            ([(0.0, "kick"), (1 / 3, "snare"), (2 / 3, "hihat")], 0.85),
+            ([(0.0, "kick"), (2 / 3, "hihat")], 0.80),
+            ([(k / 4, "kick" if k == 0 else "hihat") for k in range(4)], 0.90),
+        ):
+            acc = np.mean([self._run(pattern, jitter=0.015, seed=s)[1] for s in range(6)])
+            self.assertGreaterEqual(acc, floor)
 
 
 if __name__ == "__main__":

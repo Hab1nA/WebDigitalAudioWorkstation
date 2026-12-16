@@ -18,7 +18,7 @@ from drumscribe.ui import common
 class Queue(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root)
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.song = self.root / "song"
         self.song.mkdir()
         self.src = self.song / "source.m4a"

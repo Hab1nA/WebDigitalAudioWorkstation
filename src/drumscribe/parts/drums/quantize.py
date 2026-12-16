@@ -10,11 +10,9 @@ import numpy as np
 
 from .events import Transcription
 from ...core.grid import _extend_grid, bar_phase, fit_constant_grid, smooth_grid  # noqa: F401
-
-# Cost added per subdivision choice; lower = preferred.
-SUBDIV_PENALTY = {1: 0.0, 2: 0.001, 4: 0.003, 3: 0.006, 8: 0.012, 6: 0.012}
-# Shortest allowed slot (seconds): at fast tempos 32nds / sextuplets are almost always detection jitter.
-MIN_SLOT = 0.06
+from ...core.rhythm import (  # noqa: F401 - re-exported for experiments and tests
+    BINARY_SUBDIVS, MIN_SLOT, SUBDIV_PENALTY, TERNARY_SUBDIVS, beat_costs, decode_subdivs,
+)
 
 
 @dataclass
@@ -32,24 +30,34 @@ class Bar:
 
 
 def _best_subdiv(fracs: list[float], beat_len: float) -> int:
-    if not fracs:
-        return 1
-    f = np.asarray(fracs)
-    allowed = [s for s in SUBDIV_PENALTY if beat_len / s >= MIN_SLOT]
+    costs = _beat_costs(fracs, beat_len)
+    return min(costs, key=costs.get) if costs else 1
 
-    def cost(s: int) -> float:
-        err = np.abs(f * s - np.round(f * s)) / s
-        return float(np.sum(err**2)) + SUBDIV_PENALTY[s]
 
-    return min(allowed, key=cost)
+def _beat_costs(fracs: list[float], beat_len: float) -> dict[int, float]:
+    """Emission cost of each subdivision for one beat (sum of squared residual in beats + prior)."""
+    return beat_costs(fracs, beat_len)
+
+
+def _decode_subdivs(costs: list[dict[int, float]], *, cross: float = 0.002,
+                    same_family: float = 0.0005) -> list[int]:
+    return decode_subdivs(costs, cross=cross, same_family=same_family)
 
 
 def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "auto", phase: int | None = None,
-             grid_hits: list | None = None) -> list[Bar]:
+             grid_hits: list | None = None, stats: dict | None = None) -> list[Bar]:
     """Bars of drum notes. `phase` (the first bar line's beat index) comes from the song's tempo map when given, so
     the drum bars line up with the map's bars (tempo.py); otherwise it is voted on this grid. `grid_hits`: the hits
     the constant grid is fitted on (default: the transcription's own; the viewer passes the detector's, so every
-    version of a song gets the same grid)."""
+    version of a song gets the same grid).
+
+    Rhythm handling: each beat is scored against quarter / 8th / 16th / 32nd and triplet / sextuplet
+    grids, then decoded with a Viterbi pass so a shuffle or triplet passage keeps one subdivision while
+    dotted straight rhythms do not flip to triplets because of one jittery onset. A hit within 8% of a
+    beat from the beat boundary is assigned to the beat line (slot 0) before scoring, which is what
+    detector frames jittering across a beat boundary actually mean; without this the previous beat
+    gets a phantom near-1.0 onset and can pick the wrong grid.
+    """
     if not tr.hits:
         return []
     if grid_mode not in ("auto", "tracked", "constant"):
@@ -75,17 +83,58 @@ def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "aut
     n = len(grid) - 1
     beats = [Beat(grid[i], grid[i + 1]) for i in range(n)]
 
-    # Assign hits to beats; a hit just before a beat (e.g. 0.97) may round into the next one,
-    # so pick the subdivision on fractional positions first, then place.
+    # Assign every hit to (beat, fractional position). Normalise hits that sit within a small tolerance
+    # of a beat boundary onto slot 0 of the nearest beat instead of leaving a near-1.0 ghost in the
+    # previous beat; this is the main fix for jittery triplets / sextuplets / shuffle.
     per_beat: list[list[tuple[float, str, int]]] = [[] for _ in range(n)]
-    idx = np.searchsorted(grid, [h.time for h in tr.hits], side="right") - 1
-    for h, i in zip(tr.hits, idx):
-        i = int(np.clip(i, 0, n - 1))
-        b = beats[i]
-        per_beat[i].append(((h.time - b.start) / (b.end - b.start), h.key, h.velocity))
+    for h in tr.hits:
+        i = int(np.clip(np.searchsorted(grid, h.time, side="right") - 1, 0, n - 1))
+        frac = (h.time - beats[i].start) / (beats[i].end - beats[i].start)
+        if frac >= 1.0 - 0.08 and i + 1 < n:
+            target_i, target_frac = i + 1, 0.0
+        else:
+            target_i, target_frac = i, max(0.0, frac)
+        per_beat[target_i].append((target_frac, h.key, h.velocity))
 
+    costs = [_beat_costs([f for f, _, _ in per_beat[i]], beats[i].end - beats[i].start) for i in range(n)]
+    subdivs = _decode_subdivs(costs)
     for i, b in enumerate(beats):
-        b.subdiv = _best_subdiv([f for f, _, _ in per_beat[i]], b.end - b.start)
+        b.subdiv = max(1, int(subdivs[i]))
+    if stats is not None:
+        stats.setdefault("resolved_collisions", 0)
+        stats.setdefault("dropped_hits", 0)
+
+    def _slots(entries, sd):
+        out = []
+        for frac, inst, _vel in entries:
+            k = int(round(frac * sd))
+            out.append((k, inst, frac))
+        return out
+
+    def _colliding(entries, sd):
+        seen = {}
+        for k, inst, frac in _slots(entries, sd):
+            if k < 0 or k >= sd:
+                continue
+            key = (k, inst)
+            if key in seen and abs(frac - seen[key]) >= MIN_SLOT:
+                return True
+            seen.setdefault(key, frac)
+        return False
+
+    # Two real close hits of the same drum (e.g. a flam/roll 50-60 ms apart) can round to the same
+    # slot of a coarse 3- or 4-subdivision beat and one was silently dropped. If a finer allowed
+    # subdivision (6 or 8) separates them, use it for that beat instead of losing the hit.
+    for i, b in enumerate(beats):
+        entries = per_beat[i]
+        if len(entries) < 2 or not _colliding(entries, b.subdiv):
+            continue
+        for sd in (6, 8):
+            if sd > b.subdiv and not _colliding(entries, sd):
+                if stats is not None:
+                    stats["resolved_collisions"] += 1
+                b.subdiv = sd
+                break
     for i, b in enumerate(beats):
         for frac, inst, vel in per_beat[i]:
             k = int(round(frac * b.subdiv))
@@ -96,6 +145,8 @@ def quantize(tr: Transcription, beats_per_bar: int = 4, *, grid_mode: str = "aut
             else:
                 target, slot = b, b.subdiv - 1
             cell = target.slots.setdefault(slot, {})
+            if inst in cell and stats is not None:
+                stats["dropped_hits"] += 1
             cell[inst] = max(cell.get(inst, 0), vel)
 
     # Keep fixed meter, but count beats on the repaired absolute grid.

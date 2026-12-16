@@ -19,6 +19,12 @@ from .events import INSTRUMENTS, Hit
 
 FPS = 100
 
+# ADTOF's stock kick threshold assumes a kick with a beater click. Deep sub-only kicks
+# (little energy above ~120 Hz) can peak just below it while the frame RNN kick channel
+# still fires at roughly half the threshold, so kick uses a lower threshold than the rest.
+KICK_THRESHOLD_SCALE = 0.5
+DEFAULT_THRESHOLDS = (FRAME_RNN_THRESHOLDS[0] * KICK_THRESHOLD_SCALE, *FRAME_RNN_THRESHOLDS[1:])
+
 
 def activations(audio_path: Path) -> np.ndarray:
     """Per-frame onset probabilities, shape [frames, 5] in INSTRUMENTS order."""
@@ -30,7 +36,7 @@ def activations(audio_path: Path) -> np.ndarray:
         return model(x)[0].cpu().numpy()
 
 
-def pick_hits(act: np.ndarray, thresholds=FRAME_RNN_THRESHOLDS) -> list[Hit]:
+def pick_hits(act: np.ndarray, thresholds=DEFAULT_THRESHOLDS) -> list[Hit]:
     hits = []
     for ci, inst in enumerate(INSTRUMENTS):
         picker = NotePeakPickingProcessor(threshold=thresholds[ci], fps=FPS)

@@ -1,22 +1,22 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 
 [[package]]
@@ -125,15 +125,15 @@ version = "0.47.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13' and python_full_version < '4'" },
@@ -630,15 +630,15 @@ version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "einops" },
@@ -732,6 +732,10 @@ dependencies = [
 dev = [
     { name = "mir-eval" },
 ]
+stage1 = [
+    { name = "soxr" },
+    { name = "swift-f0" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -753,11 +757,13 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.9" },
     { name = "scipy", specifier = ">=1.17.1" },
     { name = "soundfile", specifier = ">=0.14.0" },
+    { name = "soxr", marker = "extra == 'stage1'", specifier = ">=0.5" },
+    { name = "swift-f0", marker = "extra == 'stage1'", specifier = ">=0.3.0" },
     { name = "torch", specifier = ">=2.4,<2.9" },
     { name = "torchaudio", specifier = ">=2.4,<2.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["dev", "stage1"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ruff", specifier = ">=0.17.4" }]
@@ -993,7 +999,7 @@ dependencies = [
     { name = "click" },
     { name = "filelock" },
     { name = "fsspec" },
-    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or (platform_machine == 'x86_64' and sys_platform != 'darwin')" },
+    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'amd64' or platform_machine == 'arm64' or (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform != 'darwin'" },
     { name = "httpx2" },
     { name = "packaging" },
     { name = "pyyaml" },
@@ -1148,7 +1154,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "audioread" },
@@ -1177,16 +1183,16 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "decorator" },
@@ -1574,7 +1580,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/6a/51/63fe664f3908c97be9d2e4f1158eb633317598cfa6e1fc14af5383f17512/networkx-3.6.1.tar.gz", hash = "sha256:26b7c357accc0c8cde558ad486283728b65b6a95d85ee1cd66bafab4c8168509", size = 2517025, upload-time = "2025-12-08T17:02:39.908Z" }
 wheels = [
@@ -1588,16 +1594,16 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/dc/76/3af777226b63a5e64a6b36b1ec5855c14e2b94a37096d4760e595fc43511/networkx-3.7.tar.gz", hash = "sha256:fd77a511bd90f39f3d016351345b52cf5319b813bdca01de3f755d3cca62e96a", size = 1866482, upload-time = "2026-09-21T16:45:16.974Z" }
 wheels = [
@@ -1651,7 +1657,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
 wheels = [
@@ -1735,16 +1741,16 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/13/01/11703282db468b85f6f7b8c7f22d058de5970d5c7e60a3a8aaa313c3de36/numpy-2.5.3.tar.gz", hash = "sha256:df2d5874ff183595a4ba404edd04f6bd9b5505c1d7708573f6a6c17489a67563", size = 20791231, upload-time = "2026-09-06T16:27:47.073Z" }
 wheels = [
@@ -2626,7 +2632,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version < '3.12' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')",
+    "python_full_version < '3.12' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" } },
@@ -2702,16 +2708,16 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '4' and sys_platform != 'darwin')",
+    "python_full_version >= '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and python_full_version < '4' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version >= '3.14' and python_full_version < '4' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version >= '3.14' and python_full_version < '4' and sys_platform != 'darwin')",
+    "python_full_version >= '3.14' and python_full_version < '4' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.13.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.13.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "(python_full_version == '3.12.*' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (python_full_version == '3.12.*' and sys_platform != 'darwin')",
+    "python_full_version == '3.12.*' and ((platform_machine != 'arm64' and platform_machine != 'x86_64') or sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" } },
@@ -2891,6 +2897,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/47/86/497018fb3b74e71bef45df82762b176e6b3d159f29941c20d2f141ec4096/submitit-1.5.4.tar.gz", hash = "sha256:7100848bd1cdda79c7196e54ee830793ae75fd7adde0c5bef738d72360a07508", size = 81538, upload-time = "2025-12-17T19:20:03.396Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ea/bb/711e1c2ebd18a21202c972dd5d5c8e09a921f2d3560e3a53d6350c808ab7/submitit-1.5.4-py3-none-any.whl", hash = "sha256:c26f3a7c8d4150eaf70b1da71e2023e9e9936c93e8342ed7db910f29158561c5", size = 76043, upload-time = "2025-12-17T19:20:01.941Z" },
+]
+
+[[package]]
+name = "swift-f0"
+version = "0.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "onnxruntime" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ee/9d/bd55c39bb34c5c2bb1277e7ec6f4a969eabbf02488fa3c1f756623fa76f4/swift_f0-0.3.0.tar.gz", hash = "sha256:e3abfc52cad6a7bb738660f8e93831f9084c22301ed59d541c2d16dac7a2c1ce", size = 119608, upload-time = "2026-09-25T15:36:27.153Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/21/ac6c76119a776e4281da61e22828f992bb2e34b74edfcd3987dca97a6180/swift_f0-0.3.0-py3-none-any.whl", hash = "sha256:d7240c7c94b1d3e8f0e0cd2701b79be89a0f23a19cd5f944895a6518ecad72f3", size = 116429, upload-time = "2026-09-25T15:36:25.761Z" },
 ]
 
 [[package]]

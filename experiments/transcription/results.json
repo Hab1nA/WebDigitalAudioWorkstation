@@ -1,0 +1,239 @@
+{
+ "baseline_raw": {
+  "agg": {
+   "note_p": 0.142,
+   "note_r": 0.321,
+   "note_f1": 0.194,
+   "onset_f1": 0.472,
+   "frame_f1": 0.581,
+   "pred_n": 1606,
+   "gt_n": 636
+  },
+  "tracks": {
+   "arp_pad": {
+    "note_p": 0.122,
+    "note_r": 0.194,
+    "note_f1": 0.15,
+    "onset_f1": 0.567,
+    "pred_n": 345,
+    "gt_n": 216,
+    "frame_p": 0.463,
+    "frame_r": 0.838,
+    "frame_f1": 0.596
+   },
+   "bleed_lead_drums": {
+    "note_p": 0.223,
+    "note_r": 0.5,
+    "note_f1": 0.309,
+    "onset_f1": 0.589,
+    "pred_n": 197,
+    "gt_n": 88,
+    "frame_p": 0.237,
+    "frame_r": 0.948,
+    "frame_f1": 0.379
+   },
+   "lead_sy": {
+    "note_p": 0.196,
+    "note_r": 0.398,
+    "note_f1": 0.262,
+    "onset_f1": 0.637,
+    "pred_n": 179,
+    "gt_n": 88,
+    "frame_p": 0.228,
+    "frame_r": 0.958,
+    "frame_f1": 0.369
+   },
+   "melody_pad_classic": {
+    "note_p": 0.175,
+    "note_r": 0.388,
+    "note_f1": 0.241,
+    "onset_f1": 0.436,
+    "pred_n": 177,
+    "gt_n": 80,
+    "frame_p": 0.654,
+    "frame_r": 0.892,
+    "frame_f1": 0.755
+   },
+   "poly_vco": {
+    "note_p": 0.112,
+    "note_r": 0.31,
+    "note_f1": 0.164,
+    "onset_f1": 0.391,
+    "pred_n": 233,
+    "gt_n": 84,
+    "frame_p": 0.717,
+    "frame_r": 0.935,
+    "frame_f1": 0.812
+   },
+   "song_patch_melody_pad": {
+    "note_p": 0.023,
+    "note_r": 0.138,
+    "note_f1": 0.04,
+    "onset_f1": 0.209,
+    "pred_n": 475,
+    "gt_n": 80,
+    "frame_p": 0.538,
+    "frame_r": 0.613,
+    "frame_f1": 0.573
+   }
+  }
+ },
+ "tuned_clean": {
+  "agg": {
+   "note_p": 0.214,
+   "note_r": 0.265,
+   "note_f1": 0.231,
+   "onset_f1": 0.665,
+   "frame_f1": 0.604,
+   "pred_n": 839,
+   "gt_n": 636
+  },
+  "tracks": {
+   "arp_pad": {
+    "note_p": 0.084,
+    "note_r": 0.065,
+    "note_f1": 0.073,
+    "onset_f1": 0.527,
+    "pred_n": 167,
+    "gt_n": 216,
+    "frame_p": 0.489,
+    "frame_r": 0.735,
+    "frame_f1": 0.587
+   },
+   "bleed_lead_drums": {
+    "note_p": 0.119,
+    "note_r": 0.148,
+    "note_f1": 0.132,
+    "onset_f1": 0.863,
+    "pred_n": 109,
+    "gt_n": 88,
+    "frame_p": 0.276,
+    "frame_r": 0.972,
+    "frame_f1": 0.43
+   },
+   "lead_sy": {
+    "note_p": 0.09,
+    "note_r": 0.102,
+    "note_f1": 0.096,
+    "onset_f1": 0.904,
+    "pred_n": 100,
+    "gt_n": 88,
+    "frame_p": 0.267,
+    "frame_r": 0.973,
+    "frame_f1": 0.419
+   },
+   "melody_pad_classic": {
+    "note_p": 0.265,
+    "note_r": 0.338,
+    "note_f1": 0.297,
+    "onset_f1": 0.495,
+    "pred_n": 102,
+    "gt_n": 80,
+    "frame_p": 0.709,
+    "frame_r": 0.795,
+    "frame_f1": 0.75
+   },
+   "poly_vco": {
+    "note_p": 0.659,
+    "note_r": 0.714,
+    "note_f1": 0.686,
+    "onset_f1": 0.834,
+    "pred_n": 91,
+    "gt_n": 84,
+    "frame_p": 0.764,
+    "frame_r": 0.938,
+    "frame_f1": 0.842
+   },
+   "song_patch_melody_pad": {
+    "note_p": 0.067,
+    "note_r": 0.225,
+    "note_f1": 0.103,
+    "onset_f1": 0.366,
+    "pred_n": 270,
+    "gt_n": 80,
+    "frame_p": 0.632,
+    "frame_r": 0.561,
+    "frame_f1": 0.594
+   }
+  }
+ },
+ "melody_viterbi": {
+  "agg": {
+   "note_p": 0.499,
+   "note_r": 0.476,
+   "note_f1": 0.48,
+   "onset_f1": 0.595,
+   "frame_f1": 0.561,
+   "pred_n": 449,
+   "gt_n": 492
+  },
+  "tracks": {
+   "arp_pad": {
+    "note_p": 0.634,
+    "note_r": 0.472,
+    "note_f1": 0.541,
+    "onset_f1": 0.688,
+    "pred_n": 134,
+    "gt_n": 180,
+    "frame_p": 0.553,
+    "frame_r": 0.662,
+    "frame_f1": 0.603
+   },
+   "bleed_lead_drums": {
+    "note_p": 0.75,
+    "note_r": 0.648,
+    "note_f1": 0.695,
+    "onset_f1": 0.829,
+    "pred_n": 76,
+    "gt_n": 88,
+    "frame_p": 0.706,
+    "frame_r": 0.754,
+    "frame_f1": 0.729
+   },
+   "lead_sy": {
+    "note_p": 0.863,
+    "note_r": 0.784,
+    "note_f1": 0.821,
+    "onset_f1": 0.929,
+    "pred_n": 80,
+    "gt_n": 88,
+    "frame_p": 0.751,
+    "frame_r": 0.874,
+    "frame_f1": 0.808
+   },
+   "melody_pad_classic": {
+    "note_p": 0.235,
+    "note_r": 0.364,
+    "note_f1": 0.286,
+    "onset_f1": 0.411,
+    "pred_n": 68,
+    "gt_n": 44,
+    "frame_p": 0.504,
+    "frame_r": 0.484,
+    "frame_f1": 0.494
+   },
+   "poly_vco": {
+    "note_p": 0.41,
+    "note_r": 0.521,
+    "note_f1": 0.459,
+    "onset_f1": 0.606,
+    "pred_n": 61,
+    "gt_n": 48,
+    "frame_p": 0.633,
+    "frame_r": 0.632,
+    "frame_f1": 0.632
+   },
+   "song_patch_melody_pad": {
+    "note_p": 0.1,
+    "note_r": 0.068,
+    "note_f1": 0.081,
+    "onset_f1": 0.108,
+    "pred_n": 30,
+    "gt_n": 44,
+    "frame_p": 0.101,
+    "frame_r": 0.102,
+    "frame_f1": 0.101
+   }
+  }
+ }
+}

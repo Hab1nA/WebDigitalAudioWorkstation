@@ -21,7 +21,7 @@ OUT = CHECKOUT / "python-export"
 
 KEEP = [
     "src/", "tests/", "pyproject.toml", "uv.lock", ".python-version", ".gitignore",
-    "data/cymbal_clf.joblib",  # the fine step's model (2 KB); the other data/ files are experiments
+    "data/cymbal_clf.joblib", "data/cymbal_crash_ride_clf.joblib",  # the fine step's models (2 KB); other data/ files are experiments
     "docs/viewer.md", "docs/processing.md", "docs/tempo-map.md", "docs/import-risks.md", "docs/install-linux.md",
     "docs/architecture.md",
 ]
@@ -79,7 +79,7 @@ def main() -> None:
 
     git("init", "-q", "-b", "main", cwd=dest)
     git("add", "-A", cwd=dest)
-    git("add", "-f", "data/cymbal_clf.joblib", cwd=dest)  # data/ is git-ignored (models downloaded by hand go there)
+    git("add", "-f", "data/cymbal_clf.joblib", "data/cymbal_crash_ride_clf.joblib", cwd=dest)  # data/ is git-ignored (models downloaded by hand go there)
     git("commit", "-q", "-m", f"drumscribe（导出自 {commit}）", cwd=dest)
     n = len(git("ls-files", cwd=dest).splitlines())
     print(f"{dest}\n{n} 个文件，导出自 {commit}")

@@ -26,6 +26,8 @@ from ..substems import load_substems
 
 SR = 22050
 MODEL_PATH = DATA / "cymbal_clf.joblib"
+CRASH_RIDE_MODEL_PATH = DATA / "cymbal_crash_ride_clf.joblib"
+CRASH_RIDE_THRESHOLD = 0.45
 CYMBAL_STEMS = ("hh", "ride", "crash")
 
 # reference GM pitch -> label the cymbal model is trained on
@@ -50,6 +52,50 @@ def cymbal_features(hits: list[Hit], stems: dict[str, np.ndarray]) -> np.ndarray
 
 def make_cymbal_model():
     return make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, class_weight="balanced"))
+
+
+def make_crash_ride_model():
+    return make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, class_weight="balanced"))
+
+
+def _stem_gain(full: np.ndarray, sub: np.ndarray) -> float:
+    """Least-squares scale that maps a substem to its contribution to the full drum stem."""
+    n = min(len(full), len(sub))
+    if n <= 0:
+        return 1.0
+    a = np.asarray(full[:n], dtype=np.float64)
+    b = np.asarray(sub[:n], dtype=np.float64)
+    den = float(np.dot(b, b))
+    if den <= 1e-12:
+        return 1.0
+    beta = float(np.dot(a, b) / den)
+    return float(np.clip(beta, 0.25, 20.0)) if np.isfinite(beta) and beta > 0 else 1.0
+
+
+def crash_ride_features(hits: list[Hit], stems: dict[str, np.ndarray], full: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Onset-aware features for the binary crash/ride model.
+
+    `full` is the mono full drum stem at SR. Substems are first calibrated to the full stem's scale
+    (DrumSep outputs have arbitrary per-stem scale), then their onset level is measured relative to
+    one common song reference instead of each stem's own 90th percentile (a nearly silent stem's
+    own p90 is just bleed, which made crash bleed look like a ride hit). Finally the part of the
+    post-onset level that was already present before the hit is subtracted, so a hit during a
+    previous crash's 2-3 s decay is not treated as a new crash. Returns (features, force_crash),
+    where `force_crash` marks strong new crash-stem attacks that override the classifier threshold.
+    """
+    gains = {s: _stem_gain(full, stems[s]) for s in CYMBAL_STEMS}
+    cal = {s: stems[s] * gains[s] for s in CYMBAL_STEMS}
+    E = np.array([[_level(cal[s], h.time, -0.005, 0.06) for s in CYMBAL_STEMS] for h in hits])
+    R = np.array([[_level(stems[s], h.time, 0.0, 0.05) - _level(stems[s], h.time, -0.06, -0.015)
+                   for s in CYMBAL_STEMS] for h in hits])
+    EB = E - float(np.percentile(E, 90))
+    pre = EB - R
+    E_eff = EB - np.maximum(0.0, pre + 16.0)
+    D = np.array([[_level(stems[s], h.time, 0.06, 0.15) - _level(stems[s], h.time, -0.005, 0.03)
+                   for s in CYMBAL_STEMS] for h in hits])
+    adt = np.array([[h.inst == "cymbal", h.confidence] for h in hits], dtype=float)
+    force_crash = (R[:, 2] >= 3.0) & (EB[:, 2] >= -10.0)
+    return np.hstack([E_eff, D, adt]), force_crash
 
 
 def tom_labels(hits: list[Hit], toms: np.ndarray) -> list[str]:

@@ -26,7 +26,7 @@ def click_track(seconds=3.0) -> np.ndarray:
 class Formats(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.dir)
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         sf.write(self.dir / "a_(bass)_X.wav", click_track(), SR)
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.dir / "a_(bass)_X.wav"), "-c:a", "aac", "-b:a", "160k",
                         str(self.dir / "b_(guitar)_X.m4a")], check=True)
