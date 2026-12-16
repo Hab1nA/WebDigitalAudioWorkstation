@@ -190,7 +190,11 @@ def build_from_manifest(manifest_path: Path, timbre_name: str, out_dir: Path, *,
         loop = ""
         if z.get("loop"):
             loop = f" loop_mode=loop_continuous loop_start={int(z['loop'][0])} loop_end={int(z['loop'][1])}"
-        lines.append(f'<region> sample="{sample}" pitch_keycenter={z["pitch"]} lokey={lo} hikey={hi}{loop}')
+        # Serum 2's embedded-SFZ parser ignores every opcode that comes AFTER sample= on a region
+        # line: with `sample="..." pitch_keycenter=.. lokey=.. hikey=.. loop_mode=..` it assumed
+        # key center 60 for every zone and dropped the key ranges/loops, so all four MIDI tracks
+        # played at the wrong pitch (bass/drums far too low; 2026-12-17). Keep sample= LAST.
+        lines.append(f'<region> pitch_keycenter={z["pitch"]} lokey={lo} hikey={hi}{loop} sample="{sample}"')
         info = _wav_info(p)
         files[str(p).replace("/", "\\")] = {"numChannels": info["channels"], "numFrames": info["frames"],
                                             "sampleRate": info["sr"]}
@@ -323,6 +327,53 @@ def _render_gm_batch(role: str, pitches: list[int], out_dir: Path, *, sr_native:
     return paths
 
 
+def _short_bass_loop(y, sr: int) -> list[int] | None:
+    """Phase-matched sustain loop for a short real-bass one-shot (< ~0.5 s).
+
+    The bass-stem samples extracted by ``bass_kit`` are single played notes (0.16-0.5 s): with no
+    loop, any MIDI bass note held longer than the sample cuts off abruptly (2026-12-17, observed in
+    the Cubase probe: a 2 s E2 note went silent after 0.21 s).  ``synthparts._loop_points`` refuses
+    samples shorter than 0.35 s / decaying plucks, so bass needs its own loop in the steady body:
+    an integer number of detected pitch periods near 42-57 % of the sample, starting on a zero
+    crossing.
+    """
+    import numpy as np
+
+    mono = y.mean(1) if y.ndim > 1 else y
+    n = len(mono)
+    if n < int(0.10 * sr):
+        return None
+    seg = mono[int(0.12 * n):int(0.75 * n)].astype(np.float64)
+    if len(seg) < 256:
+        return None
+    seg = seg - seg.mean()
+    ac = np.correlate(seg, seg, "full")[len(seg) - 1:]
+    lo, hi = max(1, int(sr / 500)), min(len(ac) - 1, int(sr / 30))
+    k = lo + int(np.argmax(ac[lo:hi + 1]))
+    if ac[k] < 0.35 * ac[0]:
+        k = 0
+    target = min(int(0.14 * sr), max(int(0.04 * sr), int(0.45 * n)))
+    target = min(target, n - 32)
+    start = min(int(0.42 * n), n - target - 1)
+    # snap the loop length to whole pitch periods when a clear period was found
+    if k:
+        periods = max(1, int(round(target / k)))
+        length = periods * k
+        if length > target * 1.4 or start + length >= n - 16:
+            length = target
+    else:
+        length = target
+    # start on the zero crossing closest to `start`
+    win = mono[max(0, start - 64):min(n - 1, start + 64)]
+    zc = np.where(np.signbit(win[:-1]) != np.signbit(win[1:]))[0]
+    if len(zc):
+        start = max(0, start - 64) + int(zc[np.argmin(np.abs(zc - min(64, start)))])
+    end = start + length
+    if end >= n - 8:
+        return None
+    return [int(start), int(end)]
+
+
 def _loop_for(path: Path, role: str) -> list[int] | None:
     _, _, _, want_loop = ROLE_GM[role]
     if not want_loop:
@@ -333,7 +384,11 @@ def _loop_for(path: Path, role: str) -> list[int] | None:
 
     y, sr = sf.read(path, dtype="float32", always_2d=True)
     lp = synthparts._loop_points(y, sr)
-    return [int(lp[0]), int(lp[1])] if lp else None
+    if lp:
+        return [int(lp[0]), int(lp[1])]
+    if role == "bass":
+        return _short_bass_loop(y, sr)
+    return None
 
 
 def _ensure_rate(path: Path, rate: int) -> None:

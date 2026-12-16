@@ -1331,6 +1331,12 @@ class SerumPatchTest(unittest.TestCase):
             self.assertIn('sample="', sfz)
             self.assertIn("pitch_keycenter=36", sfz)
             self.assertIn("pitch_keycenter=38", sfz)
+            # Serum 2's SFZ parser ignores opcodes after sample= on a region line: root/key
+            # ranges/loops must precede sample= or every zone plays at root C4 (2026-12-17).
+            for line in sfz.splitlines():
+                if line.startswith("<region>"):
+                    self.assertGreater(line.index("pitch_keycenter="), -1)
+                    self.assertGreater(line.index("sample="), line.index("pitch_keycenter="))
             for s in (out / "serum" / "samples").glob("drums_p*.wav"):
                 self.assertGreater(s.stat().st_size, 1000)
             self.assertTrue((out / "serum" / "manifest_drums.json").exists())
@@ -1356,6 +1362,21 @@ class SerumPatchTest(unittest.TestCase):
             self.assertIn("bass_kit_p040.wav", sfz)
             self.assertIn("bass_p045.wav", sfz)  # missing pitch falls back to the GM bass render
             self.assertEqual(sfz.count("<region>"), 2)
+
+    def test_short_bass_loop_covers_small_one_shot(self):
+        # bass_kit one-shots are 0.16-0.5 s and have no natural sustain loop: without this fallback a
+        # held bass note in the Serum patch went silent after ~0.2 s in Cubase (2026-12-17).
+        sr = 44100
+        t = np.arange(int(0.20 * sr), dtype="float32") / sr
+        y = (0.6 * np.sin(2 * np.pi * 82.41 * t) * np.exp(-t * 4)).astype("float32")
+        lp = serum_patch._short_bass_loop(np.stack([y, y], axis=1), sr)
+        self.assertIsNotNone(lp)
+        a, b = lp
+        self.assertGreaterEqual(a, 0)
+        self.assertLess(a, b)
+        self.assertLess(b, len(y))
+        self.assertGreater(b - a, int(0.03 * sr))
+        self.assertLess(b - a, int(0.16 * sr))
 
     def test_ensure_rate_resamples_sample_to_project_rate(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1516,6 +1537,28 @@ class SlideArticulationTest(unittest.TestCase):
             self.assertEqual(s.count('glissando type="start"'), 1)
             self.assertEqual(s.count('glissando type="stop"'), 1)
 
+    def test_slide_ramp_starts_at_source_note_on(self):
+        # slide_beats longer than the source note: the bend must not begin before the source note
+        notes = [
+            notation.MidiNote(4, 0.25, 40, 90, 0, slide_to=45),
+            notation.MidiNote(4.25, 1, 45, 90, 0, slide_from=40, slide_beats=0.75),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            mid = Path(d) / "bass.mid"
+            notation.write_midi(notes, mid, [(0, 120.0)], program=33)
+            mf = mido.MidiFile(str(mid))
+            tick = 0
+            first_bend = None
+            note_on = None
+            for msg in mido.merge_tracks(mf.tracks):
+                tick += msg.time
+                if msg.type == "note_on" and msg.note == 40 and msg.velocity > 0:
+                    note_on = tick
+                if msg.type == "pitchwheel" and msg.pitch != 0 and first_bend is None:
+                    first_bend = tick
+            self.assertIsNotNone(first_bend)
+            self.assertGreaterEqual(first_bend, note_on)
+
     @unittest.skipUnless(preview.available(), "FluidSynth not available")
     def test_synthetic_glide_is_detected_and_tagged(self):
         sr, dur = 22050, 2.0
@@ -1537,11 +1580,18 @@ class SlideArticulationTest(unittest.TestCase):
             tm = TempoMap(beats=beats, phase=0, beats_per_bar=4, mode="constant", reason="t")
             tempo = TempoResult(beats=beats, downbeats=[beats[0]], tempo=tm, bars=tm.bar_list(), hits=[], duration=dur)
             notes = [pitch.PitchNote(start=0.0, end=0.6, pitch=40, start_beat=0, duration_beats=6),
+                     # quantiser step inside the glide: strictly between source 40 and target 45
+                     pitch.PitchNote(start=0.7, end=0.8, pitch=42, start_beat=7, duration_beats=1),
                      pitch.PitchNote(start=0.8, end=1.8, pitch=45, start_beat=8, duration_beats=10)]
             out, rep = articulation.detect_bass_slides(notes, wav, tempo)
             self.assertEqual(rep["slides"], 1)
+            self.assertEqual(len(out), 2)  # transit step removed
+            self.assertEqual([n.pitch for n in out], [40, 45])
+            self.assertEqual(rep.get("transit_removed"), 1)
             self.assertEqual(out[1].slide_from, 40)
             self.assertEqual(out[0].slide_to, 45)
+            self.assertAlmostEqual(out[0].duration_beats, 8.0)  # source held to the arrival
+            self.assertTrue(rep["details"][0]["legato_extended"])
             self.assertGreater(out[1].slide_beats or 0, 0)
             d0 = out[1].to_dict()
             self.assertEqual(d0.get("slide_from"), 40)

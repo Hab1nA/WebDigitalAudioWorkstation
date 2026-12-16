@@ -398,7 +398,29 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
   任务，测试平台请用 `--library <临时空目录>`。
 - **门禁**（重生成全部 15 输出后）：`final_gates.py` 6 份 verify 日志 ALL CHECKS PASSED、`check_active_outputs.log`
   ALL ACTIVE CHECKS PASSED、timbre 复测；`eval_saved_reference.py` 保存输出 bass/drum/chord 参考指标不变；`eval_cross_stick.py`
-  `cross_stick_reference.log`；`PER_SONG_AUDIT.md` 重新生成；`scripts/check.sh` ruff + **295 Python tests** +
+  `cross_stick_reference.log`；`PER_SONG_AUDIT.md` 重新生成；`scripts/check.sh` ruff + **297 Python tests** +
   31 frontend tests（`work/stage1/final_check.log`）；`--sample-rate` 默认 44100 记录进 §12.23。
 - **限制**：Cubase 四条 MIDI 轨偏低未能离线复现（统一采样率后请用户复导入确认）；DAWproject 无 pitch bend；
   滑音检测保守；边击仅 GO 有参考正例、召回 0.438；Stage 2 未开始（等待用户明确同意）。
+
+## 2026-12-17 Cubase 实测回归：SFZ opcode 顺序 + 贝斯延音 loop + 滑音 transit 清理
+
+- **实际根因（四条 MIDI 轨偏低）**：Cubase 探针导入/导出实测（`drumscribe_probe_check2/3`）暴露 Bass ~26 Hz、
+  鼓 0.25× 速；DawDreamer 加载 raw `.state` 对照确认 **Serum 2 embedded-SFZ 忽略 `sample=` 之后的所有
+  opcode**（`pitch_keycenter/lokey/hikey/loop_mode` 失效 → 全部 zone 根音 C4）。修复 `serum_patch.build_from_manifest`、
+  `synthparts.write_sfz` 把 opcode 放 `sample=` 前；`verify_stage1.py` 硬门禁 + `SerumPatchTest` 顺序断言。
+  15 个输出的 60 个 patch（`serum/*` 与 ZIP 内 `plugins/serum_*.vstpreset`）全部重建。
+- **贝斯延音**：`bass_kit` 单次采样 0.16–0.5 s 无 loop，Cubase 实测 E2 长音 0.21 s 后静音；新增
+  `serum_patch._short_bass_loop`（整周期/过零相位对齐 sustain loop）作为 bass `_loop_for` 回退，15 个输出共
+  255 个 bass zone 写 loop 并重建 patch。DawDreamer `.state` 渲染 p40/p36/p48 保持到 3.3 s，f0 82.8/65.6/127.0 Hz。
+- **滑音清理**：`detect_bass_slides` 删除音高严格位于 source→target 之间的 transit 中间音（实际 3 处：
+  Star-mine 2、itsudatte 1；GO 同音重复保留）并把 source 延长到 target 起点；`_slide_events` 斜坡起点钳制在
+  source note-on（新增 2 项测试）。Star-mine/itsudatte 重生成。
+- **Cubase 复测**：探针 `drumscribe_probe_check4/Mixdown/ProbeExport4.wav`（44.1 kHz）：Mix 440.16、Preview
+  660.18、Chords C4 262.09、Bass E2 82.78（10.3–11.8 s 持续）、滑音双音 C2 65.56 → E2 82.88（持续）、
+  鼓 38/37/36/38 质心 168/2256/75/168 与原始采样一致。真实工程 `single_file_test/Song.dawproject` 导入
+  Cubase 导出 44.1 kHz Mixdown 正常（4–44 s 有声）；单通道导出 Lead Vocal 轨道 YIN 与 MIDI 音符比值
+  1.001–1.019。探针工程目录：`Cubase Projects/drumscribe_probe_check3|4`、`drumscribe_real_single`。
+- **仍未解决/限制**：边击 recall 0.438（Star-mine 17 个参考边击原始命中是 kick/hihat/tom，无 snare 候选；
+  spectral-click 新增原型 3tp/5fp 未启用）；DAWproject 1.0 `<Note>` 无 pitch bend，Cubase 工程内仍只能
+  legato 双音（transit 已清掉，变成两音连续），真正弯音在 `midi/bass.mid` / preview；Stage 2 未开始。

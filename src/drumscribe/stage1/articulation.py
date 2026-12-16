@@ -156,6 +156,7 @@ def detect_bass_slides(notes: list[pitch.PitchNote], audio_path: Path, tempo) ->
         prev = best_by_target.get(tgt_idx)
         if prev is None or g["speed"] > prev[0]:
             best_by_target[tgt_idx] = (g["speed"], g, src_idx, src_idx)
+    drop: set[int] = set()
     for tgt_idx, (_speed, g, src_idx, _x) in sorted(best_by_target.items()):
         tgt = notes[tgt_idx]
         src = notes[src_idx]
@@ -166,13 +167,23 @@ def detect_bass_slides(notes: list[pitch.PitchNote], audio_path: Path, tempo) ->
         tgt.slide_from = int(src.pitch)
         tgt.slide_beats = round(slide_beats, 4)
         src.slide_to = int(tgt.pitch)
-        # legato: when the target directly follows the source, hold the source until the arrival
+        # Notes between the source and target are the quantiser's steps of the glide itself (e.g. a
+        # short intermediate 36 between 34 and 39, or 55 between 54 and 56). Left in place they make
+        # the slide sound like short plucked notes instead of one continuous bend, and prevent the
+        # source from being held into the arrival. Drop only notes whose pitch is strictly between
+        # the two endpoints; repeated source/target pitches are real re-plucks and stay.
         between = [k for k in order if (notes[k].start_beat or 0.0) > (src.start_beat or 0.0)
                    and k != tgt_idx and (notes[k].start_beat or 0.0) < (tgt.start_beat or 0.0)]
+        lo, hi = sorted((int(src.pitch), int(tgt.pitch)))
+        transit = [k for k in between if lo < int(notes[k].pitch) < hi]
+        transit_ids = {id(notes[k]) for k in transit}
+        drop.update(id(notes[k]) for k in transit)
+        remaining = [k for k in between if id(notes[k]) not in transit_ids]
         extended = False
-        if not between:
-            gap = float(tgt.start_beat or 0.0) - (float(src.start_beat or 0.0) + float(src.duration_beats or 0.0))
-            if 0.0 < gap <= 0.26:
+        if not remaining:
+            gap_s = tgt_start - end_t_of(src)
+            max_gap_s = 0.30 if transit else 0.13
+            if 0.0 < gap_s <= max_gap_s:
                 new_dur = float(tgt.start_beat or 0.0) - float(src.start_beat or 0.0)
                 if new_dur > float(src.duration_beats or 0.0):
                     src.duration_beats = round(new_dur, 6)
@@ -180,12 +191,15 @@ def detect_bass_slides(notes: list[pitch.PitchNote], audio_path: Path, tempo) ->
                     extended = True
         used_targets.add(tgt_idx)
         report["slides"] += 1
+        report["transit_removed"] = report.get("transit_removed", 0) + len(transit)
         report["details"].append({
             "time": round(tgt_start, 3), "beat": round(float(tgt.start_beat or 0.0), 3),
             "from_pitch": int(src.pitch), "to_pitch": int(tgt.pitch),
             "glide_s": round(g["dur"], 3), "speed_st_s": round(g["speed"], 1),
             "slide_beats": round(slide_beats, 3), "legato_extended": extended,
-            "transit_notes": len(between),
+            "transit_notes": len(remaining), "transit_removed": len(transit),
         })
     report["matched"] = len(used_targets)
+    if drop:
+        notes = [n for n in notes if id(n) not in drop]
     return notes, report

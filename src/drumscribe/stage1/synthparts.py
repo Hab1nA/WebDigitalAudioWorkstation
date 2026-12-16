@@ -659,8 +659,9 @@ def export_sfz(timbres: dict[int, Timbre], out_dir: Path, *, name: str = "synth"
             loop = ""
             if z.loop:
                 loop = f" loop_mode=loop_continuous loop_start={z.loop[0]} loop_end={z.loop[1]}"
-            lines.append(f"<region> sample=samples/{fname} pitch_keycenter={z.pitch} lokey={lo} hikey={hi} "
-                         f"lovel=1 hivel=127{loop}")
+            # sample= must stay last: Serum 2's SFZ parser ignores opcodes after it.
+            lines.append(f"<region> pitch_keycenter={z.pitch} lokey={lo} hikey={hi} "
+                         f"lovel=1 hivel=127{loop} sample=samples/{fname}")
             entries.append({"sample": fname, "pitch": z.pitch, "lokey": lo, "hikey": hi,
                             "loop": list(z.loop) if z.loop else None, "masked": z.masked,
                             "seconds": round(z.duration, 3)})

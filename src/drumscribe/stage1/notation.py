@@ -74,7 +74,13 @@ def _slide_events(notes: list[MidiNote], channel: int) -> list[tuple[int, int, m
             continue
         slide_beats = float(n.slide_beats or 0.25)
         slide_ticks = max(2, round(slide_beats * TPB))
-        start_tick = max(0, on - slide_ticks)
+        # Never bend before the departure note starts: if the slide is longer than the source note
+        # the ramp must begin at the source note-on, not on whatever sounded before it.
+        ch_n = int(n.channel or channel)
+        src_on = [max(0, round(s.start_beat * TPB)) for s in notes
+                  if s is not n and int(s.pitch) == int(n.slide_from) and int(s.channel or channel) == ch_n
+                  and round(s.start_beat * TPB) <= on]
+        start_tick = max(max(src_on) if src_on else 0, on - slide_ticks)
         end_tick = max(start_tick, on - 1) if on > start_tick else on
         steps = max(2, min(24, int(round(slide_ticks / 12)) + 1))
         final = int(round(SLIDE_BEND_CENTER + delta * 100 * SLIDE_BEND_CENTER / (SLIDE_BEND_RANGE * 100)))

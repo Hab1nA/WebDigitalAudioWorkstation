@@ -1843,8 +1843,29 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   - 测试：`StemsTest.test_mixed_rates_normalized_to_canonical_44100`（48k mix + 44.1k drums →
     均为 44100；`sample_rate=None` 保持原生）；`SerumPatchTest.test_ensure_rate_resamples_sample_to_project_rate`。
 - **结果**：重新生成后所有 15 个输出的 `audio/*.wav`（含《航行日记》《叁日蝴蝶》的 `mix.wav`）和 Serum 样本
-  全部为 44100 Hz；所有 verify 日志的混合采样率检查通过。四条 MIDI 轨在离线 Serum 2.0.16 上音高正确；请用户在
-  Cubase 重新导入后确认（若仍偏低，请提供导入后的工程采样率截图，便于进一步定位 Cubase 侧）。
+  全部为 44100 Hz；所有 verify 日志的混合采样率检查通过。注意：当时离线 Serum 检查只测了 C4，且
+  `load_state(.vstpreset)` 并未真正加载 preset，遗漏了非 C4 zone 的 SFZ opcode 顺序 bug（见下方实测更新）。
+- **2026-12-17 追加：四条 MIDI 轨低音的真正根因（SFZ opcode 顺序）与 Cubase 探针导出实测**：
+  - Cubase 15 导入合成探针 `work/experiments/probe_cubase_check/ProbeCheck.dawproject` 并导出 Mixdown 后
+    逐窗 YIN/FFT 实测：Mix 440 Hz、Preview 660 Hz、Chords C4 262 Hz 正确，但 Bass E2 实际约 26 Hz、鼓按
+    0.25× 速度播放、其它非 C4 音全错。用 DawDreamer 加载 raw `.state` 做对照实验定位根因：**Serum 2 的
+    embedded-SFZ 解析器忽略 `<region>` 行中排在 `sample=` 之后的所有 opcode**（`pitch_keycenter/lokey/hikey/
+    loop_mode/loop_start/loop_end` 全部失效），所有 zone 被当成根音 C4、无 key range、无 loop。
+  - 修复：`serum_patch.build_from_manifest` 与 `synthparts.write_sfz` 把 `sample=` 放最后
+    （`<region> pitch_keycenter=.. lokey=.. hikey=.. [loop_mode=.. loop_start=.. loop_end=..] sample="..."`）；
+    `verify_stage1.py` 硬门禁要求每个 region 的 `pitch_keycenter=` 在 `sample=` 之前；
+    `SerumPatchTest.test_role_patch_embeds_sfz_with_samples` 增加顺序断言。15 个 `Song.dawproject` ZIP 内的
+    `plugins/serum_*.vstpreset` 与所在 `serum/` 全部重建（`work/experiments/rebuild_serum_sfz.py`）。
+  - **贝斯短采样延音**：修好音高后实测长于 `bass_kit` 单次采样（0.16–0.5 s）的 MIDI 低音在 0.21 s 后静音。
+    `serum_patch._short_bass_loop` 为 bass 短采样计算相位对齐（整周期、过零起点）的 sustain loop，`_loop_for`
+    在 `_loop_points` 无结果时回退到它；15 个输出的 255 个 bass zone 写入 loop 并重建 patch。DawDreamer 用
+    `.state` 渲染 p40/p36/p48 保持到 3.3 s（3.5 s note-off 前），f0 82.8/65.6/127.0 Hz。
+  - **Cubase 探针复测**（`Cubase Projects/drumscribe_probe_check4/Mixdown/ProbeExport4.wav`，44.1 kHz）：
+    Mix 440.16 Hz、Preview 660.18 Hz、Chords C4 262.09 Hz、Bass E2 10.3–11.8 s 持续 82.78 Hz、滑音双音
+    16.0–17 s C2 65.56 Hz → 17.0–19 s E2 82.88 Hz（均持续）、Drums GM38/37/36/38 质心 168/2256/75/168
+    与原始采样（p38 166、p37 2410、p36 前 0.15 s 75）一致，鼓速正常无截断。**真实工程**
+    `work/stage1/single_file_test/Song.dawproject` 导入 Cubase 15 导出 44.1 kHz Mixdown 正常（4.0–44 s 有声），
+    单通道导出 Lead Vocal 乐器轨在 25.8–40 s 发声，YIN 音高与 MIDI 音符比值 1.001–1.019（无八度/低音错误）。
 
 **2. 贝斯滑音（slide / glissando）**
 
@@ -1857,8 +1878,11 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
     nee 12），参考 bass F1 完全不变（.749/.749/.733/.719/.810/.764）。
   - `detect_bass_slides(notes, audio, tempo)`：把滑音端点匹配到量化音符（音高 ±1.5 半音、时间 ±0.18 s）；目标
     音标 `slide_from`（起始音高）+ `slide_beats`（按当地拍长换算的弯音斜坡时长，上限 0.5 拍），起始音标
-    `slide_to`；当 target 紧接 source 且有小间隙（≤ 0.26 拍）时把 source 延长到 target 起点（legato）。
-    `bass.json.slides` + `result.tracks["bass"]["slides"]` 记录详细清单。
+    `slide_to`；source 与 target 之间的量化中间音若音高严格位于两端之间（如 34→39 之间的短 36、54→56 之间的 55）
+    视为滑音台阶并删除（3 个实际案例：Star-mine 2、itsudatte 1；GO-MY-WAY 同音重复保留），随后把 source 延长到
+    target 起点（legato；无 transit 时按时间间隔 ≤0.13 s，有 transit 时 ≤0.30 s）。`_slide_events` 弯音斜坡
+    起点钳制在 source note-on（滑音时长大于 source 时不再提前弯到前一个音上）。`bass.json.slides` +
+    `result.tracks["bass"]["slides"]` 记录详细清单（含 `transit_removed`）。
 - **MIDI / 乐谱 / DAWproject 表达**：
   - `notation.MidiNote` 增加 `slide_from/slide_to/slide_beats`；`write_midi` 与 `write_multitrack_midi` 对每个
     带 `slide_from` 的目标音写入 RPN(0,0) 弯音范围 ±12 半音（CC101=0, CC100=0, CC6=12, CC38=0）和线性
@@ -1868,10 +1892,11 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   - MusicXML 在滑音起始/目标音的首个音符片段写 `<glissando type="start/stop" number="1"/>`（MuseScore 4
     渲染 PDF 验证通过）。
   - DAWproject 1.0 XSD 的 `<Note>` 只有 time/duration/channel/key/vel/rel，**没有 pitch bend 字段**，所以
-    `Song.dawproject` 的贝斯轨无法携带弯音；在工程内把滑音前后两音做成连续 legato（消除“短促一声后接另一个
-    音符”的断裂），真正的弯音在 MIDI 文件与 preview 中。此限制写入 report/文档。
-- 测试：`SlideArticulationTest` 3 项（含 MIDI pitchwheel/RPN 与 MusicXML glissando 结构检查、合成 4 度
-  滑音音频检测与标签、交叉检查）。`work/experiments/slide_real_eval.log` 记录 6 首参考曲检测与 F1。
+    `Song.dawproject` 的贝斯轨无法携带弯音；在工程内删掉滑音台阶 transit 音并把滑音前后两音做成连续 legato
+    （消除“短促一声后接另一个音符”的断裂），真正的弯音在 MIDI 文件与 preview 中。此限制写入 report/文档。
+- 测试：`SlideArticulationTest` 5 项（MIDI pitchwheel/RPN 与 MusicXML glissando 结构、合成 4 度滑音音频
+  检测与标签 + 中间 transit 音删除/source 延长、source note-on 前不弯音、交叉检查）。
+  `work/experiments/slide_real_eval.log` 记录 6 首参考曲检测与 F1。
 
 **3. 军鼓边击（side-stick / cross-stick，GM 37）**
 
@@ -1932,9 +1957,11 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 
 **5. 限制**
 
-- Cubase 里四条 MIDI 轨偏低的现象无法在 DawDreamer/离线 Serum 2.0.16 复现（44.1/48/88.2/96 kHz 均正确），
-  目前通过“全部资源统一 44.1 kHz + 自检门禁”消除工程侧所有采样率不确定性；若用户重导入后仍听出四条 MIDI 轨
-  偏低，需要 Cubase 工程采样率/插件窗口信息进一步定位。Serum 2.0.16 在 32 kHz 宿主下会偏低是插件行为，已记录。
+- Cubase 四条 MIDI 轨偏低已定位并修复：① Mix 轨是 48 kHz 源与 44.1 kHz 工程混用（统一 44.1 kHz）；② 四条
+  MIDI 轨是 Serum 2 忽略 `sample=` 之后的 SFZ opcode（opcode 前置，全部重建并在 Cubase 探针导出实测正确）。
+  限制：DawDreamer `load_state` 不能直接加载 `.vstpreset`（需 raw `.state`）；Serum 2.0.16 在 32 kHz 宿主下偏低是
+  插件行为，已记录；`single_file_test` 真实工程仅单通道实测了 Lead Vocal 音高，其余三轨音高由探针的同款重建
+  patch 实测覆盖。
 - DAWproject 1.0 无 pitch bend 字段：工程内滑音表现为 legato 双音，真正弯音仅在 MIDI 文件（`bass.mid` /
   `Song_instruments.mid` / `bass_preview.mid`）与 preview 音频；滑音检测阈值保守（只捕获无明显重新拨弦的
   0.04–0.5 s 快速单调滑音，明显重新拨弦的滑音可能漏检）。
