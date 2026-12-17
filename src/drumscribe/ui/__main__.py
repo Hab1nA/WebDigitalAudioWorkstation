@@ -15,7 +15,7 @@ from pathlib import Path
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m drumscribe.ui")
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8768)
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to let other computers on the network open it")
     ap.add_argument("--projects", help="projects folder (default $DRUMSCRIBE_PROJECTS or <checkout>/projects)")
     ap.add_argument("--read-only", action="store_true", help="do not accept uploads or start transcription jobs")

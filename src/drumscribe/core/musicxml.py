@@ -1,7 +1,6 @@
-"""MusicXML helpers for band parts (ui/band.py): read a score, write its repeats out, measure it, pick one part.
+"""MusicXML helpers for reference score parts: read a score, write its repeats out, measure it, pick one part.
 
-A band member's score (Guitar Pro / MuseScore / MusicXML, converted to MusicXML) is shown in the follow view
-(ui/static/follow.js) against the song's timeline. The timeline is linear, so the score is too: repeats, voltas and
+A reference score (Guitar Pro / MuseScore / MusicXML, converted to MusicXML) is aligned against the song's timeline. The timeline is linear, so the score is too: repeats, voltas and
 D.C. / D.S. / Coda / Fine jumps are written out in playing order ("unrolled"), measure k of the result being the k-th
 bar played. The structure (barlines, jumps, lengths) is read from the first part; every part is rebuilt in that order.
 """

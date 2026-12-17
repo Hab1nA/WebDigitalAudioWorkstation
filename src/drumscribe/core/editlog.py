@@ -3,8 +3,7 @@
 Two logs, one history:
 - the tempo log (tempo_edits.json): the song's own ops, shared by every version of the score: the tempo map's "grid"
   and the section markers ("marker")
-- the part log of the active version: the drum part's ops (parts/drums/revision.py: add / delete / move / label /
-  batch / review; parts register their op kinds with register_op). Versions (versions.json): named copies of the
+- the part log of the active version: the drum part's ops (parts register their op kinds with register_op). Versions (versions.json): named copies of the
   part log that can each be edited on their own (a full transcription, a simplified one for practice …); the main
   version's log is edits.json, the others' versions/<id>.json. Each version also has a base, what its ops are
   replayed on: {"kind": "transcription"} (the detector's; the main version's always, and the default for entries
@@ -23,8 +22,7 @@ drops the redo history of both: exactly one undo stack across the two files.
     {"op": "barnum", "first": n | null}                      the number of the song's first bar (null: the default,
                                                              0 for a pickup, else 1); absolute, the last one wins.
                                                              Every bar number shown or exported follows it (first_bar)
-    {"op": "start", "t": s | null}                           where an outside start signal (ui/room.py's cue) starts
-                                                             the song: the bar line nearest t, after the count-in; null:
+    {"op": "start", "t": s | null}                           where an outside start signal starts the song: the bar line nearest t, after the count-in; null:
                                                              the default, the bar numbered 1. Kept as a time, as markers
 
 Songs from before versions kept everything in edits.json: reading splits it in memory (nothing is written by

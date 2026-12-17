@@ -178,7 +178,6 @@ def _reference_dir(source: Path, override: Path | None) -> Path | None:
     if override is not None:
         return override if override.is_dir() else override.parent
     try:
-        # Library songs keep reference parts under sources/; the band/ exports use the same meta layout.
         for pattern in ("sources/*/meta.json", "band/*/meta.json"):
             for meta_path in sorted(source.glob(pattern)):
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -402,6 +401,9 @@ def run(opts: Options) -> TranscribeResult:
             "start_bar": int(opts.start_bar), "pdf": bool(opts.pdf), "sections": bool(opts.do_sections),
             "drums": bool(opts.do_drums), "bass": bool(opts.do_bass), "vocals": bool(opts.do_vocals),
             "chords": bool(opts.do_chords), "serum": bool(opts.do_serum), "active": bool(opts.do_active),
+            "game": bool(opts.do_game), "reuse_game": bool(opts.reuse_game), "btc": bool(opts.do_btc),
+            "mvsep_drumsep": bool(opts.do_mvsep_drumsep), "sample_rate": opts.sample_rate,
+            "audio_shift_ms": float(opts.audio_shift_ms), "artist": opts.artist or "", "title": title,
         }, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:
         pass

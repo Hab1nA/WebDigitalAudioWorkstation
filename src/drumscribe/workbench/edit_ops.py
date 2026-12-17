@@ -1,0 +1,285 @@
+"""ProjectStore mixin: validated track/note editing, review decisions and selective render."""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import time
+
+
+def _atomic_json_local(path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+class EditMixin:
+    def _mutate_edits(self, project_id: str, fn) -> dict:
+        with self._lock:
+            self._check_editable(project_id)
+            cur = self._edits(project_id)
+            new = copy.deepcopy(cur)
+            fn(new)
+            new["revision"] = int(cur.get("revision") or 0) + 1
+            new["updated"] = time.time()
+            _atomic_json_local(self.project_dir(project_id) / "edits.json", new)
+        return self.load(project_id)
+
+    @staticmethod
+    def _clean_note(raw, idx: int = 0) -> dict:
+        if not isinstance(raw, dict):
+            raise ValueError(f"note[{idx}] must be a JSON object")
+        allowed = {"time", "duration", "pitch", "velocity", "channel", "id"}
+        unknown = sorted(set(raw) - allowed)
+        if unknown:
+            raise ValueError(f"note[{idx}] has unknown field(s): {', '.join(unknown)}")
+        for key in ("time", "duration", "pitch"):
+            if key not in raw:
+                raise ValueError(f"note[{idx}] is missing '{key}'")
+        time_v, dur_v, pitch_v = raw["time"], raw["duration"], raw["pitch"]
+        if isinstance(time_v, bool) or not isinstance(time_v, (int, float)) or not math.isfinite(time_v) or time_v < 0:
+            raise ValueError(f"note[{idx}].time must be a number >= 0")
+        if isinstance(dur_v, bool) or not isinstance(dur_v, (int, float)) or not math.isfinite(dur_v) or not (0 < dur_v <= 4096):
+            raise ValueError(f"note[{idx}].duration must be a number in (0, 4096]")
+        if isinstance(pitch_v, bool) or not isinstance(pitch_v, (int, float)) or not math.isfinite(pitch_v) or float(pitch_v) != int(pitch_v):
+            raise ValueError(f"note[{idx}].pitch must be an integer MIDI note")
+        if not (0 <= int(pitch_v) <= 127):
+            raise ValueError(f"note[{idx}].pitch must be 0..127")
+        vel = raw.get("velocity", 90)
+        if isinstance(vel, bool) or not isinstance(vel, (int, float)) or not math.isfinite(vel) or not (0 <= vel <= 127):
+            raise ValueError(f"note[{idx}].velocity must be a number in 0..127")
+        ch = raw.get("channel", 0)
+        if isinstance(ch, bool) or not isinstance(ch, (int, float)) or not math.isfinite(ch) or int(ch) != ch or not (0 <= int(ch) <= 15):
+            raise ValueError(f"note[{idx}].channel must be an integer 0..15")
+        return {"time": round(float(time_v), 6), "duration": round(float(dur_v), 6), "pitch": int(pitch_v),
+                "velocity": round(float(vel), 1), "channel": int(ch)}
+
+    @staticmethod
+    def _sorted_notes(notes: list[dict]) -> list[dict]:
+        return sorted(notes, key=lambda n: (n["time"], n["pitch"], n["duration"]))
+
+    def _note_track(self, project_id: str, track_id: str) -> tuple[dict, dict]:
+        model = self.load(project_id)
+        tr = next((t for t in model["tracks"] if t["id"] == track_id), None)
+        if tr is None:
+            raise KeyError(track_id)
+        if tr["kind"] != "notes":
+            raise ValueError("only MIDI/note tracks have editable notes")
+        return model, tr
+
+    def update_track(self, project_id: str, track_id: str, patch: dict) -> dict:
+        if not isinstance(patch, dict) or not patch:
+            raise ValueError("track patch must be a non-empty JSON object")
+        unknown = sorted(set(patch) - {"name", "volume", "pan", "mute", "color"})
+        if unknown:
+            raise ValueError(f"unknown track field(s): {', '.join(unknown)}")
+        clean: dict = {}
+        if "name" in patch:
+            if not isinstance(patch["name"], str):
+                raise ValueError("track.name must be a string")
+            nm = " ".join(patch["name"].split())
+            if not nm or len(nm) > 200:
+                raise ValueError("track.name must be 1..200 characters")
+            clean["name"] = nm
+        if "volume" in patch:
+            v = patch["volume"]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not (0 <= v <= 2):
+                raise ValueError("track.volume must be a number in 0..2")
+            clean["volume"] = round(float(v), 4)
+        if "pan" in patch:
+            v = patch["pan"]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not (0 <= v <= 1):
+                raise ValueError("track.pan must be a number in 0..1")
+            clean["pan"] = round(float(v), 4)
+        if "mute" in patch:
+            if not isinstance(patch["mute"], bool):
+                raise ValueError("track.mute must be a boolean")
+            clean["mute"] = patch["mute"]
+        if "color" in patch:
+            if patch["color"] is not None and (not isinstance(patch["color"], str) or len(patch["color"]) > 32):
+                raise ValueError("track.color must be a short string or null")
+            clean["color"] = patch["color"]
+        model = self.load(project_id)
+        if not any(t["id"] == track_id for t in model["tracks"]):
+            raise KeyError(track_id)
+
+        def mutate(e):
+            e.setdefault("tracks", {}).setdefault(track_id, {}).update(clean)
+
+        out = self._mutate_edits(project_id, mutate)
+        track = next(t for t in out["tracks"] if t["id"] == track_id)
+        return {"project": out, "track": track, "revision": out["revision"]}
+
+    def set_notes(self, project_id: str, track_id: str, notes: list) -> dict:
+        if not isinstance(notes, list):
+            raise ValueError("notes must be a JSON array")
+        if len(notes) > 5000:
+            raise ValueError("too many notes (max 5000)")
+        cleaned = self._sorted_notes([self._clean_note(n, i) for i, n in enumerate(notes)])
+        self._note_track(project_id, track_id)
+
+        def mutate(e):
+            e.setdefault("notes", {})[track_id] = cleaned
+
+        out = self._mutate_edits(project_id, mutate)
+        track = next(t for t in out["tracks"] if t["id"] == track_id)
+        return {"project": out, "track": track, "revision": out["revision"]}
+
+    def add_note(self, project_id: str, track_id: str, note: dict) -> dict:
+        clean = self._clean_note(note)
+        _model, tr = self._note_track(project_id, track_id)
+        current = [self._clean_note(n) for n in (tr.get("notes") or [])]
+        current.append(clean)
+        current = self._sorted_notes(current)
+
+        def mutate(e):
+            e.setdefault("notes", {})[track_id] = current
+
+        out = self._mutate_edits(project_id, mutate)
+        track = next(t for t in out["tracks"] if t["id"] == track_id)
+        idx = next((i for i, n in enumerate(track["notes"]) if all(n.get(k) == clean[k] for k in clean)), len(track["notes"]) - 1)
+        return {"project": out, "track": track, "note": track["notes"][idx], "index": idx, "revision": out["revision"]}
+
+    def update_note(self, project_id: str, track_id: str, index: int, patch: dict) -> dict:
+        if not isinstance(patch, dict) or not patch:
+            raise ValueError("note patch must be a non-empty JSON object")
+        unknown = sorted(set(patch) - {"time", "duration", "pitch", "velocity", "channel"})
+        if unknown:
+            raise ValueError(f"unknown note field(s): {', '.join(unknown)}")
+        _model, tr = self._note_track(project_id, track_id)
+        notes = tr.get("notes") or []
+        if not (0 <= index < len(notes)):
+            raise KeyError(f"note index {index} out of range (0..{len(notes) - 1})")
+        merged = {k: notes[index][k] for k in ("time", "duration", "pitch", "velocity", "channel") if k in notes[index]}
+        merged.update(patch)
+        clean = self._clean_note(merged)
+        current = [self._clean_note(n) for i, n in enumerate(notes) if i != index]
+        current.append(clean)
+        current = self._sorted_notes(current)
+
+        def mutate(e):
+            e.setdefault("notes", {})[track_id] = current
+
+        out = self._mutate_edits(project_id, mutate)
+        track = next(t for t in out["tracks"] if t["id"] == track_id)
+        idx = next((i for i, n in enumerate(track["notes"]) if all(n.get(k) == clean[k] for k in clean)), len(track["notes"]) - 1)
+        return {"project": out, "track": track, "note": track["notes"][idx], "index": idx, "revision": out["revision"]}
+
+    def delete_note(self, project_id: str, track_id: str, index: int) -> dict:
+        _model, tr = self._note_track(project_id, track_id)
+        notes = tr.get("notes") or []
+        if not (0 <= index < len(notes)):
+            raise KeyError(f"note index {index} out of range (0..{len(notes) - 1})")
+        deleted = notes[index]
+        current = self._sorted_notes([self._clean_note(n) for i, n in enumerate(notes) if i != index])
+
+        def mutate(e):
+            e.setdefault("notes", {})[track_id] = current
+
+        out = self._mutate_edits(project_id, mutate)
+        track = next(t for t in out["tracks"] if t["id"] == track_id)
+        return {"project": out, "track": track, "deleted": deleted, "revision": out["revision"]}
+
+    def render(self, project_id: str, targets: list[str] | None = None, track_ids: list[str] | None = None) -> dict:
+        from . import rebuild as rebuild_mod
+
+        with self._lock:
+            self._check_editable(project_id)
+            daw = self.dawproject_path(project_id)
+            if daw is None:
+                raise KeyError(project_id)
+            model = self.load(project_id)
+            edits = self._edits(project_id)
+            if isinstance(targets, str):
+                targets = [targets]
+            elif targets is not None and (not isinstance(targets, list) or not all(isinstance(x, str) for x in targets)):
+                raise ValueError("targets must be an array of strings")
+            if track_ids is not None and (not isinstance(track_ids, list) or not all(isinstance(x, str) for x in track_ids)):
+                raise ValueError("track_ids must be an array of strings")
+            result = rebuild_mod.rebuild(self.project_dir(project_id), daw, model, edits,
+                                         targets=targets, track_ids=track_ids)
+            state = {"revision": model["revision"], "rebuilt": result["rebuilt"], "warnings": result["warnings"],
+                     "stale": result["stale"], "targets": result["targets"], "updated": time.time()}
+            _atomic_json_local(self.project_dir(project_id) / "render_state.json", state)
+        fresh = self.load(project_id, fresh=True)
+        return {"revision": fresh["revision"], "rebuilt": result["rebuilt"], "warnings": result["warnings"],
+                "stale": result["stale"], "render_state": state, "project": fresh}
+
+    def review(self, project_id: str, part: str = "", kind: str = "", severity: str = "",
+               limit: int = 500) -> dict:
+        from ..project import beat_to_seconds
+        from .store import _read_json
+
+        data = _read_json(self.project_dir(project_id) / "analysis" / "review_queue.json", {}) or {}
+        items = data.get("items") or []
+        summary = data.get("summary") or {}
+        decisions = _read_json(self.project_dir(project_id) / "analysis" / "review_decisions.json", {}) or {}
+        if not isinstance(decisions, dict):
+            decisions = {}
+        model = None
+        try:
+            model = self.load(project_id)
+        except Exception:
+            pass
+        base_sec = 0.0
+        if model:
+            for t in model["tracks"]:
+                if t["kind"] == "audio" and not t.get("is_preview") and t["clips"]:
+                    base_sec = beat_to_seconds(model["tempo_points"], float(t["clips"][0]["start_beat"]))
+                    break
+        out = []
+        for idx, it in enumerate(items):
+            if part and it.get("part") != part:
+                continue
+            if kind and it.get("kind") != kind:
+                continue
+            if severity and it.get("severity") != severity:
+                continue
+            item = dict(it)
+            rid = f"r{idx}"
+            item["id"] = rid
+            if isinstance(item.get("time_s"), (int, float)):
+                item["project_time_s"] = round(base_sec + float(item["time_s"]), 3)
+            dec = decisions.get(rid)
+            item["decision"] = (dec or {}).get("decision", "open") if isinstance(dec, dict) else "open"
+            item["actionable"] = False
+            out.append(item)
+        total = len(out)
+        if limit and len(out) > limit:
+            out = out[:limit]
+        return {"summary": summary, "total": total, "items": out}
+
+    def review_decide(self, project_id: str, decisions: list[dict]) -> dict:
+        from .store import _read_json
+
+        if not isinstance(decisions, list) or not decisions:
+            raise ValueError("decisions must be a non-empty array")
+        data = _read_json(self.project_dir(project_id) / "analysis" / "review_queue.json", {}) or {}
+        items = data.get("items") or []
+        path = self.project_dir(project_id) / "analysis" / "review_decisions.json"
+        current = _read_json(path, {}) or {}
+        if not isinstance(current, dict):
+            current = {}
+        accepted = rejected = 0
+        for i, d in enumerate(decisions):
+            if not isinstance(d, dict):
+                raise ValueError(f"decisions[{i}] must be a JSON object")
+            rid = d.get("id")
+            decision = d.get("decision")
+            if not isinstance(rid, str) or not rid.startswith("r") or not rid[1:].isdigit():
+                raise ValueError(f"decisions[{i}].id must be like 'r0'")
+            idx = int(rid[1:])
+            if not (0 <= idx < len(items)):
+                raise KeyError(rid)
+            if decision not in ("accepted", "rejected", "open"):
+                raise ValueError(f"decisions[{i}].decision must be accepted|rejected|open")
+            current[rid] = {"decision": decision, "updated": time.time()}
+            if decision == "accepted":
+                accepted += 1
+            elif decision == "rejected":
+                rejected += 1
+        with self._lock:
+            self._check_editable(project_id)
+            _atomic_json_local(path, current)
+        return {"accepted": accepted, "rejected": rejected, "decisions": current}

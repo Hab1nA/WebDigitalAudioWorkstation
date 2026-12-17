@@ -14,7 +14,7 @@ if not errorlevel 1 (
 cd /d "C:\Users\XKZ\Documents\VSCode Projects\WebDigitalAudioWorkstation"
 set "PYTHONUTF8=1"
 start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:8768/'"
-".venv\Scripts\python.exe" -m drumscribe.ui --host 0.0.0.0 --port 8768 --projects "C:\Users\XKZ\Documents\VSCode Projects\WebDigitalAudioWorkstation\projects"
+".venv\Scripts\python.exe" -m drumscribe.ui --host 127.0.0.1 --port 8768 --projects "C:\Users\XKZ\Documents\VSCode Projects\WebDigitalAudioWorkstation\projects"
 echo.
 echo The server has stopped. Press any key to close this window.
 pause >nul

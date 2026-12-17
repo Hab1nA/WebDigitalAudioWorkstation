@@ -73,42 +73,33 @@ def _normalize_points(transport_bpm: float, raw: list[dict]) -> list[dict]:
 
 
 def beat_to_seconds(tempo_points: list[dict], beat: float) -> float:
-    """Integrate the tempo automation from beat 0 to `beat`."""
+    """Integrate the tempo automation from beat 0 to `beat` (hold or linear bpm segments)."""
     if beat <= 0 or not tempo_points:
         return 0.0
-    pts = tempo_points
+    pts = sorted(tempo_points, key=lambda p: float(p["beat"]))
+    if float(pts[0]["beat"]) > 0:
+        pts = [{"beat": 0.0, "bpm": float(pts[0]["bpm"]), "interpolation": pts[0].get("interpolation", "hold")}] + pts
     sec = 0.0
-    prev_beat = float(pts[0]["beat"])
-    value = float(pts[0]["bpm"])
-    interp = str(pts[0].get("interpolation") or "hold").lower()
-    k = 0
-    while k + 1 < len(pts) and float(pts[k + 1]["beat"]) <= beat:
-        nxt = pts[k + 1]
-        nb = float(nxt["beat"])
-        if nb > prev_beat:
-            sec += 60.0 * (nb - prev_beat) / max(1e-6, value)
-        prev_beat = nb
-        if interp == "linear":
-            # `value` at the segment end was the start value; next segment interpolates from nxt value
-            pass
-        value = float(nxt["bpm"])
-        interp = str(nxt.get("interpolation") or "hold").lower()
-        k += 1
-    if beat > prev_beat:
-        if interp == "linear" and k + 1 < len(pts):
-            nb = float(pts[k + 1]["beat"])
-            nxt_bpm = float(pts[k + 1]["bpm"])
-            if nb > prev_beat:
-                # integral of 60 / linear bpm
-                d = min(beat, nb) - prev_beat
-                if abs(nxt_bpm - value) > 1e-9:
-                    sec += 60.0 * d * math.log(nxt_bpm / value) / (nxt_bpm - value)
-                else:
-                    sec += 60.0 * d / value
-                prev_beat = min(beat, nb)
-                value = float(nxt_bpm)
-        if beat > prev_beat:
-            sec += 60.0 * (beat - prev_beat) / max(1e-6, value)
+    for i, cur in enumerate(pts):
+        b0 = float(cur["beat"])
+        if beat <= b0:
+            break
+        v0 = max(1e-6, float(cur["bpm"]))
+        nxt = pts[i + 1] if i + 1 < len(pts) else None
+        b_end = float(nxt["beat"]) if nxt is not None else beat
+        b1 = min(beat, b_end)
+        if b1 > b0:
+            d = b1 - b0
+            linear = str(cur.get("interpolation") or "hold").lower() == "linear"
+            if linear and nxt is not None and abs(float(nxt["bpm"]) - v0) > 1e-9:
+                v1 = float(nxt["bpm"])
+                span = b_end - b0
+                vd = v0 + (v1 - v0) * (d / span) if span > 0 else v0
+                sec += 60.0 * span * math.log(max(1e-9, vd) / v0) / (v1 - v0)
+            else:
+                sec += 60.0 * d / v0
+        if nxt is None or beat <= b_end:
+            break
     return sec
 
 

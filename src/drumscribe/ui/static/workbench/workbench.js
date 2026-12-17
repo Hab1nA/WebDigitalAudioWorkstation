@@ -18,17 +18,27 @@ export function beatToSeconds(tempoPoints, beat) {
   let pts = tempoPoints;
   if (pts[0].beat > 0) pts = [{ beat: 0, bpm: pts[0].bpm, interpolation: "hold" }, ...pts];
   let sec = 0;
-  let prevBeat = pts[0].beat;
-  let bpm = pts[0].bpm || 120;
-  let k = 0;
-  while (k + 1 < pts.length && pts[k + 1].beat <= beat) {
-    const nb = pts[k + 1].beat;
-    if (nb > prevBeat) sec += 60 * (nb - prevBeat) / Math.max(1e-6, bpm);
-    prevBeat = nb;
-    bpm = pts[k + 1].bpm || bpm;
-    k += 1;
+  for (let i = 0; i < pts.length; i++) {
+    const cur = pts[i];
+    const b0 = cur.beat;
+    if (beat <= b0) break;
+    const v0 = Math.max(1e-6, cur.bpm || 120);
+    const nxt = i + 1 < pts.length ? pts[i + 1] : null;
+    const segEnd = nxt ? nxt.beat : beat;
+    const b1 = Math.min(beat, segEnd);
+    if (b1 > b0) {
+      const d = b1 - b0;
+      const linear = String(cur.interpolation || "hold").toLowerCase() === "linear";
+      if (linear && nxt && Math.abs((nxt.bpm || v0) - v0) > 1e-9) {
+        const span = segEnd - b0;
+        const vd = span > 0 ? v0 + ((nxt.bpm - v0) * d) / span : v0;
+        sec += (60 * span * Math.log(Math.max(1e-9, vd) / v0)) / (nxt.bpm - v0);
+      } else {
+        sec += (60 * d) / v0;
+      }
+    }
+    if (!nxt || beat <= segEnd) break;
   }
-  if (beat > prevBeat) sec += 60 * (beat - prevBeat) / Math.max(1e-6, bpm);
   return sec;
 }
 
@@ -37,19 +47,31 @@ export function secondsToBeat(tempoPoints, sec) {
   let pts = tempoPoints;
   if (pts[0].beat > 0) pts = [{ beat: 0, bpm: pts[0].bpm, interpolation: "hold" }, ...pts];
   let acc = 0;
-  let prevBeat = pts[0].beat;
-  let bpm = pts[0].bpm || 120;
-  for (let k = 0; k < pts.length; k++) {
-    const next = k + 1 < pts.length ? pts[k + 1] : null;
-    const nb = next ? next.beat : Infinity;
-    const seg = next ? 60 * (nb - prevBeat) / Math.max(1e-6, bpm) : Infinity;
-    if (sec <= acc + seg) return prevBeat + (sec - acc) * bpm / 60;
-    acc += seg;
-    if (!next) return prevBeat;
-    prevBeat = nb;
-    bpm = next.bpm || bpm;
+  for (let i = 0; i < pts.length; i++) {
+    const cur = pts[i];
+    const b0 = cur.beat;
+    const v0 = Math.max(1e-6, cur.bpm || 120);
+    const nxt = i + 1 < pts.length ? pts[i + 1] : null;
+    const span = nxt ? nxt.beat - b0 : Infinity;
+    if (!nxt) return b0 + ((sec - acc) * v0) / 60;
+    const linear = String(cur.interpolation || "hold").toLowerCase() === "linear";
+    let segSec;
+    if (linear && Math.abs((nxt.bpm || v0) - v0) > 1e-9) {
+      segSec = (60 * span * Math.log(nxt.bpm / v0)) / (nxt.bpm - v0);
+    } else {
+      segSec = (60 * span) / v0;
+    }
+    if (sec <= acc + segSec) {
+      const rem = Math.max(0, sec - acc);
+      if (linear && Math.abs((nxt.bpm || v0) - v0) > 1e-9) {
+        const t = (span * v0 / (nxt.bpm - v0)) * (Math.exp((rem * (nxt.bpm - v0)) / (60 * span)) - 1);
+        return b0 + t;
+      }
+      return b0 + (rem * v0) / 60;
+    }
+    acc += segSec;
   }
-  return prevBeat;
+  return pts[pts.length - 1].beat;
 }
 
 export function barBeatInfo(tempoPoints, timeSignatures, beat) {
@@ -82,6 +104,71 @@ function fmtDur(sec) {
   const m = Math.floor(sec / 60);
   const s = Math.round(sec - m * 60);
   return m ? `${m}:${String(s).padStart(2, "0")}` : `${s}s`;
+}
+
+const PART_ZH = { drums: "鼓", bass: "贝斯", vocal: "人声", vocals: "人声", chords: "和弦", other: "其他" };
+const KIND_ZH = {
+  "unexplained-onset": "未解释起音", "model-absent": "第二模型缺失", "chord-ambiguity": "和弦歧义",
+  "pattern-deviation": "节奏型偏差", "weak-hit": "弱击打", "onset-missing-hit": "漏记击打",
+  "pitch-disagreement": "音高分歧", "duration-uncertain": "时值不确定", "chord-low-confidence": "和弦低置信",
+};
+const SEV_ZH = { high: "高", medium: "中", low: "低" };
+const ANALYSIS_DESC = {
+  "audit.json": "工程审计：MIDI 时值/重叠/对齐与音频一致性检查",
+  "active_adjustments.json": "主动评估层的反事实修正记录",
+  "review_queue.json": "待人工/Agent 复核的候选修改队列",
+  "review_queue.md": "复核队列的 Markdown 版",
+  "tempo.json": "速度、拍点与小节线",
+  "beats.json": "原始拍点检测结果",
+  "sections.json": "段落结构检测",
+  "key.json": "调性估计",
+  "bass.json": "贝斯音符、滑音、覆盖补全与音色选择",
+  "bass_bp_notes.json": "Basic Pitch 第二模型音符（对照）",
+  "bass_bp_onsets.json": "Basic Pitch 起音候选（对照）",
+  "drums.json": "鼓音符、细分标签与子轨重判统计",
+  "drums_raw.json": "ADTOF 鼓原始击打",
+  "vocals.json": "人声旋律与主动修正结果",
+  "vocals_game.json": "GAME 原始人声音符",
+  "chords.json": "和弦进行与置信度",
+  "chords.md": "和弦进行 Markdown 谱表",
+  "run_options.json": "本次扒谱使用的选项",
+  "render_state.json": "最近一次重新渲染的状态",
+  "edits.json": "轨道/音符编辑叠加层",
+};
+
+function zhPart(v) { return PART_ZH[v] || v || ""; }
+function zhKind(v) { return KIND_ZH[v] || v || ""; }
+function zhSev(v) { return SEV_ZH[v] || v || ""; }
+function zhPhrase(text) {
+  if (text == null) return "";
+  let s = String(text);
+  const rules = [
+    [/strong stem attack with no nearby note start/gi, "分轨有强起音但附近没有音符起点"],
+    [/no note start/gi, "无音符起点"],
+    [/weak hit.*?low evidence/gi, "弱击打，音频证据不足"],
+    [/no nearby second-model note/gi, "附近没有第二模型音符"],
+    [/pitch\s+(-?\d+)\s+dur\s+([0-9.]+)/gi, "音高 $1 · 时值 $2 拍"],
+    [/add\/split note at beat\s+([0-9.]+)/gi, "在拍点 $1 添加/拆分音符"],
+    [/replace by second model/gi, "用第二模型替换"],
+    [/keep/gi, "保留"], [/delete/gi, "删除"],
+    [/quar(?:ter|ter)?[- ]?note pulse/gi, "四分音符脉动"],
+    [/density spike/gi, "密度突增"], [/simultaneous/gi, "同时击打"],
+    [/stem attack/gi, "分轨起音"], [/chord/gi, "和弦"],
+  ];
+  for (const [re, rep] of rules) s = s.replace(re, rep);
+  return s;
+}
+
+function fileKindZH(kind) {
+  return ({ audio: "音频", preview: "预览", source: "原始", stem: "分轨", midi: "MIDI", musicxml: "MusicXML",
+    pdf: "PDF", serum: "Serum", serum_sample: "采样", analysis: "分析", report: "报告", log: "日志",
+    dawproject: "工程", file: "文件" }[kind] || kind);
+}
+function fmtBytes(n) {
+  if (!Number.isFinite(n)) return "—";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
 // ---------------------------------------------------------------- state
@@ -120,6 +207,9 @@ const S = {
   activeTab: "workspace",
   review: { items: [], summary: null, loaded: false },
   analysis: { files: [], current: null },
+  edit: { trackId: null, selected: null, model: null },
+  files: { items: [], loaded: false },
+  retranscribeJob: null,
   pollTimer: null,
   uploadWatch: null,
   renderedFor: null,
@@ -184,7 +274,7 @@ function renderProjectList() {
     const chips = [];
     if (p.duration_seconds != null) chips.push(`<span class="chip">${fmtDur(p.duration_seconds)}</span>`);
     if (p.bpm != null) chips.push(`<span class="chip">${Math.round(p.bpm * 100) / 100} BPM</span>`);
-    if (p.tracks) chips.push(`<span class="chip">${p.tracks} 轨 · ${p.notes || 0} 音符</span>`);
+    if (p.tracks) chips.push(`<span class="chip">${p.visible_tracks != null ? p.visible_tracks : p.tracks} 轨 · ${p.notes || 0} 音符</span>`);
     if (p.artist) chips.push(`<span class="chip">${esc(p.artist)}</span>`);
     if (p.has_analysis) chips.push(`<span class="chip good">分析</span>`);
     if (st !== "ready" && st !== "done") chips.push(`<span class="chip ${statusClass(st)}">${STATUS_LABEL[st] || st}</span>`);
@@ -220,7 +310,8 @@ function renderJobs() {
     const busy = ["queued", "running"].includes(st);
     const log = (j.log_tail || []).slice(-2).join("\n");
     const prog = busy ? `<div class="progress" style="margin-top:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
-    return `<div class="job" data-job="${esc(j.id)}">
+    const doneJob = !busy;
+    return `<div class="job${doneJob ? " clickable" : ""}" data-job="${esc(j.id)}"${doneJob ? ' tabindex="0" role="button"' : ""}>
       <div class="job-top">
         <span class="job-title" title="${esc(j.title)}">${esc(j.title || j.project_id)}</span>
         <span class="chip ${statusClass(st)}">${STATUS_LABEL[st] || st}${busy ? ` ${Math.round((j.progress || 0) * 100)}%` : ""}</span>
@@ -234,11 +325,17 @@ function renderJobs() {
     e.stopPropagation();
     try { await api(`/api/jobs/${enc(b.dataset.id)}/cancel`, { method: "POST" }); await refreshHome(); } catch (err) { toast(err.message, "err"); }
   }));
-  $$(".job", wrap).forEach((el) => el.addEventListener("click", (e) => {
-    if (e.target.closest(".job-cancel")) return;
+  const openJob = (el) => {
     const j = jobs.find((x) => x.id === el.dataset.job);
     if (j && !["running", "queued"].includes(j.status)) location.hash = `#/project/${enc(j.project_id)}`;
-  }));
+  };
+  $$(".job", wrap).forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".job-cancel")) return;
+      openJob(el);
+    });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openJob(el); } });
+  });
 }
 
 async function refreshHome(silent = false) {
@@ -357,7 +454,7 @@ function stopSources() {
 
 function scheduleSynthNote(ch, note, when, dur, out) {
   const ctx = S.ctx;
-  const isDrum = Number(note.channel) === 9;
+  const isDrum = Number(note.channel) === 9 || !!ch.isDrums;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   let freq;
@@ -403,18 +500,19 @@ async function playFrom(sec) {
   const audible = S.channels.filter(isAudible);
   const paths = new Set();
   for (const ch of audible) for (const clip of (ch.playClips || [])) if (clip.audio) paths.add(clip.audio);
-  try {
-    await Promise.all([...paths].map((p) => loadBuffer(p)));
-  } catch (err) {
-    if (token === S.schedToken) {
-      S.loading = false;
-      setStatus("");
-      toast("音频加载失败：" + err.message, "err");
-      updatePlayButton();
-    }
+  const pathList = [...paths];
+  const loaded = await Promise.allSettled(pathList.map((p) => loadBuffer(p)));
+  if (token !== S.schedToken) return;
+  const failed = pathList.filter((_, i) => loaded[i].status === "rejected");
+  if (failed.length) {
+    toast(`部分音频加载失败（${failed.length} 个）：${failed.slice(0, 2).join("、")}`, "err");
+  }
+  if (pathList.length && failed.length === pathList.length) {
+    S.loading = false;
+    setStatus("音频加载失败");
+    updatePlayButton();
     return;
   }
-  if (token !== S.schedToken) return;
   S.loading = false;
   const now = ctx.currentTime + 0.06;
   S.startCtxTime = now;
@@ -523,6 +621,7 @@ function updatePlayButton() {
   if (!b) return;
   b.textContent = S.playing || S.loading ? "⏸" : "▶";
   b.title = S.playing ? "暂停" : "播放";
+  b.setAttribute("aria-label", S.playing ? "暂停" : "播放");
 }
 
 function setStatus(text) { const el = $("#play-status"); if (el) el.textContent = text || ""; }
@@ -553,10 +652,13 @@ function updateMixUI() {
     const row = $(`.track-row[data-ch="${CSS.escape(ch.id)}"]`);
     if (!row) continue;
     const m = $(".mini-btn.mute", row), s = $(".mini-btn.solo", row);
-    if (m) m.classList.toggle("on", !!(S.uiMute[ch.id]));
-    if (s) s.classList.toggle("on", S.uiSolo.has(ch.id));
+    if (m) { m.classList.toggle("on", !!(S.uiMute[ch.id])); m.setAttribute("aria-pressed", String(!!S.uiMute[ch.id])); }
+    if (s) { s.classList.toggle("on", S.uiSolo.has(ch.id)); s.setAttribute("aria-pressed", String(S.uiSolo.has(ch.id))); }
   }
-  $$("#group-btns .btn").forEach((b) => b.classList.toggle("active", b.dataset.group === S.group));
+  $$("#group-btns .btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.group === S.group);
+    b.setAttribute("aria-pressed", String(b.dataset.group === S.group));
+  });
   updateMixNodes();
 }
 
@@ -628,6 +730,7 @@ function buildChannels(model) {
     plugin: t.plugin || null, previewTrack: null,
     playClips: [], synthNotes: [], displayNotes: t.notes || [],
     isMix: t.kind === "audio" && isMixName(t.name),
+    isDrums: (kind || t.kind) === "midi" && /(drum|鼓)/i.test(t.name || ""),
   });
   for (const t of model.tracks) {
     if (t.kind === "audio" && !t.is_preview) {
@@ -642,8 +745,6 @@ function buildChannels(model) {
         ch.previewTrack = pv;
         ch.playClips = pv.clips || [];
         ch.laneClips = pv.clips || [];
-        ch.volume = pv.volume ?? ch.volume;
-        ch.pan = pv.pan ?? ch.pan;
       } else {
         ch.synthNotes = t.notes || [];
       }
@@ -714,26 +815,34 @@ function renderRuler() {
   const width = S.totalBeats * S.ppb;
   ruler.style.width = `${width}px`;
   const frag = document.createDocumentFragment();
-  const sigs = S.model.time_signatures && S.model.time_signatures.length ? S.model.time_signatures : [{ beat: 0, numerator: 4, denominator: 4 }];
-  const firstBpb = (sigs[0].numerator || 4) * 4 / (sigs[0].denominator || 4);
-  const bars = Math.ceil(S.totalBeats / firstBpb) + 1;
-  const maxTicks = 1200;
-  if (bars <= maxTicks) {
-    for (let b = 0; b < bars; b++) {
-      const beat = b * firstBpb;
-      if (beat > S.totalBeats + 0.001) break;
-      const tick = document.createElement("div");
-      tick.className = "bar-tick" + (b % 4 === 0 ? " major" : "");
-      tick.style.left = `${beat * S.ppb}px`;
-      tick.textContent = String(b + 1);
-      frag.appendChild(tick);
-    }
+  const sigs = (S.model.time_signatures && S.model.time_signatures.length ? S.model.time_signatures : [{ beat: 0, numerator: 4, denominator: 4 }])
+    .slice().sort((x, y) => x.beat - y.beat);
+  const sigAt = (beat) => {
+    let cur = sigs[0];
+    for (const s of sigs) if (s.beat <= beat + 1e-9) cur = s;
+    const bpb = (cur.numerator || 4) * 4 / (cur.denominator || 4);
+    return Math.max(0.25, bpb);
+  };
+  let beat = 0, barNo = 1;
+  const maxBars = 2500;
+  for (let k = 0; k < maxBars && beat <= S.totalBeats + 1e-6; k++) {
+    const bpb = sigAt(beat);
+    const barPx = bpb * S.ppb;
+    const every = Math.max(1, Math.ceil(26 / Math.max(1, barPx)));
+    const showLabel = ((barNo - 1) % every === 0) || barNo === 1;
+    const tick = document.createElement("div");
+    tick.className = "bar-tick" + ((barNo - 1) % 4 === 0 ? " major" : "") + (showLabel ? "" : " no-label");
+    tick.style.left = `${beat * S.ppb}px`;
+    if (showLabel) tick.textContent = String(barNo);
+    frag.appendChild(tick);
+    beat += bpb;
+    barNo += 1;
   }
   if (S.ppb >= 6 && S.totalBeats <= 1500) {
-    for (let beat = 0; beat <= S.totalBeats; beat += 1) {
+    for (let b = 0; b <= S.totalBeats; b += 1) {
       const t = document.createElement("div");
       t.className = "beat-tick";
-      t.style.left = `${beat * S.ppb}px`;
+      t.style.left = `${b * S.ppb}px`;
       frag.appendChild(t);
     }
   }
@@ -742,6 +851,7 @@ function renderRuler() {
     el.className = "marker-tick";
     el.style.left = `${clamp(m.beat, 0, S.totalBeats) * S.ppb}px`;
     el.textContent = m.name || "marker";
+    el.title = `段落 ${m.name || ""}（拍 ${Number(m.beat).toFixed(2)}）`;
     frag.appendChild(el);
   }
   ruler.innerHTML = "";
@@ -771,9 +881,9 @@ function renderTimeline() {
         <span class="th-name" title="${esc(ch.name)}">${esc(ch.name)}</span></div>
       <div class="th-sub">${esc(sub)}</div>
       <div class="th-ctrls">
-        <button class="mini-btn mute" title="静音">M</button>
-        <button class="mini-btn solo" title="独奏">S</button>
-        <input class="th-vol" type="range" min="0" max="1.5" step="0.02" value="${clamp(Number(ch.volume) || 0, 0, 1.5)}" title="音量">
+        <button class="mini-btn mute" type="button" title="静音" aria-label="静音 ${esc(ch.name)}">M</button>
+        <button class="mini-btn solo" type="button" title="独奏" aria-label="独奏 ${esc(ch.name)}">S</button>
+        <input class="th-vol" type="range" min="0" max="1.5" step="0.02" value="${clamp(Number(ch.volume) || 0, 0, 1.5)}" title="音量" aria-label="${esc(ch.name)} 音量">
       </div>`;
     const lane = document.createElement("div");
     lane.className = "lane";
@@ -806,11 +916,6 @@ function renderTimeline() {
     frag.appendChild(row);
   }
   rows.appendChild(frag);
-  $("#ruler").addEventListener("click", (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const beat = clamp((e.clientX - rect.left) / S.ppb, 0, S.totalBeats);
-    seekTo(beatToSeconds(S.tempo, beat));
-  });
   updateMixUI();
   updatePlayheadUI();
 }
@@ -821,21 +926,25 @@ function renderProjectHeader(model) {
   const tr = model.tracks || [];
   const audio = tr.filter((t) => t.kind === "audio" && !t.is_preview).length;
   const midi = tr.filter((t) => t.kind === "notes").length;
+  const hidden = tr.filter((t) => t.is_preview).length;
+  const notes = tr.reduce((a, t) => a + ((t.notes || []).length), 0);
   const chips = [
     `<span class="chip">${fmtDur(model.duration_seconds)}</span>`,
     bpm ? `<span class="chip">${Math.round(bpm * 100) / 100} BPM</span>` : "",
-    `<span class="chip">${audio} 音频轨 · ${midi} MIDI 轨</span>`,
+    `<span class="chip">${audio + midi} 轨${hidden ? `（${hidden} 条预览已合并）` : ""} · ${notes} 音符</span>`,
     model.artist ? `<span class="chip">${esc(model.artist)}</span>` : "",
     model.has_sidecars ? `<span class="chip good">带分析数据</span>` : `<span class="chip">仅 DAWproject</span>`,
+    model.revision ? `<span class="chip">修订 ${model.revision}</span>` : "",
+    model.needs_render ? `<span class="chip warn">待重新渲染</span>` : "",
   ].filter(Boolean);
   $("#project-meta").innerHTML = chips.join("");
   const dl = $("#download-dawproject");
   dl.href = `/api/projects/${enc(model.id)}/dawproject`;
   dl.setAttribute("download", model.file || "project.dawproject");
-  const hidden = tr.filter((t) => t.is_preview).length;
   $("#workspace-hint").textContent = hidden
-    ? `已把 ${hidden} 条 * (preview) 预览音轨合并到对应的 MIDI 轨播放，避免重复发声；所有轨道的音量/静音/独奏都可以在左侧控制。`
+    ? `已合并 ${hidden} 条预览音轨到对应 MIDI 轨；点击时间轴定位，M/S 控制静音/独奏。`
     : "提示：点击时间轴可定位；MIDI 轨没有预览音频时会用浏览器内置合成器发声。";
+  updateRenderDirty();
 }
 
 // ---------------------------------------------------------------- tabs: analysis / review
@@ -851,13 +960,15 @@ async function loadAnalysis() {
   }
   if (!S.analysis.files.length) {
     list.innerHTML = `<div class="muted small">这个项目没有分析 sidecar（外部导入的 DAWproject 可能没有）。</div>`;
-    $("#analysis-json").textContent = "";
+    $("#analysis-text").textContent = "";
     $("#analysis-name").textContent = "—";
+    $("#analysis-desc").textContent = "";
     return;
   }
-  list.innerHTML = S.analysis.files.map((f) => `<button data-name="${esc(f.name)}">${esc(f.name)}</button>`).join("");
+  list.innerHTML = S.analysis.files.map((f) => `<button type="button" data-name="${esc(f.name)}" title="${esc(ANALYSIS_DESC[f.name] || "")}">${esc(f.name)}<small>${esc(ANALYSIS_DESC[f.name] || "")}</small></button>`).join("");
   $$("button", list).forEach((b) => b.addEventListener("click", () => showAnalysisFile(b.dataset.name)));
-  const preferred = S.analysis.files.find((f) => f.name === "audit.json")
+  const preferred = S.analysis.files.find((f) => f.name === S.analysis.current)
+    || S.analysis.files.find((f) => f.name === "audit.json")
     || S.analysis.files.find((f) => f.name === "active_adjustments.json")
     || S.analysis.files.find((f) => f.name.endsWith(".json"))
     || S.analysis.files[0];
@@ -868,7 +979,8 @@ async function showAnalysisFile(name) {
   S.analysis.current = name;
   $$("#analysis-list button").forEach((b) => b.classList.toggle("active", b.dataset.name === name));
   $("#analysis-name").textContent = name;
-  const pre = $("#analysis-json");
+  $("#analysis-desc").textContent = ANALYSIS_DESC[name] || "";
+  const pre = $("#analysis-text");
   pre.textContent = "加载中…";
   try {
     const data = await api(`/api/projects/${enc(S.projectId)}/analysis/${enc(name)}`);
@@ -878,6 +990,7 @@ async function showAnalysisFile(name) {
   } catch (err) {
     pre.textContent = "读取失败：" + err.message;
   }
+  if (window.innerWidth <= 720) pre.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 async function loadReview() {
@@ -893,9 +1006,33 @@ async function loadReview() {
   const partSel = $("#review-part"), kindSel = $("#review-kind");
   const parts = [...new Set(S.review.items.map((x) => x.part).filter(Boolean))];
   const kinds = [...new Set(S.review.items.map((x) => x.kind).filter(Boolean))];
-  partSel.innerHTML = `<option value="">全部声部</option>` + parts.map((p) => `<option>${esc(p)}</option>`).join("");
-  kindSel.innerHTML = `<option value="">全部类型</option>` + kinds.map((k) => `<option>${esc(k)}</option>`).join("");
+  const prevPart = partSel.value, prevKind = kindSel.value, prevSev = $("#review-severity").value;
+  partSel.innerHTML = `<option value="">全部声部</option>` + parts.map((p) => `<option value="${esc(p)}">${esc(zhPart(p))}</option>`).join("");
+  kindSel.innerHTML = `<option value="">全部类型</option>` + kinds.map((k) => `<option value="${esc(k)}">${esc(zhKind(k))}</option>`).join("");
+  if (parts.includes(prevPart)) partSel.value = prevPart;
+  if (kinds.includes(prevKind)) kindSel.value = prevKind;
+  $("#review-severity").value = prevSev;
   renderReviewTable();
+}
+
+async function decideReview(id, decision) {
+  try {
+    const res = await api(`/api/projects/${enc(S.projectId)}/review/decisions`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decisions: [{ id, decision }] }),
+    });
+    if (res.review) {
+      S.review.items = res.review.items || [];
+      S.review.summary = res.review.summary || S.review.summary;
+    } else {
+      const it = S.review.items.find((x) => x.id === id);
+      if (it) it.decision = decision;
+    }
+    renderReviewTable();
+    toast(decision === "accepted" ? "已标记接受" : decision === "rejected" ? "已标记拒绝" : "已重置", "ok");
+  } catch (err) {
+    toast("保存复核决定失败：" + err.message, "err");
+  }
 }
 
 function renderReviewTable() {
@@ -907,35 +1044,73 @@ function renderReviewTable() {
   const edits = sum.edits != null ? `自动修正 ${sum.edits} 处` : "";
   $("#review-summary").textContent = total ? `共 ${total} 条，当前筛选 ${items.length} 条${edits ? " · " + edits : ""}` : "没有复核项（或这个项目没有分析数据）";
   if (!items.length) {
-    body.innerHTML = `<tr><td colspan="8" class="muted">没有匹配的复核项。</td></tr>`;
+    body.innerHTML = `<tr><td colspan="9" class="muted">没有匹配的复核项。</td></tr>`;
     return;
   }
   body.innerHTML = items.slice(0, 500).map((it) => {
-    const pos = it.bar != null ? `${it.bar}${it.beat_in_bar != null ? " / " + Number(it.beat_in_bar).toFixed(2) : ""}` : (it.beat != null ? Number(it.beat).toFixed(2) : "—");
+    const pos = it.bar != null
+      ? `小节 ${it.bar}${it.beat_in_bar != null ? ` · 第 ${Number(it.beat_in_bar).toFixed(2)} 拍` : ""}`
+      : (it.beat != null ? `拍 ${Number(it.beat).toFixed(2)}` : "—");
     const time = it.project_time_s != null ? it.project_time_s : it.time_s;
-    const cands = Array.isArray(it.candidates) ? it.candidates.slice(0, 2).join("；") : (it.candidates || "");
-    return `<tr data-time="${time != null ? esc(time) : ""}" data-beat="${it.beat ?? ""}">
-      <td>${esc(it.part || "")}</td><td>${esc(it.kind || "")}</td><td>${esc(pos)}</td>
-      <td>${time != null ? fmtTime(Number(time)) : "—"}</td><td>${esc(it.current || "")}</td>
-      <td>${esc(cands)}</td><td>${esc(it.reason || "")}</td>
-      <td><span class="sev ${esc(it.severity || "")}">${esc(it.severity || "")}</span></td></tr>`;
+    const cands = Array.isArray(it.candidates)
+      ? it.candidates.map((x) => zhPhrase(x)).join("；")
+      : zhPhrase(it.candidates || "");
+    const dec = it.decision || "open";
+    const decLabel = { open: "未处理", accepted: "已接受", rejected: "已拒绝" }[dec] || dec;
+    return `<tr tabindex="0" role="button" data-id="${esc(it.id || "")}" data-time="${time != null ? esc(time) : ""}" data-beat="${esc(it.beat ?? "")}">
+      <td>${esc(zhPart(it.part))}<div class="raw">${esc(it.part || "")}</div></td>
+      <td title="${esc(it.kind || "")}">${esc(zhKind(it.kind))}<div class="raw">${esc(it.kind || "")}</div></td>
+      <td>${esc(pos)}</td>
+      <td>${time != null ? fmtTime(Number(time)) : "—"}</td>
+      <td>${esc(zhPhrase(it.current || ""))}${it.current && zhPhrase(it.current) !== String(it.current) ? `<div class="raw" title="原始值">${esc(it.current)}</div>` : ""}</td>
+      <td>${esc(cands)}</td>
+      <td>${esc(zhPhrase(it.reason || ""))}</td>
+      <td><span class="sev ${esc(it.severity || "")}">${esc(zhSev(it.severity))}</span></td>
+      <td><div class="dec-btns">
+        <button type="button" class="btn tiny${dec === "accepted" ? " active" : ""}" data-decide="accepted" data-id="${esc(it.id || "")}" title="标记接受">接受</button>
+        <button type="button" class="btn tiny${dec === "rejected" ? " active" : ""}" data-decide="rejected" data-id="${esc(it.id || "")}" title="标记拒绝">拒绝</button>
+        <span class="muted small">${decLabel}</span>
+      </div></td></tr>`;
   }).join("");
-  $$("#review-body tr").forEach((tr) => tr.addEventListener("click", () => {
+  const jump = (tr) => {
     $$("#review-body tr").forEach((x) => x.classList.remove("active"));
     tr.classList.add("active");
     let t = tr.dataset.time !== "" ? Number(tr.dataset.time) : null;
     if (t == null && tr.dataset.beat !== "") t = beatToSeconds(S.tempo, Number(tr.dataset.beat));
     if (t == null || !Number.isFinite(t)) return;
+    switchTab("workspace");
     seekTo(t, { play: true });
+  };
+  $$("#review-body tr").forEach((tr) => {
+    if (tr.dataset.id === undefined && !tr.dataset.time) return;
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest("[data-decide]")) return;
+      jump(tr);
+    });
+    tr.addEventListener("keydown", (e) => {
+      if (e.target !== tr) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jump(tr); }
+    });
+  });
+  $$("#review-body [data-decide]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    decideReview(b.dataset.id, b.dataset.decide);
   }));
 }
 
 function switchTab(tab) {
   S.activeTab = tab;
-  $$(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $$(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+    b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+  });
   $("#workspace-view").hidden = tab !== "workspace";
+  $("#edit-view").hidden = tab !== "edit";
+  $("#files-view").hidden = tab !== "files";
   $("#analysis-view").hidden = tab !== "analysis";
   $("#review-view").hidden = tab !== "review";
+  if (tab === "edit") loadEditView();
+  if (tab === "files") loadFiles();
   if (tab === "analysis") loadAnalysis();
   if (tab === "review") { if (!S.review.loaded) loadReview(); else renderReviewTable(); }
 }
@@ -958,6 +1133,9 @@ async function openProject(projectId) {
   S.uiSolo = new Set();
   S.review = { items: [], summary: null, loaded: false, total: 0 };
   S.analysis = { files: [], current: null };
+  S.edit = { trackId: null, selected: null, model: null };
+  S.files = { items: [], loaded: false };
+  S.retranscribeJob = null;
   S.projSec = 0;
   S.playing = false;
   S.loading = false;
@@ -965,6 +1143,7 @@ async function openProject(projectId) {
   if (S.ctx) { try { S.ctx.suspend(); } catch (e) { /* ignore */ } }
   $("#home-view").hidden = true;
   $("#project-view").hidden = false;
+  if (!$("#root-pill").textContent) ensureRootPill();
   $("#crumb-sep").hidden = false;
   $("#crumb-title").textContent = projectId;
   $("#project-title").textContent = projectId;
@@ -1053,6 +1232,10 @@ function watchJob(jobId, onDone, label = "任务") {
 function collectOptions() {
   const opts = {};
   $$("#transcribe-form input[data-opt]").forEach((el) => { opts[el.dataset.opt] = el.checked; });
+  const sb = Number($("#opt-start-bar")?.value);
+  if (Number.isFinite(sb) && sb !== 5) opts.start_bar = sb;
+  const sr = Number($("#opt-sample-rate")?.value);
+  if (Number.isFinite(sr)) opts.sample_rate = sr;
   return opts;
 }
 
@@ -1115,13 +1298,20 @@ async function submitImport() {
 }
 
 async function submitRetranscribe() {
-  if (!S.projectId) return;
+  if (!S.projectId || S.retranscribeJob) return;
+  const btn = $("#retranscribe-btn");
   try {
     const res = await api(`/api/projects/${enc(S.projectId)}/retranscribe`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
     });
+    S.retranscribeJob = res.job.id;
+    btn.disabled = true;
+    btn.textContent = "扒谱中…";
     toast(`已提交重新扒谱任务 ${res.job.id}`, "ok");
     watchJob(res.job.id, async (j) => {
+      S.retranscribeJob = null;
+      btn.disabled = false;
+      btn.textContent = "重新扒谱";
       if (j.status === "done" && S.projectId === res.project_id) {
         const pid = S.projectId;
         S.projectId = null;
@@ -1133,10 +1323,263 @@ async function submitRetranscribe() {
   }
 }
 
+// ---------------------------------------------------------------- edit view / files
+
+function ensureEditModel() {
+  if (!S.model) return;
+  if (!S.edit) S.edit = { trackId: null, selected: null, model: null };
+  const tracks = S.model.tracks.filter((t) => t.kind === "notes");
+  const sel = $("#edit-track");
+  if (!tracks.length) {
+    sel.innerHTML = `<option value="">（没有 MIDI 轨道）</option>`;
+    $("#edit-note-rows").innerHTML = "";
+    $("#edit-note-count").textContent = "0 个音符";
+    return;
+  }
+  if (!tracks.some((t) => t.id === S.edit.trackId)) S.edit.trackId = tracks[0].id;
+  sel.innerHTML = tracks.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}（${(t.notes || []).length} 个音符）</option>`).join("");
+  sel.value = S.edit.trackId;
+}
+
+function editTrack() {
+  if (!S.model || !S.edit || !S.edit.trackId) return null;
+  return S.model.tracks.find((t) => t.id === S.edit.trackId) || null;
+}
+
+function loadEditView() {
+  if (!S.model) return;
+  ensureEditModel();
+  const tr = editTrack();
+  if (!tr) return;
+  $("#edit-name").value = tr.name || "";
+  $("#edit-volume").value = tr.volume ?? 1;
+  $("#edit-pan").value = tr.pan ?? 0.5;
+  $("#edit-mute").checked = !!tr.mute;
+  renderEditNotes();
+}
+
+function renderEditNotes() {
+  const tr = editTrack();
+  const body = $("#edit-note-rows");
+  if (!tr) { body.innerHTML = ""; return; }
+  const notes = tr.notes || [];
+  $("#edit-note-count").textContent = `${notes.length} 个音符 · 修订 ${S.model.revision || 0}`;
+  if (!notes.length) {
+    body.innerHTML = `<tr><td colspan="6" class="muted">这条轨道还没有音符；可在右侧添加。</td></tr>`;
+    return;
+  }
+  const selIdx = S.edit && S.edit.selected != null ? S.edit.selected : -1;
+  body.innerHTML = notes.map((n, i) => `<tr data-note="${i}" class="${i === selIdx ? "selected" : ""}" tabindex="0">
+    <td><button type="button" class="idx-btn" data-note="${i}">${i}</button></td>
+    <td>${Number(n.time).toFixed(3)}</td><td>${Number(n.duration).toFixed(3)}</td>
+    <td>${n.pitch}</td><td>${Math.round(n.velocity)}</td>
+    <td><button type="button" class="btn tiny" data-note="${i}">编辑</button></td></tr>`).join("");
+  const selectRow = (i) => {
+    const t = editTrack();
+    if (!t || !t.notes || !t.notes[i]) return;
+    S.edit.selected = i;
+    const n = t.notes[i];
+    $("#note-form-title").textContent = `编辑音符 #${i}`;
+    $("#note-time").value = n.time;
+    $("#note-duration").value = n.duration;
+    $("#note-pitch").value = n.pitch;
+    $("#note-velocity").value = n.velocity;
+    $("#note-channel").value = n.channel ?? 0;
+    $("#note-save").textContent = "保存音符";
+    $("#note-delete").disabled = false;
+    $$("#edit-note-rows tr").forEach((x) => x.classList.toggle("selected", Number(x.dataset.note) === i));
+  };
+  const clearSelection = () => {
+    S.edit.selected = null;
+    $("#note-form-title").textContent = "添加音符";
+    const beat = Math.round(secondsToBeat(S.tempo, S.projSec) * 4) / 4;
+    $("#note-time").value = Math.max(0, beat);
+    $("#note-duration").value = 0.5;
+    $("#note-pitch").value = 60;
+    $("#note-velocity").value = 90;
+    $("#note-channel").value = 0;
+    $("#note-save").textContent = "添加音符";
+    $("#note-delete").disabled = true;
+    $$("#edit-note-rows tr").forEach((x) => x.classList.remove("selected"));
+  };
+  $$("#edit-note-rows [data-note]").forEach((el) => el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    selectRow(Number(el.dataset.note));
+  }));
+  $$("#edit-note-rows tr").forEach((tr2) => tr2.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectRow(Number(tr2.dataset.note)); }
+  }));
+  S._noteClear = clearSelection;
+  if (S.edit.selected != null && selectRow) selectRow(S.edit.selected);
+}
+
+function applyMutationResult(res, message) {
+  if (res.project) {
+    S.model = res.project;
+    S.channels = buildChannels(S.model);
+    S.tempo = S.model.tempo_points || [];
+    S.totalBeats = Math.max(0.25, Number(S.model.total_beats) || 1);
+    S.durationSec = Math.max(0.1, Number(S.model.duration_seconds) || 1);
+    renderProjectHeader(S.model);
+    if (S.activeTab === "workspace") renderTimeline();
+  }
+  S.files.loaded = false;
+  if (S.activeTab === "edit") loadEditView();
+  if (message) toast(message, "ok");
+}
+
+async function saveTrackParams() {
+  const tr = editTrack();
+  if (!tr) return;
+  const patch = {
+    name: $("#edit-name").value,
+    volume: Number($("#edit-volume").value),
+    pan: Number($("#edit-pan").value),
+    mute: $("#edit-mute").checked,
+  };
+  try {
+    const res = await api(`/api/projects/${enc(S.projectId)}/tracks/${enc(tr.id)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    });
+    applyMutationResult(res, "轨道参数已保存");
+    $("#edit-track-msg").textContent = "已保存；点击「重新渲染」写入工程文件";
+  } catch (err) {
+    $("#edit-track-msg").textContent = "保存失败：" + err.message;
+    toast("保存轨道参数失败：" + err.message, "err");
+  }
+}
+
+async function saveNote() {
+  const tr = editTrack();
+  if (!tr) return;
+  const note = {
+    time: Number($("#note-time").value),
+    duration: Number($("#note-duration").value),
+    pitch: Number($("#note-pitch").value),
+    velocity: Number($("#note-velocity").value),
+    channel: Number($("#note-channel").value),
+  };
+  try {
+    let res;
+    if (S.edit.selected != null) {
+      res = await api(`/api/projects/${enc(S.projectId)}/tracks/${enc(tr.id)}/notes/${S.edit.selected}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(note),
+      });
+      S.edit.selected = res.index;
+      applyMutationResult(res, "音符已保存");
+    } else {
+      res = await api(`/api/projects/${enc(S.projectId)}/tracks/${enc(tr.id)}/notes`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(note),
+      });
+      S.edit.selected = null;
+      applyMutationResult(res, "音符已添加");
+    }
+    $("#note-msg").textContent = "已写入 edits.json；点击右上方「重新渲染」更新工程/预览/乐谱";
+  } catch (err) {
+    $("#note-msg").textContent = "保存失败：" + err.message;
+    toast("保存音符失败：" + err.message, "err");
+  }
+}
+
+async function deleteSelectedNote() {
+  const tr = editTrack();
+  if (!tr || S.edit.selected == null) return;
+  try {
+    const res = await api(`/api/projects/${enc(S.projectId)}/tracks/${enc(tr.id)}/notes/${S.edit.selected}`, { method: "DELETE" });
+    S.edit.selected = null;
+    applyMutationResult(res, "音符已删除");
+    $("#note-msg").textContent = "已删除；点击「重新渲染」更新工程/预览/乐谱";
+  } catch (err) {
+    toast("删除音符失败：" + err.message, "err");
+  }
+}
+
+async function loadFiles() {
+  const wrap = $("#files-list");
+  wrap.innerHTML = `<div class="muted small">加载中…</div>`;
+  try {
+    const data = await api(`/api/projects/${enc(S.projectId)}/artifacts`);
+    S.files.items = data.artifacts || [];
+  } catch (err) {
+    S.files.items = [];
+  }
+  const order = { audio: 0, preview: 1, source: 2, stem: 3, midi: 4, musicxml: 5, pdf: 6, serum: 7, serum_sample: 8,
+    analysis: 9, report: 10, log: 11, dawproject: 12, file: 13 };
+  const items = S.files.items.slice().sort((a, b) => (order[a.kind] ?? 99) - (order[b.kind] ?? 99) || a.path.localeCompare(b.path));
+  $("#files-count").textContent = `${items.length} 个文件`;
+  if (!items.length) {
+    wrap.innerHTML = `<div class="muted small">没有文件产物。</div>`;
+    return;
+  }
+  wrap.innerHTML = items.map((f) => {
+    const kind = f.kind || "file";
+    const href = `/api/projects/${enc(S.projectId)}/file/${encPath(f.path)}`;
+    const isAudio = ["audio", "preview", "source", "stem"].includes(kind) && /\.(wav|flac|mp3|m4a|ogg|opus|aif|aiff)$/i.test(f.path);
+    return `<div class="file-row">
+      <span class="fkind">${esc(fileKindZH(kind))}</span>
+      <span class="fname" title="${esc(f.path)}">${esc(f.path)}</span>
+      <span class="fsize">${esc(fmtBytes(f.size))}</span>
+      <a href="${href}" target="_blank" rel="noopener" download>下载</a>
+      ${isAudio ? `<audio controls preload="none" src="${href}"></audio>` : ""}
+    </div>`;
+  }).join("");
+}
+
 // ---------------------------------------------------------------- event wiring
+
+function ensureRootPill() {
+  api("/api/health").then((d) => { if (d && d.projects_root) setPill($("#root-pill"), "项目目录", d.projects_root); }).catch(() => {});
+}
+
+async function doRender() {
+  if (!S.projectId) return;
+  const btn = $("#render-btn");
+  if (btn.disabled) return;
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "渲染中…";
+  try {
+    const res = await api(`/api/projects/${enc(S.projectId)}/render`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+    });
+    S.model = res.project;
+    S.channels = buildChannels(S.model);
+    S.tempo = S.model.tempo_points || [];
+    S.totalBeats = Math.max(0.25, Number(S.model.total_beats) || 1);
+    S.durationSec = Math.max(0.1, Number(S.model.duration_seconds) || 1);
+    S.files.loaded = false;
+    renderProjectHeader(S.model);
+    renderTimeline();
+    if (S.activeTab === "edit") loadEditView();
+    if (S.activeTab === "files") loadFiles();
+    toast(`已重建 ${res.rebuilt.length} 个文件${res.warnings.length ? `（${res.warnings.length} 条提示）` : ""}`, "ok");
+  } catch (err) {
+    toast("重新渲染失败：" + err.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
+    updateRenderDirty();
+  }
+}
+
+function updateRenderDirty() {
+  const btn = $("#render-btn");
+  if (!btn) return;
+  const dirty = !!(S.model && S.model.needs_render);
+  btn.classList.toggle("dirty", dirty);
+  btn.textContent = dirty ? "重新渲染 *" : "重新渲染";
+  btn.title = dirty ? "有未写入文件的修改：点击更新 DAWproject / MIDI / 乐谱 / 预览音频" : "把当前轨道/音符修改写入 DAWproject、MIDI、乐谱和预览音频";
+}
 
 function init() {
   $("#brand-home").addEventListener("click", () => { location.hash = "#/"; });
+  $("#ruler").addEventListener("click", (e) => {
+    if (!S.model) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const beat = clamp((e.clientX - rect.left) / S.ppb, 0, S.totalBeats);
+    seekTo(beatToSeconds(S.tempo, beat));
+  });
+  $("#render-btn").addEventListener("click", doRender);
   $("#home-btn").addEventListener("click", () => { location.hash = "#/"; });
   $("#back-btn").addEventListener("click", () => { location.hash = "#/"; });
   $("#refresh-jobs").addEventListener("click", () => refreshHome());
@@ -1169,6 +1612,12 @@ function init() {
   $("#review-part").addEventListener("change", renderReviewTable);
   $("#review-kind").addEventListener("change", renderReviewTable);
   $("#review-severity").addEventListener("change", renderReviewTable);
+  $("#edit-track").addEventListener("change", (e) => { S.edit.trackId = e.target.value; S.edit.selected = null; loadEditView(); });
+  $("#edit-track-save").addEventListener("click", saveTrackParams);
+  $("#note-save").addEventListener("click", saveNote);
+  $("#note-delete").addEventListener("click", deleteSelectedNote);
+  $("#note-clear").addEventListener("click", () => { if (S._noteClear) S._noteClear(); });
+  ensureRootPill();
   window.addEventListener("resize", () => { if (S.model && S.activeTab === "workspace") renderTimeline(); });
   window.addEventListener("hashchange", route);
   setInterval(() => {
@@ -1199,6 +1648,9 @@ window.__workbench = {
   refreshHome,
   loadReview,
   loadAnalysis,
+  loadFiles,
+  loadEditView,
+  doRender,
 };
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

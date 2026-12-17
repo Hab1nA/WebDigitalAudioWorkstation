@@ -35,7 +35,7 @@ from . import musicxml
 from .mscore import mscore_export
 
 DIR = "sources"
-LEGACY_DIR = "band"  # imported before sources/ existed
+LEGACY_DIR = "band"  # legacy reference-part folder layout
 META = "meta.json"
 NOTES = "notes.json"  # {part id: [[start, length, MIDI pitch]]} in quarter notes (musicxml.notes), of linear.musicxml
 MUSESCORE_EXT = (".gp", ".gpx", ".gp3", ".gp4", ".gp5", ".gtp", ".mscz", ".mscx")

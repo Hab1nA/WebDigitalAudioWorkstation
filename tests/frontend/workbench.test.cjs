@@ -31,6 +31,17 @@ test('beatToSeconds / secondsToBeat integrate a hold tempo map and change at tem
   assert.equal(context.secondsToBeat([], 4), 0);
 });
 
+test('linear tempo maps integrate integrally and invert accurately', () => {
+  const pts = [
+    { beat: 0, bpm: 60, interpolation: 'linear' },
+    { beat: 8, bpm: 120, interpolation: 'hold' },
+  ];
+  assert.ok(Math.abs(context.beatToSeconds(pts, 8) - 8 * Math.log(2)) < 1e-9);
+  assert.ok(Math.abs(context.beatToSeconds(pts, 4) - 8 * Math.log(1.5)) < 1e-9);
+  assert.ok(Math.abs(context.secondsToBeat(pts, 8 * Math.log(2)) - 8) < 1e-9);
+  assert.ok(Math.abs(context.secondsToBeat(pts, 8 * Math.log(1.5)) - 4) < 1e-9);
+});
+
 test('barBeatInfo follows time signature and filterReviewItems combines filters', () => {
   const info = context.barBeatInfo([], [{ beat: 0, numerator: 3, denominator: 4 }], 4.2);
   assert.equal(info.bar, 2);

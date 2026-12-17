@@ -83,12 +83,15 @@ class WorkbenchClient:
             body["options"] = options
         return self._request("POST", "/api/projects", json_body=body)
 
-    def upload(self, file_path: str | Path, title: str | None = None) -> dict:
+    def upload(self, file_path: str | Path, title: str | None = None,
+               options: dict | None = None) -> dict:
         p = Path(file_path).expanduser()
         data = p.read_bytes()
-        q = {"filename": p.name}
+        q: dict[str, Any] = {"filename": p.name}
         if title:
             q["title"] = title
+        if options:
+            q["options"] = json.dumps(options, ensure_ascii=False)
         return self._request("POST", "/api/projects/upload", body=data, query=q, timeout=max(self.timeout, 600))
 
     def import_dawproject(self, file_path: str | Path, title: str | None = None) -> dict:
@@ -105,6 +108,71 @@ class WorkbenchClient:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
         return out
+
+    def download_file(self, project_id: str, rel: str, dest: str | Path | None = None) -> Path:
+        pid = urllib.parse.quote(project_id, safe="")
+        rp = urllib.parse.quote(str(rel).replace("\\", "/").lstrip("/"), safe="/")
+        data = self._request("GET", f"/api/projects/{pid}/file/{rp}", raw=True, timeout=max(self.timeout, 600))
+        out = Path(dest).expanduser() if dest else Path.cwd() / Path(rel).name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+        return out
+
+    def audio_bytes(self, project_id: str, audio_path: str) -> bytes:
+        pid = urllib.parse.quote(project_id, safe="")
+        rel = urllib.parse.quote(str(audio_path).replace("\\", "/").lstrip("/"), safe="/")
+        return self._request("GET", f"/api/projects/{pid}/audio/{rel}", raw=True, timeout=max(self.timeout, 600))
+
+    def peaks(self, project_id: str, audio_path: str, columns: int = 1200) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        rel = urllib.parse.quote(str(audio_path).replace("\\", "/").lstrip("/"), safe="/")
+        return self._request("GET", f"/api/projects/{pid}/peaks/{rel}", query={"columns": columns})
+
+    # ------------------------------------------------------------ track / note edits + render
+    def tracks(self, project_id: str) -> dict:
+        return self._request("GET", f"/api/projects/{urllib.parse.quote(project_id, safe='')}/tracks")
+
+    def update_track(self, project_id: str, track_id: str, **patch) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("PATCH", f"/api/projects/{pid}/tracks/{tid}", json_body=patch)
+
+    def set_notes(self, project_id: str, track_id: str, notes: list[dict]) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("PUT", f"/api/projects/{pid}/tracks/{tid}/notes", json_body={"notes": notes})
+
+    def add_note(self, project_id: str, track_id: str, note: dict) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("POST", f"/api/projects/{pid}/tracks/{tid}/notes", json_body=note)
+
+    def update_note(self, project_id: str, track_id: str, index: int, **patch) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("PATCH", f"/api/projects/{pid}/tracks/{tid}/notes/{index}", json_body=patch)
+
+    def delete_note(self, project_id: str, track_id: str, index: int) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("DELETE", f"/api/projects/{pid}/tracks/{tid}/notes/{index}")
+
+    def render(self, project_id: str, targets: list[str] | None = None,
+               track_ids: list[str] | None = None) -> dict:
+        body: dict[str, Any] = {}
+        if targets is not None:
+            body["targets"] = targets
+        if track_ids is not None:
+            body["track_ids"] = track_ids
+        return self._request("POST", f"/api/projects/{urllib.parse.quote(project_id, safe='')}/render",
+                             json_body=body, timeout=max(self.timeout, 900))
+
+    def review_decisions(self, project_id: str, decisions: list[dict]) -> dict:
+        return self._request("POST", f"/api/projects/{urllib.parse.quote(project_id, safe='')}/review/decisions",
+                             json_body={"decisions": decisions})
+
+    def job_log(self, job_id: str) -> str:
+        return self._request("GET", f"/api/jobs/{urllib.parse.quote(job_id)}/log")
 
     def jobs(self) -> dict:
         return self._request("GET", "/api/jobs")
@@ -143,7 +211,7 @@ class WorkbenchClient:
             time.sleep(poll)
 
     def retranscribe(self, project_id: str, options: dict | None = None) -> dict:
-        body = {"options": options} if options else {}
+        body = {"options": options} if options is not None else {}
         return self._request("POST", f"/api/projects/{urllib.parse.quote(project_id, safe='')}/retranscribe",
                              json_body=body)
 

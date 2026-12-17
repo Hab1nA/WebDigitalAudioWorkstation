@@ -12,7 +12,7 @@ MuseScore 和 Serum 2（依赖见 `pyproject.toml`）。
 
 ```bash
 uv sync                     # 依赖
-uv run python -m drumscribe.ui --projects projects      # 启动工作台，默认 http://127.0.0.1:8765
+uv run python -m drumscribe.ui --projects projects      # 启动工作台，默认 http://127.0.0.1:8768
 ```
 
 Windows 可直接运行 `start-drumscribe-server.cmd`（端口 8768，项目目录为 `projects/`，并会自动打开浏览器）。
@@ -28,7 +28,9 @@ Windows 可直接运行 `start-drumscribe-server.cmd`（端口 8768，项目目�
   （参考 Mix / 分轨 / 扒谱 MIDI / 全部）、每轨静音/独奏/音量；生成的 `* (preview)` 轨会自动并入对应 MIDI 轨播放
   （没有预览音频的外部工程用内置 Web Audio 合成器发声）。右侧标签页提供分析 JSON 浏览和复核队列（点击条目
   定位并播放）。
-- **下载 DAWproject**：保留完整音频、音符、插件 State 和 sidecar（`midi/`、`scores/`、`serum/`、`analysis/`）。
+- **轨道编辑**：在「轨道编辑」标签页可以调整 MIDI 轨名称/音量/声像/静音、增删改音符（拍点/时值/音高/力度/通道）；保存后点击「重新渲染」即可重建 DAWproject、MIDI、MusicXML/PDF 和预览音频。
+- **文件产物**：递归浏览项目目录中的分轨、预览、MIDI、乐谱、Serum 预设/采样、分析文件、报告与日志，可直接试听或下载。
+- **下载 DAWproject**：ZIP 内包含完整音频、音符与插件 State；`midi/`、`scores/`、`serum/`、`analysis/`、`report.md` 等 sidecar 保留在项目目录中，可在「文件产物」标签页浏览下载。
 
 ## 项目目录
 
@@ -60,8 +62,13 @@ projects/<project-id>/
 | `GET /api/projects/{id}/peaks/{audio_path}` | 波形 peaks JSON |
 | `GET /api/projects/{id}/analysis[/name]` | 分析 sidecar 列表 / 内容 |
 | `GET /api/projects/{id}/review` | 复核队列（`part/kind/severity` 过滤） |
-| `GET /api/projects/{id}/artifacts`、`/file/{rel}` | MIDI / 乐谱 / Serum / report 列表与下载 |
-| `POST /api/projects/{id}/retranscribe` | 用原始音频重新运行扒谱 |
+| `GET /api/projects/{id}/artifacts`、`/file/{rel}` | 递归文件产物（分轨/预览/MIDI/乐谱/Serum/分析/报告/日志）与下载 |
+| `PATCH /api/projects/{id}/tracks/{track_id}` | 修改轨道名称/音量/声像/静音/颜色 |
+| `PUT/POST/PATCH/DELETE /api/projects/{id}/tracks/{track_id}/notes[/index]` | 替换/添加/修改/删除 MIDI 音符 |
+| `POST /api/projects/{id}/render` | 将编辑重渲染为 DAWproject / MIDI / MusicXML+PDF / 预览音频 |
+| `POST /api/projects/{id}/review/decisions` | 保存复核项的接受/拒绝决定 |
+| `POST /api/projects/{id}/retranscribe` | 用原始音频重新运行完整扒谱（支持 `options`） |
+| `GET /api/jobs/{id}/log` | 查看完整任务日志 |
 | `GET /api/jobs`、`/api/jobs/{id}`、`POST /api/jobs/{id}/cancel` | 任务进度、日志与取消 |
 
 Python 客户端与 CLI（纯标准库，无额外依赖）：
@@ -85,7 +92,15 @@ python -m drumscribe.workbench import-dawproject Song.dawproject
 python -m drumscribe.workbench review <project_id> --part bass
 python -m drumscribe.workbench analysis <project_id> [name]
 python -m drumscribe.workbench download <project_id> [dest]
-python -m drumscribe.workbench jobs | job <job_id> | wait <job_id> | cancel <job_id>
+python -m drumscribe.workbench edit-track <project_id> <track_id> --patch '{"volume": 0.8}'
+python -m drumscribe.workbench set-notes <project_id> <track_id> notes.json
+python -m drumscribe.workbench add-note <project_id> <track_id> --note '{"time": 16, "duration": 0.5, "pitch": 36}'
+python -m drumscribe.workbench update-note <project_id> <track_id> <index> --patch '{"pitch": 38}'
+python -m drumscribe.workbench delete-note <project_id> <track_id> <index>
+python -m drumscribe.workbench render <project_id> [--targets dawproject,preview,midi,musicxml,pdf]
+python -m drumscribe.workbench review-decide <project_id> <item_id> accepted|rejected|open
+python -m drumscribe.workbench file <project_id> <rel_path> [dest]
+python -m drumscribe.workbench jobs | job <job_id> | log <job_id> | wait <job_id> | cancel <job_id>
 ```
 
 `--url` 或 `DRUMSCRIBE_WORKBENCH_URL` 指定服务地址；完整说明见 [docs/workbench.md](docs/workbench.md)。

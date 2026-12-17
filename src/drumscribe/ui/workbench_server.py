@@ -1,8 +1,10 @@
 """FastAPI application for the unified drumscribe workbench.
 
-Serves the workbench front-end and the `/api/projects` / `/api/jobs` REST interface.  Every project is a
+Serves the workbench front-end and the `/api/projects` / `/api/jobs` REST interface. Every project is a
 folder under `projects/` containing one `.dawproject`; auto-transcription runs as a background job of
-`python -m drumscribe.transcribe` and writes directly into that project folder.
+`python -m drumscribe.transcribe` and writes directly into that project folder. Tracks and MIDI notes can
+be edited through `/api/projects/{id}/tracks...` and re-rendered into MIDI, MusicXML/PDF, preview audio
+and the `.dawproject` archive through `/api/projects/{id}/render`.
 """
 from __future__ import annotations
 
@@ -12,15 +14,21 @@ import time
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
+from xml.etree import ElementTree as ET
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
-from ..workbench.store import get_store
+from ..workbench.rebuild import REBUILD_TARGETS
+from ..workbench.store import PIPELINE_OPTIONS, ProjectBusyError, get_store
 
 STATIC = Path(__file__).parent / "static" / "workbench"
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+MAX_IMPORT_BYTES = 2 * 1024 * 1024 * 1024
 
 
 @asynccontextmanager
@@ -32,7 +40,9 @@ async def _lifespan(_app):
         get_store().jobs.stop()
 
 
-app = FastAPI(title="drumscribe workbench", version="1.0", lifespan=_lifespan)
+app = FastAPI(title="drumscribe workbench", version="1.0", lifespan=_lifespan,
+              description="Open/play DAWproject projects, run automatic transcription, edit tracks/MIDI notes "
+                          "and re-render derived artifacts. See /api/guide for the complete capability manifest.")
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 
@@ -48,43 +58,150 @@ def _store():
 
 
 def _err(e: Exception) -> HTTPException:
+    if isinstance(e, ProjectBusyError):
+        return HTTPException(409, str(e))
     if isinstance(e, KeyError):
         return HTTPException(404, f"未找到：{e.args[0] if e.args else ''}")
     if isinstance(e, FileNotFoundError):
         return HTTPException(400, f"文件不存在：{e}")
-    if isinstance(e, (ValueError, zipfile.BadZipFile)):
+    if isinstance(e, (ValueError, zipfile.BadZipFile, ET.ParseError)):
         return HTTPException(400, str(e))
     return HTTPException(500, f"{type(e).__name__}: {e}")
 
 
+async def _read_limited(request: Request, limit: int) -> bytes:
+    cl = request.headers.get("content-length")
+    if cl:
+        try:
+            if int(cl) > limit:
+                raise HTTPException(413, f"请求体太大（上限 {limit // (1024 * 1024)} MB）")
+        except ValueError:
+            pass
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf.extend(chunk)
+        if len(buf) > limit:
+            raise HTTPException(413, f"请求体太大（上限 {limit // (1024 * 1024)} MB）")
+    return bytes(buf)
+
+
+# ---------------------------------------------------------------- request models (also drive OpenAPI)
+
+class ProjectCreate(BaseModel):
+    audio_path: str = Field(description="existing local audio file or stem folder path")
+    title: str | None = None
+    options: dict | None = Field(None, description="pipeline options; see /api/guide#pipeline_options")
+
+
+class TrackUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    volume: float | None = Field(None, ge=0, le=2)
+    pan: float | None = Field(None, ge=0, le=1)
+    mute: bool | None = None
+    color: str | None = Field(None, max_length=32)
+
+
+class NoteInput(BaseModel):
+    time: float = Field(ge=0, description="project beat")
+    duration: float = Field(gt=0, le=4096, description="length in beats")
+    pitch: int = Field(ge=0, le=127, description="MIDI note number")
+    velocity: float = Field(90, ge=0, le=127)
+    channel: int = Field(0, ge=0, le=15)
+
+
+class NotesReplace(BaseModel):
+    notes: list[NoteInput] = Field(max_length=5000)
+
+
+class NotePatch(BaseModel):
+    time: float | None = Field(None, ge=0)
+    duration: float | None = Field(None, gt=0, le=4096)
+    pitch: int | None = Field(None, ge=0, le=127)
+    velocity: float | None = Field(None, ge=0, le=127)
+    channel: int | None = Field(None, ge=0, le=15)
+
+
+class RenderRequest(BaseModel):
+    targets: list[str] | None = Field(None, description=f"subset of {list(REBUILD_TARGETS)}")
+    track_ids: list[str] | None = None
+
+
+class RetranscribeRequest(BaseModel):
+    options: dict | None = None
+
+
+class ReviewDecision(BaseModel):
+    id: str = Field(pattern=r"^r\d+$")
+    decision: Literal["accepted", "rejected", "open"]
+
+
+class ReviewDecisions(BaseModel):
+    decisions: list[ReviewDecision] = Field(min_length=1)
+
+
 GUIDE = {
     "name": "drumscribe workbench",
-    "summary": "Open and play DAWproject projects in the browser and run automatic transcription. "
-               "Everything is reachable through /api/projects and /api/jobs.",
+    "summary": "Open/play DAWproject projects, run automatic transcription, edit tracks and MIDI notes, and "
+               "re-render derived MIDI, MusicXML/PDF, preview audio and DAWproject archives. Everything is "
+               "reachable through /api/projects and /api/jobs; /openapi.json and /docs carry request schemas.",
     "python_client": "from drumscribe.workbench import WorkbenchClient; wb = WorkbenchClient('http://127.0.0.1:8768')",
     "cli": "python -m drumscribe.workbench --help",
+    "state_model": {
+        "canonical": "the .dawproject archive; edits are stored in edits.json as a revisioned overlay and applied on read",
+        "revision": "integer; increments on every track/note edit; render records the revision it rebuilt",
+        "needs_render": "true when revision > render_state.revision; call POST /render to rebuild derived files",
+        "stale": "artifacts that are behind the current revision or could not be rebuilt",
+    },
+    "pipeline_options": PIPELINE_OPTIONS,
+    "render_targets": list(REBUILD_TARGETS),
+    "edit_semantics": {
+        "notes": "times and durations are in project beats; pitch 0..127; velocity 0..127; channel 0..15; "
+                 "PUT replaces all notes of a MIDI track, POST adds one, PATCH/DELETE address a sorted index",
+        "tracks": "name, volume 0..2, pan 0..1, mute, color",
+        "review": "GET /review items have id r0..rN and decision open|accepted|rejected; POST /review/decisions stores decisions",
+    },
     "endpoints": [
+        {"method": "GET", "path": "/api/health", "description": "server health, projects_root, read_only"},
         {"method": "GET", "path": "/api/guide", "description": "this document"},
+        {"method": "GET", "path": "/openapi.json", "description": "OpenAPI 3 schema (also /docs)"},
         {"method": "GET", "path": "/api/projects", "description": "list projects and jobs"},
-        {"method": "POST", "path": "/api/projects", "body": {"audio_path": "path to audio file or folder",
-                                                              "title": "optional", "options": {"drums": True}}},
-        {"method": "POST", "path": "/api/projects/upload?filename=song.flac&title=Song",
-         "description": "raw audio bytes in the request body; creates a project and starts transcription"},
-        {"method": "POST", "path": "/api/projects/import?filename=Song.dawproject",
-         "description": "raw .dawproject bytes in the request body; registers an existing project"},
-        {"method": "GET", "path": "/api/projects/{project_id}", "description": "parsed project model (tracks, clips, notes, tempo, markers)"},
+        {"method": "POST", "path": "/api/projects", "body": "ProjectCreate",
+         "description": "create a project from an existing local path and start transcription"},
+        {"method": "POST", "path": "/api/projects/upload?filename=song.flac&title=Song&options=<urlencoded JSON>",
+         "description": "raw audio bytes (max 512 MB); creates a project and starts transcription"},
+        {"method": "POST", "path": "/api/projects/import?filename=Song.dawproject&title=Song",
+         "description": "raw .dawproject ZIP bytes (max 2 GB); registers an existing project"},
+        {"method": "GET", "path": "/api/projects/{project_id}",
+         "description": "parsed project model (tracks, clips, notes with ids, tempo, markers, revision, needs_render, stale, artifacts)"},
+        {"method": "GET", "path": "/api/projects/{project_id}/tracks", "description": "tracks and revision"},
+        {"method": "PATCH", "path": "/api/projects/{project_id}/tracks/{track_id}", "body": "TrackUpdate",
+         "description": "update track name/volume/pan/mute/color; returns project, track and revision"},
+        {"method": "PUT", "path": "/api/projects/{project_id}/tracks/{track_id}/notes", "body": "NotesReplace",
+         "description": "replace all notes of a MIDI track"},
+        {"method": "POST", "path": "/api/projects/{project_id}/tracks/{track_id}/notes", "body": "NoteInput",
+         "description": "add one note to a MIDI track"},
+        {"method": "PATCH", "path": "/api/projects/{project_id}/tracks/{track_id}/notes/{index}", "body": "NotePatch",
+         "description": "patch one note (index in the sorted notes list from GET project)"},
+        {"method": "DELETE", "path": "/api/projects/{project_id}/tracks/{track_id}/notes/{index}",
+         "description": "delete one note"},
+        {"method": "POST", "path": "/api/projects/{project_id}/render", "body": "RenderRequest (optional)",
+         "description": "rebuild dawproject, preview, midi, musicxml, pdf (targets subset); returns rebuilt/warnings/stale/project"},
         {"method": "GET", "path": "/api/projects/{project_id}/dawproject", "description": "download the .dawproject archive"},
         {"method": "GET", "path": "/api/projects/{project_id}/audio/{audio_path}",
-         "description": "audio stream from the .dawproject archive (path as listed in the project model)"},
-        {"method": "GET", "path": "/api/projects/{project_id}/peaks/{audio_path}", "description": "waveform peaks JSON"},
+         "description": "audio stream from the .dawproject archive (path as listed in the project model; supports HEAD/Range)"},
+        {"method": "GET", "path": "/api/projects/{project_id}/peaks/{audio_path}?columns=1200", "description": "waveform peaks JSON"},
         {"method": "GET", "path": "/api/projects/{project_id}/analysis", "description": "list analysis sidecars"},
-        {"method": "GET", "path": "/api/projects/{project_id}/analysis/{name}", "description": "one analysis JSON/Markdown file"},
-        {"method": "GET", "path": "/api/projects/{project_id}/review?part=&severity=&kind=", "description": "active-critic review queue"},
-        {"method": "GET", "path": "/api/projects/{project_id}/artifacts", "description": "MIDI, scores, Serum patches, report, log"},
-        {"method": "GET", "path": "/api/projects/{project_id}/file/{relative_path}", "description": "download a sidecar artifact"},
-        {"method": "POST", "path": "/api/projects/{project_id}/retranscribe", "description": "re-run transcription for this project"},
+        {"method": "GET", "path": "/api/projects/{project_id}/analysis/{name}", "description": "one analysis JSON or Markdown/plain-text file"},
+        {"method": "GET", "path": "/api/projects/{project_id}/review?part=&severity=&kind=&limit=", "description": "review queue items with id/decision"},
+        {"method": "POST", "path": "/api/projects/{project_id}/review/decisions", "body": "ReviewDecisions",
+         "description": "persist accepted/rejected/open decisions for review items"},
+        {"method": "GET", "path": "/api/projects/{project_id}/artifacts", "description": "recursive listing of project files with kind/size/url"},
+        {"method": "GET", "path": "/api/projects/{project_id}/file/{rel}", "description": "download a project file (artifact, audio, report, logs, meta)"},
+        {"method": "POST", "path": "/api/projects/{project_id}/retranscribe", "body": "RetranscribeRequest (optional)",
+         "description": "re-run the full transcription pipeline from the recorded source audio"},
         {"method": "GET", "path": "/api/jobs", "description": "all transcription jobs"},
-        {"method": "GET", "path": "/api/jobs/{job_id}", "description": "job status, progress, error and log tail"},
+        {"method": "GET", "path": "/api/jobs/{job_id}", "description": "job status, progress, error, log_tail, log_url"},
+        {"method": "GET", "path": "/api/jobs/{job_id}/log", "description": "full job log (text/plain)"},
         {"method": "POST", "path": "/api/jobs/{job_id}/cancel", "description": "cancel a queued/running job"},
     ],
 }
@@ -92,12 +209,14 @@ GUIDE = {
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "projects_root": str(_store().root), "read_only": os.environ.get("DRUMSCRIBE_READ_ONLY") == "1"}
+    return {"ok": True, "projects_root": str(_store().root),
+            "read_only": os.environ.get("DRUMSCRIBE_READ_ONLY") == "1"}
 
 
 @app.get("/api/guide")
 def guide():
-    return {**GUIDE, "projects_root": str(_store().root)}
+    return {**GUIDE, "projects_root": str(_store().root),
+            "read_only": os.environ.get("DRUMSCRIBE_READ_ONLY") == "1"}
 
 
 @app.get("/api/projects")
@@ -106,58 +225,129 @@ def list_projects():
     return {"projects": st.list_projects(), "jobs": st.jobs.list(), "projects_root": str(st.root)}
 
 
-@app.post("/api/projects")
-async def create_project(request: Request):
+@app.post("/api/projects", status_code=202)
+def create_project(body: ProjectCreate):
     try:
-        body = await request.json()
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, f"JSON body required: {exc}") from exc
-    if not isinstance(body, dict) or not body.get("audio_path"):
-        raise HTTPException(400, "audio_path is required")
-    try:
-        pid, job = _store().create_from_path(body["audio_path"], title=body.get("title"),
-                                             options=body.get("options") if isinstance(body.get("options"), dict) else None)
+        pid, job = _store().create_from_path(body.audio_path, title=body.title, options=body.options)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
-    return JSONResponse({"project_id": pid, "job": job}, status_code=202)
+    return {"project_id": pid, "job": job}
 
 
-@app.post("/api/projects/upload")
+@app.post("/api/projects/upload", status_code=202)
 async def upload_project(request: Request, filename: str = "audio.flac", title: str | None = None,
                          options: str | None = None):
-    data = await request.body()
+    data = await _read_limited(request, MAX_UPLOAD_BYTES)
     if not data:
         raise HTTPException(400, "empty upload")
     opts = None
     if options:
         try:
             parsed = json.loads(options)
-            opts = parsed if isinstance(parsed, dict) else None
         except ValueError as exc:
-            raise HTTPException(400, f"options must be JSON: {exc}") from exc
+            raise HTTPException(400, f"options must be URL-encoded JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise HTTPException(400, "options must be a JSON object")
+        opts = parsed
     try:
         pid, job = _store().create_from_upload(filename, data, title=title, options=opts)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
-    return JSONResponse({"project_id": pid, "job": job}, status_code=202)
+    return {"project_id": pid, "job": job}
 
 
-@app.post("/api/projects/import")
+@app.post("/api/projects/import", status_code=201)
 async def import_project(request: Request, filename: str = "project.dawproject", title: str | None = None):
-    data = await request.body()
+    data = await _read_limited(request, MAX_IMPORT_BYTES)
     if not data:
         raise HTTPException(400, "empty upload")
     try:
         model = _store().import_dawproject(filename, data, title=title)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
-    return JSONResponse({"project_id": model["id"], "project": model}, status_code=201)
+    return {"project_id": model["id"], "project": model}
 
 
 @app.get("/api/projects/{project_id}")
 def get_project(project_id: str):
     try:
         return _store().load(project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.get("/api/projects/{project_id}/tracks")
+def get_tracks(project_id: str):
+    try:
+        model = _store().load(project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    return {"revision": model.get("revision", 0), "tracks": model["tracks"],
+            "needs_render": model.get("needs_render", False), "stale": model.get("stale", [])}
+
+
+@app.patch("/api/projects/{project_id}/tracks/{track_id}")
+def patch_track(project_id: str, track_id: str, body: TrackUpdate):
+    patch = body.model_dump(exclude_unset=True)
+    try:
+        res = _store().update_track(project_id, track_id, patch)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
+@app.put("/api/projects/{project_id}/tracks/{track_id}/notes")
+def replace_notes(project_id: str, track_id: str, body: NotesReplace):
+    try:
+        res = _store().set_notes(project_id, track_id, [n.model_dump() for n in body.notes])
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
+@app.post("/api/projects/{project_id}/tracks/{track_id}/notes", status_code=201)
+def add_note(project_id: str, track_id: str, body: NoteInput):
+    try:
+        res = _store().add_note(project_id, track_id, body.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
+@app.patch("/api/projects/{project_id}/tracks/{track_id}/notes/{index}")
+def patch_note(project_id: str, track_id: str, index: int, body: NotePatch):
+    try:
+        res = _store().update_note(project_id, track_id, index, body.model_dump(exclude_unset=True))
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
+@app.delete("/api/projects/{project_id}/tracks/{track_id}/notes/{index}")
+def delete_note(project_id: str, track_id: str, index: int):
+    try:
+        res = _store().delete_note(project_id, track_id, index)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
+@app.post("/api/projects/{project_id}/render")
+def render_project(project_id: str, body: RenderRequest | None = None):
+    targets = body.targets if body else None
+    track_ids = body.track_ids if body else None
+    try:
+        return _store().render(project_id, targets=targets, track_ids=track_ids)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
 
@@ -173,7 +363,7 @@ def download_dawproject(project_id: str):
     return FileResponse(p, filename=p.name, media_type="application/zip")
 
 
-@app.get("/api/projects/{project_id}/audio/{audio_path:path}")
+@app.api_route("/api/projects/{project_id}/audio/{audio_path:path}", methods=["GET", "HEAD"])
 def project_audio(project_id: str, audio_path: str):
     try:
         path, media = _store().audio_entry(project_id, audio_path)
@@ -207,6 +397,8 @@ def project_analysis(project_id: str, name: str):
         raise _err(exc) from exc
     if data is None:
         raise HTTPException(404, f"未找到分析文件：{name}")
+    if isinstance(data, dict) and set(data) == {"text"} and name.lower().endswith((".md", ".txt")):
+        return PlainTextResponse(data["text"], media_type="text/markdown; charset=utf-8")
     return data
 
 
@@ -214,6 +406,16 @@ def project_analysis(project_id: str, name: str):
 def project_review(project_id: str, part: str = "", kind: str = "", severity: str = "", limit: int = 500):
     try:
         return _store().review(project_id, part=part, kind=kind, severity=severity, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.post("/api/projects/{project_id}/review/decisions")
+def review_decisions(project_id: str, body: ReviewDecisions):
+    try:
+        res = _store().review_decide(project_id, [d.model_dump() for d in body.decisions])
+        res["review"] = _store().review(project_id, limit=500)
+        return res
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
 
@@ -236,27 +438,28 @@ def project_file(project_id: str, rel: str):
     return FileResponse(p, filename=p.name)
 
 
-@app.post("/api/projects/{project_id}/retranscribe")
-async def retranscribe(project_id: str, request: Request):
-    options = None
-    try:
-        raw = await request.body()
-        if raw:
-            body = await request.json()
-            if isinstance(body, dict):
-                options = body.get("options") if isinstance(body.get("options"), dict) else body or None
-    except Exception:
-        options = None
+@app.post("/api/projects/{project_id}/retranscribe", status_code=202)
+def retranscribe(project_id: str, body: RetranscribeRequest | None = None):
+    options = body.options if body else None
     try:
         job = _store().retranscribe(project_id, options=options)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
-    return JSONResponse({"project_id": project_id, "job": job}, status_code=202)
+    return {"project_id": project_id, "job": job}
 
 
 @app.get("/api/jobs")
 def list_jobs():
-    return {"jobs": _store().jobs.list(), "now": time.time()}
+    return {"jobs": _job_dicts(_store().jobs.list()), "now": time.time()}
+
+
+def _job_dicts(jobs: list[dict]) -> list[dict]:
+    out = []
+    for j in jobs:
+        d = dict(j)
+        d["log_url"] = f"/api/jobs/{d['id']}/log"
+        out.append(d)
+    return out
 
 
 @app.get("/api/jobs/{job_id}")
@@ -264,7 +467,16 @@ def get_job(job_id: str):
     job = _store().jobs.get(job_id)
     if job is None:
         raise HTTPException(404, "unknown job")
+    job["log_url"] = f"/api/jobs/{job_id}/log"
     return job
+
+
+@app.get("/api/jobs/{job_id}/log")
+def get_job_log(job_id: str):
+    text = _store().job_log(job_id)
+    if text is None:
+        raise HTTPException(404, "unknown job")
+    return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
 
 
 @app.post("/api/jobs/{job_id}/cancel")

@@ -1,11 +1,14 @@
 """Workbench tests: DAWproject parser, project store, job queue and REST API."""
 from __future__ import annotations
 
+import io
 import json
 import sys
+import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -158,6 +161,12 @@ class ProjectParserTest(unittest.TestCase):
         self.assertAlmostEqual(beat_to_seconds(pts, 4), 2.0)
         self.assertAlmostEqual(beat_to_seconds(pts, 12), 4.0 + 4.0)
         self.assertAlmostEqual(beat_to_seconds(pts, 16), 12.0)
+        # linear tempo segments are integrated as integral(60/bpm): 60 -> 120 over 8 beats
+        lin = [{"beat": 0.0, "bpm": 60.0, "interpolation": "linear"},
+               {"beat": 8.0, "bpm": 120.0, "interpolation": "hold"}]
+        self.assertAlmostEqual(beat_to_seconds(lin, 8), 8 * 0.6931471805599453, places=6)
+        self.assertAlmostEqual(beat_to_seconds(lin, 4), 8 * 0.4054651081081644, places=6)
+        self.assertAlmostEqual(beat_to_seconds(lin, 12), 8 * 0.6931471805599453 + 2.0, places=6)
 
 
 class ProjectStoreTest(unittest.TestCase):
@@ -201,8 +210,23 @@ class ProjectStoreTest(unittest.TestCase):
         self.assertEqual(filtered["total"], 1)
         self.assertEqual(self.store.read_analysis(pid, "audit.json"), {"ok": True})
         self.assertEqual(self.store.analysis_files(pid)[0]["name"], "audit.json")
-        self.assertTrue(any(a["path"] == "report.md" for a in self.store.artifacts(pid) + [{"path": "report.md"}]))
         self.assertTrue(self.store.dawproject_path(pid).exists())
+        # recursive artifacts: analysis + nested files + report/log
+        sd = self.store.root / pid
+        (sd / "report.md").write_text("# report", encoding="utf-8")
+        (sd / "serum" / "samples").mkdir(parents=True, exist_ok=True)
+        (sd / "serum" / "samples" / "kick_p036.wav").write_bytes(b"RIFF0000")
+        (sd / "logs").mkdir(exist_ok=True)
+        (sd / "logs" / "abc.log").write_text("log line", encoding="utf-8")
+        paths = {a["path"]: a for a in self.store.artifacts(pid)}
+        self.assertIn("report.md", paths)
+        self.assertIn("analysis/audit.json", paths)
+        self.assertIn("serum/samples/kick_p036.wav", paths)
+        self.assertIn("logs/abc.log", paths)
+        self.assertEqual(paths["serum/samples/kick_p036.wav"]["kind"], "serum_sample")
+        self.assertEqual(paths["analysis/audit.json"]["kind"], "analysis")
+        self.assertNotIn("meta.json", paths)
+        self.assertTrue(self.store.sidecar_file(pid, "report.md").exists())
 
     def test_rejects_traversal_and_bad_archives(self):
         self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
@@ -225,7 +249,7 @@ class ProjectStoreTest(unittest.TestCase):
                   "print('[1/7] stems: x', flush=True)\n"
                   "shutil.copyfile(sys.argv[3], out / 'Song.dawproject')\n"
                   "print('[7/7] DAWproject', flush=True)\n")
-        self.store.jobs._command = lambda t: [sys.executable, "-c", script, str(self.store.root / t["project_id"]),
+        self.store.jobs._command = lambda t: [sys.executable, "-c", script, str(self.store.root / "_staging" / t["id"]),
                                               "ok" if t.get("title") != "Bad" else "fail", str(self.dp)]
         pid, job = self.store.create_from_path(self.wav, title="Good")
         done = self.store.jobs.wait_job(job["id"], timeout=15, poll=0.1)
@@ -247,12 +271,147 @@ class ProjectStoreTest(unittest.TestCase):
         # add a small helper through the client-compatible interface
         self.store.jobs._command = lambda t: [sys.executable, "-c",
                                               "import sys,shutil,pathlib; out=pathlib.Path(sys.argv[1]); out.mkdir(parents=True,exist_ok=True); shutil.copyfile(sys.argv[2], out/'Song.dawproject')",
-                                              str(self.store.root / t["project_id"]), str(self.dp)]
+                                              str(self.store.root / "_staging" / t["id"]), str(self.dp)]
         pid, job = self.store.create_from_path(self.wav, title="Fast")
         t0 = time.time()
         done = self.store.jobs.wait_job(job["id"], timeout=10, poll=0.1)
         self.assertEqual(done["status"], "done")
         self.assertLess(time.time() - t0, 8)
+
+
+    def test_track_note_edit_and_render_roundtrip(self):
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        res = self.store.update_track(pid, "tBass", {"volume": 0.6, "pan": 0.25, "name": "Bass"})
+        self.assertEqual(res["revision"], 1)
+        self.assertTrue(res["project"]["needs_render"])
+        bass = next(t for t in res["project"]["tracks"] if t["id"] == "tBass")
+        notes = [dict(n) for n in bass["notes"]]
+        for n in notes:
+            n.pop("id", None)
+        notes[0].update({"pitch": 41, "time": 4.0, "duration": 1.0, "velocity": 100})
+        res = self.store.set_notes(pid, "tBass", notes)
+        self.assertEqual(res["revision"], 2)
+        res = self.store.add_note(pid, "tBass", {"time": 8.0, "duration": 0.5, "pitch": 45, "velocity": 80})
+        self.assertEqual([n["pitch"] for n in res["track"]["notes"]], [41, 43, 45])
+        res = self.store.update_note(pid, "tBass", 2, {"pitch": 46})
+        self.assertEqual(res["note"]["pitch"], 46)
+        res = self.store.delete_note(pid, "tBass", 0)
+        self.assertEqual([n["pitch"] for n in res["track"]["notes"]], [43, 46])
+        # persistence via edits.json and revision monotonicity
+        self.assertEqual(res["revision"], 5)
+        self.assertEqual(self.store._edits(pid)["revision"], 5)
+        with self.assertRaises(ValueError):
+            self.store.set_notes(pid, "tBass", [{"time": 1, "duration": 0, "pitch": 40}])
+        with self.assertRaises(ValueError):
+            self.store.update_track(pid, "tBass", {"volume": 9})
+        with self.assertRaises(ValueError):
+            self.store.update_track(pid, "tBass", {"bogus": 1})
+        with self.assertRaises(KeyError):
+            self.store.update_note(pid, "tBass", 99, {"pitch": 40})
+        with self.assertRaises(ValueError):
+            self.store.set_notes(pid, "tMix", [])
+        # render subset rebuilds archive, MIDI and preview audio
+        old_zip = self.store.root / pid / "Song.dawproject"
+        zf_old = zipfile.ZipFile(old_zip)
+        old_prev = zf_old.read("audio/bass_preview.wav")
+        old_xml = zf_old.read("project.xml")
+        zf_old.close()
+        out = self.store.render(pid, targets=["dawproject", "preview", "midi"])
+        self.assertFalse(out["project"]["needs_render"])
+        self.assertIn("audio/bass_preview.wav", out["rebuilt"])
+        self.assertIn("midi/bass.mid", out["rebuilt"])
+        self.assertTrue(out["project"]["edited"])
+        fresh = parse_dawproject(old_zip, project_id=pid)
+        fb = next(t for t in fresh["tracks"] if t["id"] == "tBass")
+        self.assertEqual([n["pitch"] for n in fb["notes"]], [43, 46])
+        self.assertIn("bass", (self.store.root / pid / "midi" / "bass.mid").name)
+        with zipfile.ZipFile(old_zip) as zf:
+            self.assertNotEqual(zf.read("audio/bass_preview.wav"), old_prev)
+            self.assertNotEqual(zf.read("project.xml"), old_xml)
+        # re-render without edits is idempotent on model notes
+        out2 = self.store.render(pid, targets=["dawproject"])
+        self.assertFalse(out2["project"]["needs_render"])
+
+    def test_review_decisions_persist(self):
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        write_sidecar(self.store.root / pid)
+        rev = self.store.review(pid)
+        self.assertEqual([i["id"] for i in rev["items"]], ["r0", "r1"])
+        self.assertEqual(rev["items"][0]["decision"], "open")
+        res = self.store.review_decide(pid, [{"id": "r0", "decision": "accepted"},
+                                              {"id": "r1", "decision": "rejected"}])
+        self.assertEqual((res["accepted"], res["rejected"]), (1, 1))
+        rev2 = self.store.review(pid)
+        self.assertEqual([i["decision"] for i in rev2["items"]], ["accepted", "rejected"])
+        with self.assertRaises(ValueError):
+            self.store.review_decide(pid, [{"id": "r0", "decision": "maybe"}])
+        with self.assertRaises(KeyError):
+            self.store.review_decide(pid, [{"id": "r99", "decision": "accepted"}])
+
+    def test_pipeline_option_validation_and_command(self):
+        from drumscribe.workbench.store import normalize_options
+        self.assertEqual(normalize_options({"drums": False, "btc": False, "start_bar": 3}),
+                         {"drums": False, "btc": False, "start_bar": 3})
+        self.assertEqual(normalize_options({"no_btc": True}), {"btc": False})
+        for bad in ({"drums": "false"}, {"wat": 1}, {"start_bar": 0}, {"pan": 0.5}, {"sample_rate": 123}):
+            with self.assertRaises(ValueError):
+                normalize_options(bad)
+        jm = self.store.jobs
+        task = {"id": "t1", "project_id": "p", "source": "x.flac", "title": "T",
+                "options": {"drums": False, "game": False, "btc": False, "mvsep_drumsep": False,
+                            "start_bar": 3, "sample_rate": 48000, "audio_shift_ms": 20, "artist": "A"}}
+        cmd = jm._command(task)
+        for flag in ("--no-drums", "--no-game", "--no-btc", "--no-mvsep-drumsep"):
+            self.assertIn(flag, cmd)
+        self.assertIn("--start-bar", cmd)
+        self.assertEqual(cmd[cmd.index("--start-bar") + 1], "3")
+        self.assertEqual(cmd[cmd.index("--sample-rate") + 1], "48000")
+        self.assertEqual(cmd[cmd.index("--audio-shift-ms") + 1], "20.0")
+        self.assertEqual(cmd[cmd.index("--artist") + 1], "A")
+
+    def test_cancel_kills_child_process_tree(self):
+        child = self.root / "child.py"
+        grand = self.root / "grand.py"
+        marker = self.root / "late_marker.txt"
+        grand.write_text("import time, pathlib, sys\ntime.sleep(2.0)\npathlib.Path(sys.argv[1]).write_text('late')\n",
+                         encoding="utf-8")
+        child.write_text("import subprocess, sys, time\n"
+                         "subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]])\n"
+                         "print('[1/7] stems: running', flush=True)\n"
+                         "time.sleep(30)\n", encoding="utf-8")
+        self.store.jobs._command = lambda t: [sys.executable, str(child), str(grand), str(marker)]
+        pid, job = self.store.create_from_path(self.wav, title="CancelMe")
+        deadline = time.time() + 10
+        status = None
+        while time.time() < deadline:
+            status = self.store.jobs.get(job["id"])["status"]
+            if status == "running":
+                break
+            time.sleep(0.05)
+        self.assertEqual(status, "running")
+        time.sleep(0.4)
+        res = self.store.jobs.cancel(job["id"])
+        self.assertEqual(res["status"], "cancelled")
+        j = self.store.jobs.wait_job(job["id"], timeout=10, poll=0.1)
+        self.assertEqual(j["status"], "cancelled")
+        time.sleep(2.5)
+        self.assertFalse(marker.exists(), "grandchild process survived job cancellation")
+
+    def test_read_only_and_artifact_endpoint_paths(self):
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        write_sidecar(self.store.root / pid)
+        sd = self.store.root / pid
+        (sd / "report.md").write_text("# Report\n", encoding="utf-8")
+        self.assertTrue(self.store.sidecar_file(pid, "report.md").exists())
+        self.assertTrue(self.store.sidecar_file(pid, "analysis/audit.json").exists())
+        for bad in ("meta.json", "Song.dawproject", "source.flac", "edits.json", "../x"):
+            with self.assertRaises(KeyError):
+                self.store.sidecar_file(pid, bad)
+        with self.assertRaises(KeyError):
+            self.store.audio_entry(pid, "project.xml")
 
 
 class WorkbenchApiTest(unittest.TestCase):
@@ -307,18 +466,100 @@ class WorkbenchApiTest(unittest.TestCase):
         self.assertEqual(self.c.get("/index.html").status_code, 200)
         self.assertIn("drumscribe 工作台", self.c.get("/").text)
 
+    def test_edit_render_and_review_decision_api(self):
+        r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
+        pid = r.json()["project_id"]
+        write_sidecar(self.store.root / pid)
+        # track patch
+        r = self.c.patch(f"/api/projects/{pid}/tracks/tBass", json={"volume": 0.5, "pan": 0.4, "mute": False, "name": "Bass"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["revision"], 1)
+        self.assertTrue(r.json()["needs_render"])
+        # notes replace / add / patch / delete
+        notes = self.c.get(f"/api/projects/{pid}").json()["tracks"]
+        bass = next(t for t in notes if t["id"] == "tBass")
+        clean = [{k: v for k, v in n.items() if k != "id"} for n in bass["notes"]]
+        clean[0]["pitch"] = 41
+        r = self.c.put(f"/api/projects/{pid}/tracks/tBass/notes", json={"notes": clean})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["track"]["notes"][0]["pitch"], 41)
+        r = self.c.post(f"/api/projects/{pid}/tracks/tBass/notes", json={"time": 9.0, "duration": 0.5, "pitch": 47})
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["index"], 2)
+        r = self.c.patch(f"/api/projects/{pid}/tracks/tBass/notes/2", json={"velocity": 77})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["note"]["velocity"], 77.0)
+        r = self.c.delete(f"/api/projects/{pid}/tracks/tBass/notes/0")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(r.json()["track"]["notes"]), 2)
+        # invalid payloads
+        self.assertEqual(self.c.patch(f"/api/projects/{pid}/tracks/tBass", json={"volume": 3}).status_code, 422)
+        self.assertEqual(self.c.patch(f"/api/projects/{pid}/tracks/nope", json={"volume": 0.5}).status_code, 404)
+        self.assertEqual(self.c.put(f"/api/projects/{pid}/tracks/tMix/notes", json={"notes": []}).status_code, 400)
+        self.assertEqual(self.c.patch(f"/api/projects/{pid}/tracks/tBass/notes/99", json={"pitch": 40}).status_code, 404)
+        # review decisions
+        rev = self.c.get(f"/api/projects/{pid}/review").json()
+        self.assertEqual(rev["items"][0]["id"], "r0")
+        r = self.c.post(f"/api/projects/{pid}/review/decisions", json={"decisions": [{"id": "r0", "decision": "accepted"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["accepted"], 1)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/review").json()["items"][0]["decision"], "accepted")
+        self.assertEqual(self.c.post(f"/api/projects/{pid}/review/decisions",
+                                     json={"decisions": [{"id": "r0", "decision": "bad"}]}).status_code, 422)
+        # render subset
+        r = self.c.post(f"/api/projects/{pid}/render", json={"targets": ["dawproject", "preview", "midi"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        out = r.json()
+        self.assertFalse(out["project"]["needs_render"])
+        self.assertIn("Song.dawproject", out["rebuilt"])
+        # full project model after render still reflects the edits
+        proj = self.c.get(f"/api/projects/{pid}").json()
+        self.assertEqual(proj["revision"], 5)
+        # artifacts + file/markdown endpoints
+        sd = self.store.root / pid
+        (sd / "report.md").write_text("# Report\n\nhello", encoding="utf-8")
+        (sd / "analysis" / "notes.md").write_text("# Notes\nmarkdown body", encoding="utf-8")
+        md = self.c.get(f"/api/projects/{pid}/analysis/notes.md")
+        self.assertEqual(md.status_code, 200)
+        self.assertIn("text/markdown", md.headers["content-type"])
+        self.assertIn("markdown body", md.text)
+        files = self.c.get(f"/api/projects/{pid}/artifacts").json()["artifacts"]
+        self.assertTrue(any(a["path"] == "midi/bass.mid" for a in files))
+        self.assertTrue(any(a["path"] == "report.md" for a in files))
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/file/report.md").status_code, 200)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/file/meta.json").status_code, 404)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/file/Song.dawproject").status_code, 404)
+        # malformed archive rejected as 400, empty project rejected
+        bad = io.BytesIO()
+        with zipfile.ZipFile(bad, "w") as z:
+            z.writestr("project.xml", "<Project><broken")
+        r = self.c.post("/api/projects/import?filename=bad.dawproject", content=bad.getvalue())
+        self.assertEqual(r.status_code, 400)
+        empty = io.BytesIO()
+        with zipfile.ZipFile(empty, "w") as z:
+            z.writestr("project.xml", "<Project version='1.0'><Structure/><Arrangement/></Project>")
+        r = self.c.post("/api/projects/import?filename=empty.dawproject", content=empty.getvalue())
+        self.assertEqual(r.status_code, 400)
+
+    def test_read_only_guard_blocks_writes(self):
+        with mock.patch.dict(os.environ, {"DRUMSCRIBE_READ_ONLY": "1"}):
+            self.assertEqual(self.c.get("/api/health").json()["read_only"], True)
+            self.assertEqual(self.c.post("/api/projects", json={"audio_path": str(self.wav)}).status_code, 403)
+            self.assertEqual(self.c.post("/api/projects/upload?filename=x.flac", content=b"x").status_code, 403)
+            self.assertEqual(self.c.post("/api/projects/nope/render", json={}).status_code, 403)
+
     def test_upload_validation_and_job_lifecycle(self):
         # bad extension rejected before any job starts
         r = self.c.post("/api/projects/upload?filename=notes.txt", content=b"abc")
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(self.c.post("/api/projects", json={}).status_code, 400)
+        self.assertEqual(self.c.post("/api/projects", json={}).status_code, 422)
         self.assertEqual(self.c.post("/api/projects", json={"audio_path": str(self.root / "missing.flac")}).status_code, 400)
         # upload a fake flac but intercept the job command so no heavy transcription runs
         script = ("import sys, shutil, pathlib\n"
                   "out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)\n"
                   "print('[1/7] stems: upload', flush=True)\n"
                   "shutil.copyfile(sys.argv[2], out / 'Song.dawproject')\n")
-        self.store.jobs._command = lambda t: [sys.executable, "-c", script, str(self.store.root / t["project_id"]), str(self.dp)]
+        self.store.jobs._command = lambda t: [sys.executable, "-c", script, str(self.store.root / "_staging" / t["id"]), str(self.dp)]
         r = self.c.post("/api/projects/upload?filename=UPLOAD.flac&title=上传歌曲", content=b"fakeflac")
         self.assertEqual(r.status_code, 202)
         job = r.json()["job"]

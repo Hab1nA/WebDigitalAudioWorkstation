@@ -7,6 +7,7 @@ pipeline (`python -m drumscribe.transcribe`) as a subprocess for new songs.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -39,7 +40,7 @@ def slug(value: str, limit: int = 60) -> str:
 
 def _atomic_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(path.name + "." + uuid.uuid4().hex[:8] + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(path)
 
@@ -49,6 +50,100 @@ def _read_json(path: Path, default=None):
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+BOOL_OPTIONS = ("drums", "bass", "vocals", "chords", "serum", "active", "pdf", "sections",
+                "game", "mvsep_drumsep", "reuse_game", "btc")
+PIPELINE_OPTIONS = {
+    "drums": {"type": "boolean", "default": True, "cli": "--no-drums"},
+    "bass": {"type": "boolean", "default": True, "cli": "--no-bass"},
+    "vocals": {"type": "boolean", "default": True, "cli": "--no-vocals"},
+    "chords": {"type": "boolean", "default": True, "cli": "--no-chords"},
+    "serum": {"type": "boolean", "default": True, "cli": "--no-serum"},
+    "active": {"type": "boolean", "default": True, "cli": "--no-active"},
+    "pdf": {"type": "boolean", "default": True, "cli": "--no-pdf"},
+    "sections": {"type": "boolean", "default": True, "cli": "--no-sections"},
+    "game": {"type": "boolean", "default": True, "cli": "--no-game", "description": "GAME vocal model; false uses SwiftF0"},
+    "mvsep_drumsep": {"type": "boolean", "default": True, "cli": "--no-mvsep-drumsep"},
+    "reuse_game": {"type": "boolean", "default": False, "cli": "--reuse-game"},
+    "btc": {"type": "boolean", "default": True, "cli": "--no-btc", "description": "BTC chords; false uses chroma backend"},
+    "start_bar": {"type": "integer", "min": 1, "max": 64, "default": 5, "cli": "--start-bar"},
+    "audio_shift_ms": {"type": "number", "default": 0, "cli": "--audio-shift-ms"},
+    "sample_rate": {"type": "integer", "min": 0, "max": 192000, "default": 44100, "cli": "--sample-rate"},
+    "artist": {"type": "string", "maxLength": 200, "default": "", "cli": "--artist"},
+}
+
+
+def normalize_options(options: dict | None) -> dict:
+    """Validate and normalize pipeline options; unknown keys or wrong types are rejected."""
+    if options is None:
+        return {}
+    if not isinstance(options, dict):
+        raise ValueError("options must be a JSON object")
+    unknown = sorted(set(options) - set(PIPELINE_OPTIONS) - {"no_btc", "reference_source"})
+    if unknown:
+        raise ValueError(f"unknown option(s): {', '.join(unknown)}")
+    out: dict = {}
+    for key in BOOL_OPTIONS:
+        if key in options:
+            if not isinstance(options[key], bool):
+                raise ValueError(f"option '{key}' must be a boolean")
+            out[key] = options[key]
+    if "no_btc" in options:
+        if not isinstance(options["no_btc"], bool):
+            raise ValueError("option 'no_btc' must be a boolean")
+        if "btc" in out and out["btc"] == options["no_btc"]:
+            raise ValueError("options 'btc' and 'no_btc' conflict")
+        out["btc"] = not options["no_btc"]
+    if "start_bar" in options:
+        v = options["start_bar"]
+        if isinstance(v, bool) or not isinstance(v, int) or not (1 <= v <= 64):
+            raise ValueError("option 'start_bar' must be an integer 1..64")
+        out["start_bar"] = v
+    if "audio_shift_ms" in options:
+        v = options["audio_shift_ms"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not np.isfinite(v) or abs(float(v)) > 5000:
+            raise ValueError("option 'audio_shift_ms' must be a number within ±5000 ms")
+        out["audio_shift_ms"] = float(v)
+    if "sample_rate" in options:
+        v = options["sample_rate"]
+        if isinstance(v, bool) or not isinstance(v, int) or v != 0 and not (8000 <= v <= 192000):
+            raise ValueError("option 'sample_rate' must be 0 or 8000..192000")
+        out["sample_rate"] = v
+    if "artist" in options:
+        v = options["artist"]
+        if not isinstance(v, str) or len(v) > 200:
+            raise ValueError("option 'artist' must be a string (max 200 chars)")
+        out["artist"] = v
+    if "reference_source" in options:
+        v = options["reference_source"]
+        if not isinstance(v, str) or not Path(v).exists():
+            raise ValueError("option 'reference_source' must be an existing path")
+        out["reference_source"] = v
+    return out
+
+
+from .edit_ops import EditMixin  # noqa: E402
+
+
+class ProjectBusyError(RuntimeError):
+    """Raised when a transcription job is running for a project and a mutation/render is attempted."""
+
+
+def _terminate_process(proc: subprocess.Popen | None) -> None:
+    if proc is None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=15)
+        else:
+            import signal
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except Exception:  # noqa: BLE001
+        try:
+            proc.terminate()
+        except OSError:
+            pass
 
 
 class JobManager:
@@ -105,33 +200,59 @@ class JobManager:
                 self._save()
             self._run(task)
 
+    def _stage_dir(self, task: dict) -> Path:
+        return self.root / "_staging" / task["id"]
+
     def _command(self, task: dict) -> list[str]:
+        stage = self._stage_dir(task)
         cmd = [sys.executable, "-u", "-m", "drumscribe.transcribe", str(task["source"]),
-               "--out", str(self.root / task["project_id"]), "--title", task.get("title") or task["project_id"]]
+               "--out", str(stage), "--title", task.get("title") or task["project_id"]]
         opts = task.get("options") or {}
         for key, flag in (("drums", "--no-drums"), ("bass", "--no-bass"), ("vocals", "--no-vocals"),
                           ("chords", "--no-chords"), ("serum", "--no-serum"), ("active", "--no-active"),
-                          ("pdf", "--no-pdf"), ("sections", "--no-sections"), ("game", "--no-game")):
+                          ("pdf", "--no-pdf"), ("sections", "--no-sections"), ("game", "--no-game"),
+                          ("mvsep_drumsep", "--no-mvsep-drumsep")):
             if key in opts and opts[key] is False:
                 cmd.append(flag)
-        if opts.get("reuse_game"):
+        if opts.get("reuse_game") is True:
             cmd.append("--reuse-game")
-        if opts.get("no_btc"):
+        if opts.get("btc") is False or opts.get("no_btc") is True:
             cmd.append("--no-btc")
+        if "start_bar" in opts:
+            cmd += ["--start-bar", str(int(opts["start_bar"]))]
+        if "sample_rate" in opts:
+            cmd += ["--sample-rate", str(int(opts["sample_rate"]))]
+        if opts.get("audio_shift_ms"):
+            cmd += ["--audio-shift-ms", str(float(opts["audio_shift_ms"]))]
+        if opts.get("artist"):
+            cmd += ["--artist", str(opts["artist"])]
+        if opts.get("reference_source"):
+            cmd += ["--reference-source", str(opts["reference_source"])]
         return cmd
 
     def _run(self, task: dict) -> None:
         project_dir = self.root / task["project_id"]
         project_dir.mkdir(parents=True, exist_ok=True)
-        log_path = project_dir / "job.log"
+        logs_dir = project_dir / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        log_path = logs_dir / f"{task['id']}.log"
+        task["log_path"] = f"logs/{task['id']}.log"
+        latest_path = project_dir / "job.log"
+        stage = self._stage_dir(task)
+        shutil.rmtree(stage, ignore_errors=True)
         env = dict(os.environ)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         env["UV_OFFLINE"] = env.get("UV_OFFLINE", "1")
+        popen_kw = {}
+        if os.name == "nt":
+            popen_kw["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            popen_kw["start_new_session"] = True
         try:
             proc = subprocess.Popen(self._command(task), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="replace", bufsize=1,
-                                    cwd=str(core_paths.CHECKOUT), env=env)
+                                    cwd=str(core_paths.CHECKOUT), env=env, **popen_kw)
         except OSError as exc:
             with self._lock:
                 task.update(status="failed", finished=time.time(), error=f"无法启动扒谱程序：{exc}")
@@ -139,16 +260,20 @@ class JobManager:
             return
         with self._lock:
             self._procs[task["id"]] = proc
+            if task.get("cancel"):
+                _terminate_process(proc)
         lines: list[str] = []
         last_save = 0.0
         try:
-            with log_path.open("w", encoding="utf-8") as logf:
+            with log_path.open("w", encoding="utf-8") as logf, latest_path.open("w", encoding="utf-8") as latest:
                 for raw in proc.stdout:
                     line = raw.rstrip("\r\n").split("\r")[-1].rstrip()
                     if not line:
                         continue
                     logf.write(line + "\n")
                     logf.flush()
+                    latest.write(line + "\n")
+                    latest.flush()
                     lines.append(line)
                     if len(lines) > 400:
                         lines = lines[-400:]
@@ -166,47 +291,62 @@ class JobManager:
             except OSError:
                 pass
         except Exception as exc:  # noqa: BLE001
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            _terminate_process(proc)
             with self._lock:
                 self._procs.pop(task["id"], None)
                 task.update(status="failed", finished=time.time(), error=f"任务异常：{exc}", log_tail=lines[-40:])
                 self._save()
+            shutil.rmtree(stage, ignore_errors=True)
             return
         with self._lock:
             self._procs.pop(task["id"], None)
             if task.get("cancel"):
                 task.update(status="cancelled", finished=time.time(), log_tail=lines[-40:])
-            elif code == 0 and self._has_dawproject(task["project_id"]):
-                task.update(status="done", finished=time.time(), progress=1.0, log_tail=lines[-40:], error=None)
+            elif code == 0 and any(stage.glob("*.dawproject")):
+                try:
+                    self._commit_staging(project_dir, stage)
+                    task.update(status="done", finished=time.time(), progress=1.0, log_tail=lines[-40:], error=None)
+                except Exception as exc:  # noqa: BLE001
+                    task.update(status="failed", finished=time.time(),
+                                error=f"提交结果失败：{type(exc).__name__}: {exc}"[:500], log_tail=lines[-40:])
             else:
                 err = next((x for x in reversed(lines) if "Error" in x or "Traceback" in x), "")
                 if not err and lines:
                     err = lines[-1]
                 task.update(status="failed", finished=time.time(), error=f"exit {code}: {err}"[:500],
                             log_tail=lines[-40:])
+            if task.get("status") != "done":
+                shutil.rmtree(stage, ignore_errors=True)
             self._save()
             self._wake.notify_all()
 
-    def _has_dawproject(self, project_id: str) -> bool:
-        d = self.root / project_id
-        return d.is_dir() and any(d.glob("*.dawproject"))
+    def _commit_staging(self, project_dir: Path, stage: Path) -> None:
+        """Replace generated outputs: clear old outputs, move staged results in."""
+        keep = {"meta.json", "logs", "job.log"}
+        for p in list(project_dir.iterdir()):
+            if p.name in keep or p.name.startswith("source."):
+                continue
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                p.unlink(missing_ok=True)
+        for p in sorted(stage.iterdir()):
+            dst = project_dir / p.name
+            if dst.exists():
+                if dst.is_dir():
+                    shutil.rmtree(dst, ignore_errors=True)
+                else:
+                    dst.unlink(missing_ok=True)
+            shutil.move(str(p), str(dst))
+        shutil.rmtree(stage, ignore_errors=True)
 
     def submit(self, project_id: str, title: str, source: Path | str, *, options: dict | None = None) -> dict:
         self.load()
-        json_opts = {k: bool(options.get(k, True)) for k in ("drums", "bass", "vocals", "chords", "serum",
-                                                              "active", "pdf", "sections", "game")
-                     if isinstance(options, dict) and k in options}
-        if isinstance(options, dict):
-            for k in ("reuse_game", "no_btc"):
-                if options.get(k):
-                    json_opts[k] = True
+        json_opts = normalize_options(options)
         with self._lock:
             for t in self._jobs:
                 if t.get("project_id") == project_id and t.get("status") in _ACTIVE:
-                    raise ValueError(f"项目 {project_id} 已有任务在运行")
+                    raise ProjectBusyError(f"项目 {project_id} 已有任务在运行")
             task = {
                 "id": uuid.uuid4().hex[:10],
                 "project_id": project_id,
@@ -266,12 +406,11 @@ class JobManager:
                 return None
             if t["status"] == "queued":
                 t.update(status="cancelled", finished=time.time())
-            elif t["status"] == "running" and job_id in self._procs:
+            elif t["status"] == "running":
                 t["cancel"] = True
-                try:
-                    self._procs[job_id].terminate()
-                except OSError:
-                    pass
+                t["status"] = "cancelled"
+                t["finished"] = time.time()
+                _terminate_process(self._procs.get(job_id))
             self._save()
             return dict(t)
 
@@ -279,14 +418,11 @@ class JobManager:
         with self._lock:
             self._stopping = True
             for p in self._procs.values():
-                try:
-                    p.terminate()
-                except OSError:
-                    pass
+                _terminate_process(p)
             self._wake.notify_all()
 
 
-class ProjectStore:
+class ProjectStore(EditMixin):
     def __init__(self, root: Path | None = None):
         self.root = Path(root or os.environ.get("DRUMSCRIBE_PROJECTS")
                          or (core_paths.CHECKOUT / "projects")).expanduser().resolve()
@@ -316,16 +452,18 @@ class ProjectStore:
         found = sorted(d.glob("*.dawproject"))
         return found[0] if found else None
 
-    def _new_id(self, hint: str) -> str:
+    def _new_project_dir(self, hint: str) -> Path:
+        """Atomically create a fresh project directory and return it (no concurrent overwrite race)."""
         base = slug(hint)
         with self._lock:
-            if not (self.root / base).exists():
-                return base
-            for i in range(2, 1000):
-                cand = f"{base}-{i}"
-                if not (self.root / cand).exists():
-                    return cand
-        return f"{base}-{uuid.uuid4().hex[:4]}"
+            for cand in [base] + [f"{base}-{i}" for i in range(2, 1000)] + [f"{base}-{uuid.uuid4().hex[:4]}"]:
+                d = self.root / cand
+                try:
+                    d.mkdir()
+                    return d
+                except FileExistsError:
+                    continue
+        raise RuntimeError("无法创建项目目录")
 
     def _meta(self, project_id: str) -> dict:
         try:
@@ -339,7 +477,83 @@ class ProjectStore:
         except KeyError:
             pass
 
-    # ------------------------------------------------------------ reading
+    # ------------------------------------------------------------ edits + reading
+    def _edits(self, project_id: str) -> dict:
+        try:
+            d = self.project_dir(project_id)
+        except KeyError:
+            return {"revision": 0, "tracks": {}, "notes": {}}
+        data = _read_json(d / "edits.json", None)
+        if not isinstance(data, dict):
+            data = {}
+        return {"revision": int(data.get("revision") or 0),
+                "tracks": data.get("tracks") if isinstance(data.get("tracks"), dict) else {},
+                "notes": data.get("notes") if isinstance(data.get("notes"), dict) else {},
+                "updated": data.get("updated")}
+
+    def _render_state(self, project_id: str) -> dict:
+        try:
+            d = self.project_dir(project_id)
+        except KeyError:
+            return {}
+        data = _read_json(d / "render_state.json", {})
+        return data if isinstance(data, dict) else {}
+
+    def _active_job(self, project_id: str) -> dict | None:
+        job = self.jobs.latest_for_project(project_id)
+        return job if job and job.get("status") in _ACTIVE else None
+
+    def _check_editable(self, project_id: str) -> None:
+        self.project_dir(project_id)
+        if self.dawproject_path(project_id) is None:
+            raise ValueError("项目还没有生成 .dawproject")
+        busy = self._active_job(project_id)
+        if busy:
+            raise ProjectBusyError(f"项目 {project_id} 正在运行任务 {busy.get('id')}，完成后再修改")
+
+    def _apply_edits(self, project_id: str, model: dict, edits: dict) -> dict:
+        model = copy.deepcopy(model)
+        _role_names = {"drums": "drums", "bass": "bass", "lead vocal": "vocal", "vocal": "vocal",
+                       "vocals": "vocal", "chords": "chords"}
+        for tr in model.get("tracks") or []:
+            tid = tr.get("id")
+            if tr.get("kind") == "notes":
+                tr["role"] = _role_names.get(str(tr.get("name") or "").strip().lower())
+            ov = (edits.get("tracks") or {}).get(tid)
+            if isinstance(ov, dict):
+                for key in ("name", "volume", "pan", "mute", "color"):
+                    if key in ov:
+                        tr[key] = ov[key]
+            if tid in (edits.get("notes") or {}):
+                notes = copy.deepcopy(edits["notes"][tid])
+                tr["notes"] = notes
+                for c in tr.get("clips") or []:
+                    c["note_count"] = len(notes)
+            for i, n in enumerate(tr.get("notes") or []):
+                n["id"] = f"{tid}:{i}"
+        end_beats = 0.0
+        for tr in model.get("tracks") or []:
+            if tr.get("kind") == "audio":
+                for c in tr.get("clips") or []:
+                    end_beats = max(end_beats, float(c.get("start_beat") or 0) + float(c.get("duration_beats") or 0))
+            else:
+                for n in tr.get("notes") or []:
+                    end_beats = max(end_beats, float(n["time"]) + float(n["duration"]))
+                for c in tr.get("clips") or []:
+                    end_beats = max(end_beats, float(c.get("start_beat") or 0) + float(c.get("duration_beats") or 0))
+        if edits.get("notes") or edits.get("tracks"):
+            model["total_beats"] = round(max(0.25, end_beats), 6)
+            model["duration_seconds"] = round(beat_to_seconds(model.get("tempo_points") or [], model["total_beats"]), 3)
+        rev = int(edits.get("revision") or 0)
+        rs = self._render_state(project_id)
+        rendered_rev = int(rs.get("revision") or 0)
+        model["revision"] = rev
+        model["edited"] = bool(edits.get("tracks") or edits.get("notes"))
+        model["needs_render"] = bool(model["edited"] and rev > rendered_rev)
+        model["render_state"] = rs
+        model["stale"] = (rs.get("stale") or []) if rev <= rendered_rev else ["dawproject", "preview", "midi", "musicxml", "pdf"]
+        return model
+
     def load(self, project_id: str, *, fresh: bool = False) -> dict:
         path = self.dawproject_path(project_id)
         if path is None:
@@ -351,7 +565,8 @@ class ProjectStore:
             if model is None:
                 model = parse_dawproject(path, project_id=project_id)
                 self._cache[key] = model
-            model = {**model}
+        edits = self._edits(project_id)
+        model = self._apply_edits(project_id, model, edits)
         d = path.parent
         model["has_sidecars"] = (d / "analysis").is_dir() or (d / "report.md").exists()
         model["analysis_files"] = self.analysis_files(project_id)
@@ -392,11 +607,14 @@ class ProjectStore:
             "total_beats": model.get("total_beats"),
             "bpm": model["tempo_points"][0]["bpm"] if model.get("tempo_points") else None,
             "tracks": len(tracks),
+            "visible_tracks": sum(1 for t in tracks if not (t["kind"] == "audio" and t.get("is_preview"))),
             "notes": sum(len(t.get("notes") or []) for t in tracks),
             "audio_tracks": sum(1 for t in tracks if t["kind"] == "audio" and not t.get("is_preview")),
             "midi_tracks": sum(1 for t in tracks if t["kind"] == "notes"),
             "has_analysis": bool(model.get("analysis_files")),
-            "updated": st.st_mtime,
+            "revision": model.get("revision", 0),
+            "needs_render": model.get("needs_render", False),
+            "updated": max(st.st_mtime, float(self._edits(project_id).get("updated") or 0)),
         }
 
     def list_projects(self) -> list[dict]:
@@ -425,14 +643,18 @@ class ProjectStore:
         src = Path(audio_path).expanduser()
         if not src.exists():
             raise FileNotFoundError(str(src))
+        opts = normalize_options(options)
         src = src.resolve()
         title = title or (src.stem if src.is_file() else src.name)
-        pid = self._new_id(title)
-        d = self.root / pid
-        d.mkdir(parents=True, exist_ok=True)
+        d = self._new_project_dir(title)
+        pid = d.name
         self._write_meta(pid, {"id": pid, "title": title, "created": time.time(),
-                               "source": {"kind": "path", "path": str(src)}, "options": options or {}})
-        job = self.jobs.submit(pid, title, src, options=options)
+                               "source": {"kind": "path", "path": str(src)}, "options": opts})
+        try:
+            job = self.jobs.submit(pid, title, src, options=opts)
+        except Exception:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
         return pid, job
 
     def create_from_upload(self, filename: str, data: bytes, title: str | None = None,
@@ -441,40 +663,53 @@ class ProjectStore:
         ext = Path(name).suffix.lower()
         if ext not in AUDIO_EXT:
             raise ValueError(f"不支持的音频格式：{ext or '(无扩展名)'}，支持 {', '.join(AUDIO_EXT)}")
+        opts = normalize_options(options)
         title = title or Path(name).stem
-        pid = self._new_id(title)
-        d = self.root / pid
-        d.mkdir(parents=True, exist_ok=True)
+        d = self._new_project_dir(title)
+        pid = d.name
         src = d / f"source{ext}"
         src.write_bytes(data)
         self._write_meta(pid, {"id": pid, "title": title, "created": time.time(),
                                "source": {"kind": "upload", "path": str(src), "original_name": name},
-                               "options": options or {}})
-        job = self.jobs.submit(pid, title, src, options=options)
+                               "options": opts})
+        try:
+            job = self.jobs.submit(pid, title, src, options=opts)
+        except Exception:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
         return pid, job
 
     def import_dawproject(self, filename: str, data: bytes, title: str | None = None) -> dict:
-        name = Path(filename or "project.dawproject").name
+        name = _BAD_NAME.sub("_", Path(filename or "project.dawproject").name)
         if not name.lower().endswith(".dawproject"):
             name += ".dawproject"
         if len(data) < 22 or data[:2] != b"PK":
             raise ValueError("不是有效的 DAWproject（ZIP）文件")
-        pid = self._new_id(title or Path(name).stem)
-        d = self.root / pid
-        d.mkdir(parents=True, exist_ok=True)
+        if len(data) > 2 * 1024 * 1024 * 1024:
+            raise ValueError("DAWproject 文件过大（上限 2 GB）")
+        d = self._new_project_dir(title or Path(name).stem)
+        pid = d.name
         tmp = d / (name + ".tmp")
         tmp.write_bytes(data)
         try:
             with zipfile.ZipFile(tmp) as z:
-                if "project.xml" not in z.namelist():
+                infos = z.infolist()
+                if "project.xml" not in {i.filename for i in infos}:
                     raise ValueError("DAWproject 缺少 project.xml")
+                if any(i.filename == "project.xml" and i.file_size > 32 * 1024 * 1024 for i in infos):
+                    raise ValueError("project.xml 过大")
+                if sum(i.file_size for i in infos) > 6 * 1024 * 1024 * 1024:
+                    raise ValueError("DAWproject 解压后过大（上限 6 GB）")
+                if any(i.file_size > 2 * 1024 * 1024 * 1024 for i in infos):
+                    raise ValueError("DAWproject 内单个条目过大")
             target = d / name
             tmp.replace(target)
             model = parse_dawproject(target, project_id=pid)
+            if not model.get("tracks"):
+                raise ValueError("DAWproject 没有可显示的轨道")
             meta = {"id": pid, "title": title or model.get("title") or Path(name).stem,
                     "created": time.time(), "source": {"kind": "import", "original_name": name}}
             _atomic_json(d / "meta.json", meta)
-            # re-parse with final id
             with self._lock:
                 self._cache.clear()
             return self.load(pid, fresh=True)
@@ -490,7 +725,8 @@ class ProjectStore:
         if not src or not Path(src).exists():
             raise ValueError("这个项目没有可用的原始音频路径，无法重新扒谱；请新建任务")
         title = meta.get("title") or project_id
-        return self.jobs.submit(project_id, title, src, options=options or meta.get("options") or {})
+        opts = normalize_options(options if options is not None else (meta.get("options") or {}))
+        return self.jobs.submit(project_id, title, src, options=opts)
 
     # ------------------------------------------------------------ audio + peaks + sidecars
     def _dawproject_zip(self, project_id: str) -> tuple[Path, zipfile.ZipFile]:
@@ -501,13 +737,17 @@ class ProjectStore:
 
     def audio_entry(self, project_id: str, rel: str) -> tuple[Path, str]:
         rel = str(rel).replace("\\", "/").lstrip("/")
-        if ".." in rel.split("/") or not rel:
+        if ".." in rel.split("/") or not rel or not rel.lower().endswith(AUDIO_EXT):
+            raise KeyError(rel)
+        if not rel.lower().startswith("audio/"):
             raise KeyError(rel)
         path, zf = self._dawproject_zip(project_id)
         with zf:
             names = set(zf.namelist())
             if rel not in names:
                 raise KeyError(rel)
+            if zf.getinfo(rel).file_size > 1024 * 1024 * 1024:
+                raise ValueError("audio entry too large")
             st = path.stat()
             cache_dir = path.parent / ".cache" / "audio"
             cache_dir.mkdir(parents=True, exist_ok=True)
@@ -519,8 +759,9 @@ class ProjectStore:
                     shutil.copyfileobj(fi, fo, 4 << 20)
                 tmp.replace(out)
         ext = out.suffix.lower()
-        media = {".wav": "audio/wav", ".flac": "audio/flac", ".mp3": "audio/mpeg",
-                 ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".aif": "audio/aiff", ".aiff": "audio/aiff"}.get(ext, "application/octet-stream")
+        media = {".wav": "audio/wav", ".flac": "audio/flac", ".mp3": "audio/mpeg", ".aac": "audio/aac",
+                 ".ogg": "audio/ogg", ".opus": "audio/ogg", ".m4a": "audio/mp4", ".aif": "audio/aiff",
+                 ".aiff": "audio/aiff"}.get(ext, "application/octet-stream")
         return out, media
 
     def peaks(self, project_id: str, rel: str, columns: int = 1200) -> dict:
@@ -539,6 +780,11 @@ class ProjectStore:
             mono = y.mean(axis=1) if y.shape[1] > 1 else y[:, 0]
         except Exception:
             mono = None
+            try:
+                import librosa
+                mono, sr = librosa.load(str(audio_path), sr=None, mono=True)
+            except Exception:
+                mono = None
         if mono is None or len(mono) == 0:
             data = {"peaks": [], "columns": 0, "duration": 0.0}
         else:
@@ -586,57 +832,66 @@ class ProjectStore:
             return _read_json(p, None)
         return {"text": p.read_text(encoding="utf-8")}
 
-    def review(self, project_id: str, part: str = "", kind: str = "", severity: str = "",
-               limit: int = 500) -> dict:
-        data = _read_json(self.project_dir(project_id) / "analysis" / "review_queue.json", {}) or {}
-        items = data.get("items") or []
-        summary = data.get("summary") or {}
-        model = None
-        try:
-            model = self.load(project_id)
-        except Exception:
-            pass
-        # translate raw audio seconds to project seconds when a reference clip is present
-        base_sec = 0.0
-        if model:
-            for t in model["tracks"]:
-                if t["kind"] == "audio" and not t.get("is_preview") and t["clips"]:
-                    base_sec = beat_to_seconds(model["tempo_points"], float(t["clips"][0]["start_beat"]))
-                    break
-        out = []
-        for it in items:
-            if part and it.get("part") != part:
-                continue
-            if kind and it.get("kind") != kind:
-                continue
-            if severity and it.get("severity") != severity:
-                continue
-            item = dict(it)
-            if isinstance(item.get("time_s"), (int, float)):
-                item["project_time_s"] = round(base_sec + float(item["time_s"]), 3)
-            out.append(item)
-        total = len(out)
-        if limit and len(out) > limit:
-            out = out[:limit]
-        return {"summary": summary, "total": total, "items": out}
+    def job_log(self, job_id: str) -> str | None:
+        j = self.jobs.get(job_id)
+        if j is None:
+            return None
+        d = self.root / str(j.get("project_id") or "")
+        rel = j.get("log_path")
+        if rel:
+            p = d / rel
+            if p.is_file():
+                return p.read_text(encoding="utf-8", errors="replace")
+        p = d / "job.log"
+        if p.is_file():
+            return p.read_text(encoding="utf-8", errors="replace")
+        return "\n".join(j.get("log_tail") or [])
 
     def artifacts(self, project_id: str) -> list[dict]:
         try:
             d = self.project_dir(project_id)
         except KeyError:
             return []
-        out = []
-        for sub in ("midi", "scores", "serum"):
-            p = d / sub
-            if p.is_dir():
-                for f in sorted(p.iterdir()):
-                    if f.is_file():
-                        out.append({"kind": sub, "name": f.name, "path": f"{sub}/{f.name}", "size": f.stat().st_size})
-        for name in ("report.md", "job.log"):
-            p = d / name
-            if p.is_file():
-                out.append({"kind": "report" if name.endswith(".md") else "log", "name": name, "path": name,
-                            "size": p.stat().st_size})
+        out: list[dict] = []
+        for p in sorted(d.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(d).as_posix()
+            parts = rel.split("/")
+            if any(x.startswith(".") for x in parts) or parts[0] in ("_incoming",):
+                continue
+            low = rel.lower()
+            if low.endswith(".dawproject"):
+                kind = "dawproject"
+            elif low.startswith("analysis/"):
+                kind = "analysis"
+            elif low.startswith("logs/") or parts[-1] == "job.log":
+                kind = "log"
+            elif low.startswith("serum/samples/"):
+                kind = "serum_sample"
+            elif low.startswith("serum/"):
+                kind = "serum"
+            elif low.startswith("midi/"):
+                kind = "midi"
+            elif low.startswith("scores/"):
+                kind = "musicxml" if low.endswith(".musicxml") else ("pdf" if low.endswith(".pdf") else "score")
+            elif low.startswith("audio/"):
+                kind = "preview" if low.endswith("_preview.wav") else "audio"
+            elif low.startswith(("mvsep/", "drumsep/")):
+                kind = "stem"
+            elif parts[-1] in ("original.flac", "original.wav"):
+                kind = "source"
+            elif low.startswith("source."):
+                continue
+            elif parts[-1] == "report.md":
+                kind = "report"
+            elif parts[-1] in ("meta.json", "edits.json", "render_state.json"):
+                continue
+            else:
+                kind = "file"
+            out.append({"kind": kind, "name": p.name, "path": rel, "size": p.stat().st_size,
+                        "mtime": p.stat().st_mtime,
+                        "url": f"/api/projects/{project_id}/file/{rel}"})
         return out
 
     def sidecar_file(self, project_id: str, rel: str) -> Path:
@@ -644,6 +899,9 @@ class ProjectStore:
         rel = str(rel).replace("\\", "/").lstrip("/")
         parts = rel.split("/")
         if not rel or ".." in parts or parts[0] in (".cache",) or parts[0].startswith("_"):
+            raise KeyError(rel)
+        allowed_dirs = {"analysis", "midi", "scores", "serum", "audio", "mvsep", "drumsep", "logs"}
+        if parts[0] not in allowed_dirs and rel not in {"report.md", "job.log", "original.flac"}:
             raise KeyError(rel)
         p = (d / rel).resolve()
         if d.resolve() not in p.parents or not p.is_file():

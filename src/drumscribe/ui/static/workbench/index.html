@@ -8,13 +8,13 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand" id="brand-home" title="返回项目列表">
-    <span class="logo">♪</span>
+  <a class="brand" href="#/" id="brand-home" title="返回项目列表" aria-label="返回项目列表">
+    <span class="logo" aria-hidden="true">♪</span>
     <span class="brand-name">drumscribe</span>
     <span class="brand-sub">工作台</span>
-  </div>
-  <nav class="crumbs">
-    <button class="crumb-btn" id="home-btn">项目</button>
+  </a>
+  <nav class="crumbs" aria-label="当前位置">
+    <button class="crumb-btn" id="home-btn" type="button">项目</button>
     <span id="crumb-sep" class="crumb-sep" hidden>/</span>
     <span id="crumb-title" class="crumb-title"></span>
   </nav>
@@ -70,6 +70,14 @@
                 <label><input type="checkbox" data-opt="active" checked> 主动评估修正</label>
                 <label><input type="checkbox" data-opt="pdf" checked> PDF 乐谱</label>
                 <label><input type="checkbox" data-opt="sections" checked> 段落</label>
+                <label><input type="checkbox" data-opt="game" checked> GAME 人声模型</label>
+                <label><input type="checkbox" data-opt="mvsep_drumsep" checked> MVSEP DrumSep</label>
+                <label><input type="checkbox" data-opt="btc" checked> BTC 和弦模型</label>
+                <label><input type="checkbox" data-opt="reuse_game"> 复用已有 GAME 结果</label>
+              </div>
+              <div class="opt-grid adv">
+                <label>起始小节 <input type="number" id="opt-start-bar" value="5" min="1" max="64"></label>
+                <label>采样率 <input type="number" id="opt-sample-rate" value="44100" min="0" max="192000" step="1000"></label>
               </div>
             </details>
             <button type="submit" class="btn primary" id="transcribe-submit">开始扒谱</button>
@@ -81,7 +89,7 @@
           <div class="panel-head"><h2>导入 DAWproject</h2></div>
           <div class="stack">
             <label class="field">
-              <span>选择 `.dawproject` 文件</span>
+              <span>选择 <code>.dawproject</code> 文件</span>
               <input type="file" id="import-file" accept=".dawproject">
             </label>
             <button type="button" class="btn" id="import-submit">导入并打开</button>
@@ -90,7 +98,7 @@
         </section>
 
         <section class="panel">
-          <div class="panel-head"><h2>后台任务</h2><button class="btn tiny" id="refresh-jobs">刷新</button></div>
+          <div class="panel-head"><h2>后台任务</h2><button class="btn tiny" id="refresh-jobs" type="button">刷新</button></div>
           <div id="job-list" class="job-list"></div>
         </section>
       </aside>
@@ -100,42 +108,46 @@
   <section id="project-view" hidden>
     <div class="project-header">
       <div class="project-title-wrap">
-        <button class="btn ghost" id="back-btn">← 项目</button>
+        <button class="btn ghost" id="back-btn" type="button">← 项目</button>
         <div>
           <h1 id="project-title">—</h1>
           <div class="project-meta" id="project-meta"></div>
         </div>
       </div>
       <div class="project-actions">
+        <button class="btn accent" id="render-btn" type="button" title="把当前轨道/音符修改写入 .dawproject、MIDI、乐谱和预览音频">重新渲染</button>
         <a class="btn" id="download-dawproject" href="#" download>下载 DAWproject</a>
-        <button class="btn" id="retranscribe-btn" title="使用原始音频重新运行自动扒谱">重新扒谱</button>
+        <button class="btn" id="retranscribe-btn" type="button" title="使用原始音频重新运行自动扒谱">重新扒谱</button>
       </div>
     </div>
 
-    <div class="project-tabs">
-      <button class="tab-btn active" data-tab="workspace">工作台</button>
-      <button class="tab-btn" data-tab="analysis">分析数据</button>
-      <button class="tab-btn" data-tab="review">复核队列 <span class="badge" id="review-badge" hidden></span></button>
+    <div class="project-tabs" role="tablist" aria-label="项目视图">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="workspace">工作台</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="edit">轨道编辑</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="files">文件产物</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="analysis">分析数据</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="review">复核队列 <span class="badge" id="review-badge" hidden></span></button>
     </div>
 
-    <section id="workspace-view">
+    <section id="workspace-view" role="tabpanel">
       <div class="transport">
-        <button class="btn primary round" id="play-btn" title="播放 / 暂停">▶</button>
-        <button class="btn round" id="stop-btn" title="停止">■</button>
+        <button class="btn primary round" id="play-btn" type="button" aria-label="播放" title="播放 / 暂停">▶</button>
+        <button class="btn round" id="stop-btn" type="button" aria-label="停止" title="停止">■</button>
         <div class="time-display"><span id="time-main">00:00.0</span><span id="time-sub" class="muted">小节 1 · 拍 1</span></div>
         <input type="range" id="scrub" class="scrub" min="0" max="1" step="0.01" value="0" aria-label="播放位置">
         <label class="check"><input type="checkbox" id="loop-check"> 循环</label>
-        <label class="zoom">缩放 <input type="range" id="zoom" min="3" max="28" step="1" value="8"></label>
+        <label class="zoom">缩放 <input type="range" id="zoom" min="3" max="28" step="1" value="8" aria-label="时间轴缩放"></label>
       </div>
       <div class="monitor-bar">
         <span class="monitor-label">监听：</span>
-        <div class="monitor-btns" id="group-btns">
-          <button class="btn tiny" data-group="mix">参考 Mix</button>
-          <button class="btn tiny" data-group="stems">分轨</button>
-          <button class="btn tiny" data-group="midi">扒谱 MIDI</button>
-          <button class="btn tiny" data-group="all">全部</button>
+        <div class="monitor-btns" id="group-btns" role="group" aria-label="监听分组">
+          <button class="btn tiny" type="button" data-group="mix">参考 Mix</button>
+          <button class="btn tiny" type="button" data-group="stems">分轨</button>
+          <button class="btn tiny" type="button" data-group="midi">扒谱 MIDI</button>
+          <button class="btn tiny" type="button" data-group="all">全部</button>
         </div>
-        <span class="muted small" id="play-status"></span>
+        <span class="muted small" id="play-status" role="status"></span>
+        <span class="workspace-hint muted small" id="workspace-hint"></span>
       </div>
       <div class="timeline-wrap" id="timeline-wrap">
         <div class="timeline-inner" id="timeline-inner">
@@ -147,30 +159,90 @@
           <div id="playhead" class="playhead" hidden></div>
         </div>
       </div>
-      <div class="workspace-hint muted small" id="workspace-hint"></div>
     </section>
 
-    <section id="analysis-view" hidden>
-      <div class="analysis-layout">
-        <aside class="panel analysis-files"><div class="panel-head"><h2>分析文件</h2></div><div id="analysis-list" class="list"></div></aside>
-        <div class="panel analysis-body"><div class="panel-head"><h2 id="analysis-name">—</h2></div><pre id="analysis-json" class="code"></pre></div>
+    <section id="edit-view" role="tabpanel" hidden>
+      <div class="edit-layout">
+        <aside class="panel">
+          <div class="panel-head"><h2>轨道参数</h2></div>
+          <div class="stack">
+            <label class="field"><span>MIDI 轨道</span><select id="edit-track" aria-label="选择要编辑的 MIDI 轨道"></select></label>
+            <label class="field"><span>名称</span><input type="text" id="edit-name" maxlength="200"></label>
+            <div class="edit-row">
+              <label class="field"><span>音量</span><input type="number" id="edit-volume" min="0" max="2" step="0.05"></label>
+              <label class="field"><span>声像</span><input type="number" id="edit-pan" min="0" max="1" step="0.05"></label>
+            </div>
+            <label class="check"><input type="checkbox" id="edit-mute"> 静音</label>
+            <button class="btn" id="edit-track-save" type="button">保存轨道参数</button>
+            <div class="form-msg" id="edit-track-msg"></div>
+          </div>
+        </aside>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>MIDI 音符 <span class="muted small" id="edit-note-count"></span></h2>
+            <span class="muted small">修改后可点上方「重新渲染」生成 MIDI / 乐谱 / 预览音频 / DAWproject</span>
+          </div>
+          <div class="edit-note-layout">
+            <div class="table-wrap edit-notes-wrap">
+              <table class="review-table edit-notes-table">
+                <thead><tr><th>#</th><th>拍点</th><th>时值</th><th>音高</th><th>力度</th><th></th></tr></thead>
+                <tbody id="edit-note-rows"></tbody>
+              </table>
+            </div>
+            <div class="note-form">
+              <h3 id="note-form-title">添加音符</h3>
+              <div class="edit-row">
+                <label class="field"><span>拍点</span><input type="number" id="note-time" step="0.0625" min="0"></label>
+                <label class="field"><span>时值（拍）</span><input type="number" id="note-duration" step="0.0625" min="0.015625" value="0.5"></label>
+              </div>
+              <div class="edit-row">
+                <label class="field"><span>音高 (MIDI)</span><input type="number" id="note-pitch" min="0" max="127" step="1" value="60"></label>
+                <label class="field"><span>力度 0–127</span><input type="number" id="note-velocity" min="0" max="127" step="1" value="90"></label>
+              </div>
+              <div class="edit-row">
+                <label class="field"><span>通道</span><input type="number" id="note-channel" min="0" max="15" step="1" value="0"></label>
+              </div>
+              <div class="edit-buttons">
+                <button class="btn primary" id="note-save" type="button">添加音符</button>
+                <button class="btn" id="note-delete" type="button" disabled>删除选中</button>
+                <button class="btn" id="note-clear" type="button">取消选中</button>
+              </div>
+              <div class="form-msg" id="note-msg"></div>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
 
-    <section id="review-view" hidden>
+    <section id="files-view" role="tabpanel" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>文件产物</h2><span class="muted small" id="files-count"></span></div>
+        <div id="files-list" class="files-list"></div>
+      </div>
+    </section>
+
+    <section id="analysis-view" role="tabpanel" hidden>
+      <div class="analysis-layout">
+        <aside class="panel analysis-files"><div class="panel-head"><h2>分析文件</h2></div><div id="analysis-list" class="list"></div></aside>
+        <div class="panel analysis-body"><div class="panel-head"><h2 id="analysis-name">—</h2><span class="muted small" id="analysis-desc"></span></div><pre id="analysis-text" class="code"></pre></div>
+      </div>
+    </section>
+
+    <section id="review-view" role="tabpanel" hidden>
       <div class="panel">
         <div class="panel-head">
           <h2>复核队列</h2>
           <div class="filters">
-            <select id="review-part"><option value="">全部声部</option></select>
-            <select id="review-kind"><option value="">全部类型</option></select>
-            <select id="review-severity"><option value="">全部严重度</option><option>high</option><option>medium</option><option>low</option></select>
+            <select id="review-part" aria-label="按声部筛选"><option value="">全部声部</option></select>
+            <select id="review-kind" aria-label="按类型筛选"><option value="">全部类型</option></select>
+            <select id="review-severity" aria-label="按严重程度筛选"><option value="">全部严重度</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select>
             <span class="muted small" id="review-summary"></span>
           </div>
         </div>
+        <p class="muted small">点击任意行可回到工作台定位并试听；接受/拒绝会保存为复核决定，不会自动改动音符。</p>
         <div class="table-wrap">
           <table class="review-table">
-            <thead><tr><th>声部</th><th>类型</th><th>小节/拍</th><th>时间</th><th>当前</th><th>候选</th><th>原因</th><th>严重度</th></tr></thead>
+            <thead><tr><th>声部</th><th>类型</th><th>小节/拍</th><th>时间</th><th>当前</th><th>候选</th><th>原因</th><th>严重度</th><th>处理</th></tr></thead>
             <tbody id="review-body"></tbody>
           </table>
         </div>
@@ -178,7 +250,7 @@
     </section>
   </section>
 </main>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" hidden role="status"></div>
 <script type="module" src="/static/workbench.js"></script>
 </body>
 </html>
