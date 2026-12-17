@@ -139,6 +139,32 @@ def analyze(mix_wav: Path, drums_wav: Path | None, out_dir: Path, *, source: Pat
                        hits=hits, duration=duration, origin=0.0, warnings=warnings)
 
 
+def load_result(analysis_dir: Path) -> TempoResult:
+    """Rebuild a TempoResult from saved analysis sidecars (tempo.json + drums_raw.json).
+
+    Used by selective stage re-runs and agent tools that need the pipeline's tempo object
+    without re-running beat tracking.
+    """
+    analysis_dir = Path(analysis_dir)
+    d = json.loads((analysis_dir / "tempo.json").read_text(encoding="utf-8"))
+    tm = tempo_mod.TempoMap(beats=[float(x) for x in d.get("beats") or []],
+                  phase=int(d.get("phase") or 0), beats_per_bar=int(d.get("beats_per_bar") or 4),
+                  mode=str(d.get("mode") or "none"), reason=str(d.get("reason") or ""))
+    bars = [{"start": float(b["start"]), "end": float(b["end"]),
+             "beats": [float(x) for x in b.get("beats") or []]} for b in (d.get("bars") or tm.bar_list())]
+    hits: list[Hit] = []
+    raw_path = analysis_dir / "drums_raw.json"
+    if raw_path.is_file():
+        try:
+            hits = Transcription.load(raw_path).hits
+        except Exception:
+            hits = []
+    return TempoResult(beats=[float(x) for x in d.get("beats") or []],
+                       downbeats=[float(x) for x in d.get("downbeats") or []],
+                       tempo=tm, bars=bars, hits=hits, duration=float(d.get("duration") or 0.0),
+                       origin=float(d.get("origin") or 0.0), warnings=[])
+
+
 def _letters(n: int) -> list[str]:
     out, i = [], 0
     while len(out) < n:

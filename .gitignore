@@ -15,3 +15,5 @@ python-export/
 projects/
 .v2c/
 .video_agent/
+
+agent.local.json

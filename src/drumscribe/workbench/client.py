@@ -19,10 +19,11 @@ class WorkbenchError(RuntimeError):
 
 
 class WorkbenchClient:
-    def __init__(self, base_url: str | None = None, *, timeout: float = 120.0):
+    def __init__(self, base_url: str | None = None, *, timeout: float = 120.0, token: str | None = None):
         self.base_url = (base_url or os.environ.get("DRUMSCRIBE_WORKBENCH_URL")
                          or "http://127.0.0.1:8768").rstrip("/")
         self.timeout = float(timeout)
+        self.token = token if token is not None else os.environ.get("DRUMSCRIBE_AGENT_TOKEN")
 
     # ------------------------------------------------------------ transport
     def _url(self, path: str, query: dict | None = None) -> str:
@@ -36,6 +37,8 @@ class WorkbenchClient:
     def _request(self, method: str, path: str, *, body: bytes | None = None, json_body: Any = None,
                  query: dict | None = None, raw: bool = False, timeout: float | None = None):
         headers = {}
+        if self.token:
+            headers["X-Drumscribe-Token"] = self.token
         data = body
         if json_body is not None:
             data = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
@@ -139,6 +142,21 @@ class WorkbenchClient:
         rel = urllib.parse.quote(str(audio_path).replace("\\", "/").lstrip("/"), safe="/")
         return self._request("GET", f"/api/projects/{pid}/peaks/{rel}", query={"columns": columns})
 
+    def inspect_audio(self, project_id: str, audio_path: str, *, start_seconds: float | None = None,
+                      end_seconds: float | None = None, segment_seconds: float = 1.0) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        rel = urllib.parse.quote(str(audio_path).replace("\\", "/").lstrip("/"), safe="/")
+        return self._request("GET", f"/api/projects/{pid}/inspect/{rel}",
+                             query={"start_seconds": start_seconds, "end_seconds": end_seconds,
+                                    "segment_seconds": segment_seconds})
+
+    def audition_bytes(self, project_id: str, audio_path: str, *, start_seconds: float | None = None,
+                       end_seconds: float | None = None) -> bytes:
+        pid = urllib.parse.quote(project_id, safe="")
+        rel = urllib.parse.quote(str(audio_path).replace("\\", "/").lstrip("/"), safe="/")
+        return self._request("GET", f"/api/projects/{pid}/audition/{rel}", raw=True,
+                             query={"start_seconds": start_seconds, "end_seconds": end_seconds})
+
     # ------------------------------------------------------------ track / note edits + render
     def tracks(self, project_id: str) -> dict:
         return self._request("GET", f"/api/projects/{urllib.parse.quote(project_id, safe='')}/tracks")
@@ -167,6 +185,76 @@ class WorkbenchClient:
         pid = urllib.parse.quote(project_id, safe="")
         tid = urllib.parse.quote(track_id, safe="")
         return self._request("DELETE", f"/api/projects/{pid}/tracks/{tid}/notes/{index}")
+
+    def transform_notes(self, project_id: str, track_id: str, operation: dict) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("POST", f"/api/projects/{pid}/tracks/{tid}/notes/transform", json_body=operation)
+
+    def get_notes(self, project_id: str, track_id: str, *, start_beat: float | None = None,
+                  end_beat: float | None = None) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("GET", f"/api/projects/{pid}/tracks/{tid}/notes",
+                             query={"start_beat": start_beat, "end_beat": end_beat})
+
+    def apply_note_edits(self, project_id: str, track_id: str, ops: list[dict]) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        tid = urllib.parse.quote(track_id, safe="")
+        return self._request("POST", f"/api/projects/{pid}/tracks/{tid}/notes/ops", json_body={"ops": ops})
+
+    def diagnose(self, project_id: str, *, part: str = "", bar_start: int | None = None,
+                 bar_end: int | None = None) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        return self._request("GET", f"/api/projects/{pid}/diagnose",
+                             query={"part": part, "bar_start": bar_start, "bar_end": bar_end},
+                             timeout=max(self.timeout, 600))
+
+    def score_edit(self, project_id: str, track_id: str, *, ops: list[dict] | None = None,
+                   candidate_notes: list[dict] | None = None, bar_start: int | None = None,
+                   bar_end: int | None = None) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        body: dict[str, Any] = {"track_id": track_id}
+        if ops is not None:
+            body["ops"] = ops
+        if candidate_notes is not None:
+            body["candidate_notes"] = candidate_notes
+        if bar_start is not None:
+            body["bar_start"] = bar_start
+        if bar_end is not None:
+            body["bar_end"] = bar_end
+        return self._request("POST", f"/api/projects/{pid}/score", json_body=body,
+                             timeout=max(self.timeout, 600))
+
+    def brief(self, project_id: str) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        return self._request("GET", f"/api/projects/{pid}/brief")
+
+    def stages(self, project_id: str) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        return self._request("GET", f"/api/projects/{pid}/stages")
+
+    def rerun_stage(self, project_id: str, stage: str, *, params: dict | None = None,
+                    dry_run: bool = False) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        st = urllib.parse.quote(stage, safe="")
+        body: dict[str, Any] = {"dry_run": dry_run}
+        if params is not None:
+            body["params"] = params
+        return self._request("POST", f"/api/projects/{pid}/stages/{st}/run", json_body=body,
+                             timeout=max(self.timeout, 1200))
+
+    def start_agent(self, project_id: str) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        return self._request("POST", f"/api/projects/{pid}/agent", json_body={})
+
+    def submit_agent_report(self, project_id: str, report: dict) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        return self._request("POST", f"/api/projects/{pid}/agent/report", json_body=report)
+
+    def restore_agent(self, project_id: str, job_id: str) -> dict:
+        pid = urllib.parse.quote(project_id, safe="")
+        return self._request("POST", f"/api/projects/{pid}/agent/restore", json_body={"job_id": job_id})
 
     def render(self, project_id: str, targets: list[str] | None = None,
                track_ids: list[str] | None = None) -> dict:

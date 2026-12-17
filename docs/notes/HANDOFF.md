@@ -49,9 +49,13 @@
 
 ### 验证记录
 
-最后一次代码验证（提交 `f6852aa` 后、文档提交 `fe0064f` 前；文档提交只改文档/描述）：
+最新代码验证（2026-12-17，AgentDAW 启发加固后）：
 
-- `UV_OFFLINE=1 bash scripts/check.sh`：**ruff 通过，148 个 Python 测试全部通过，5 个前端测试全部通过**。
+- `UV_OFFLINE=1 bash scripts/check.sh`：**ruff 通过，166 个 Python 测试全部通过，5 个前端测试全部通过**。
+- 真机冒烟：以 `--read-only` 启动工作台对 `projects/single_file_test` 调用 `/inspect/audio/mix.wav` 与
+  `/audition/audio/bass.wav?start_seconds=2&end_seconds=5`（3.0 s/44.1 kHz/2 ch WAV）；stdio MCP 喂
+  `initialize` + `tools/list` + `tools/call inspect_audio` 返回 13 个工具与合法 JSON-RPC 响应。
+- 此前 UI 重构验证（提交 `f6852aa` 后、`fe0064f` 前）：`UV_OFFLINE=1 bash scripts/check.sh` **148 个 Python + 5 个前端测试通过**。
 - 无头 Edge CDP 浏览器端到端（使用临时项目副本，测试后已删除）：
   - `work/experiments/cdp_workbench_e2e.mjs`：**41 项 PASS，0 JS 错误**（项目/模态/API/任务抽屉、播放头/布局、
     原曲与 MIDI 播放、钢琴卷帘选中/添加/删除/拖拽、检查器/改名/颜色/静音、复核、交付、分析、渲染、
@@ -89,14 +93,14 @@
 ### 优先级 A：明确待办（按用户之前要求，尚未开始）
 
 1. **Stage 2 / 音色重演**：尚未开始；**必须先得到用户明确批准**，不要自行启动。
-2. **AgentDAW 启发的后端/API 加固计划**（此前调研形成、状态为待用户批准；开始前先与用户确认细节）：
-   - 音频 inspect / audition API；
-   - 静音预览（silent preview）守卫；
-   - 滑音保持的 render/rebuild（当前工作台编辑渲染不保留 pitch-bend 滑音？需先核实：`transcribe/articulation.py`
-     生成的滑音在 MIDI/preview 中，但 `edits.json` 重建或 workbench 音符模型可能丢失滑音信息，须先复现再修）；
-   - 范围音符操作（range note ops）API；
-   - stdio MCP 包装层，让外部 Agent 直接调用 workbench 能力。
-   以上是计划项，不是已实现；动手前重新读取当前代码与用户偏好。
+2. **AgentDAW 启发的后端/API 加固**：已于 2026-12-17 实现（后端+API+测试，未改前端）：
+   - `core/audio_metrics.py` + `workbench/audio.py` + `GET /api/projects/{id}/inspect/{path}` / `/audition/{path}`（含 client/CLI）；
+   - 静默预览守卫（`preview._normalize_preview` / `synth.render` 抛错）+ `analysis/audit.json` 的 `previews` 检查；
+   - 滑音保持 rebuild（`pipeline.py` 在 `bass.json` 写入 `shift`；`rebuild._load_slides` 回挂；旧工程安全跳过）；
+   - 区间批量音符变换 `POST .../notes/transform`（transpose/shift_time/scale_velocity/quantize/delete_range）；
+   - `workbench/mcp.py` stdio MCP 适配（不含危险删除）；
+   - 前端对齐：钢琴卷帘工具栏「量化」按钮调用新接口（可撤销）、API 对话框增加 MCP 示例。
+   - 验证：`UV_OFFLINE=1 bash scripts/check.sh` 通过（166 Python + 5 前端测试）。
 
 ### 优先级 B：已知产品缺口（可按用户要求继续优化）
 
@@ -108,8 +112,8 @@
 4. **非均匀 clip `Warps`**：浏览器播放暂未用 `playbackRate` 还原；当前仅支持均匀映射；音频解码在内存中。
 5. **按管线阶段重跑**：目前仅支持完整 `retranscribe`（覆盖产物/编辑/复核决定）；无单个 stage 端点。
 6. **波形/电平表细节**：无头空音频设备下 master analyser 读数为 0，真实设备未人工听测；音频主机设备选择等未做。
-7. **其他 UI 小项**：钢琴卷帘多选/复制粘贴/量化、批量复核、项目搜索/排序、导入本地路径 `.dawproject` 等未实现；
-   Linux 安装文档需要真机验证。
+7. **其他 UI 小项**：钢琴卷帘多选/复制粘贴、批量复核、项目搜索/排序、导入本地路径 `.dawproject` 等未实现
+   （整轨量化已通过工具栏「量化」按钮接入 `POST .../notes/transform`）；Linux 安装文档需要真机验证。
 8. **测试/文档同步**：如果新增/删改功能，记得同步 `README.md`、`docs/workbench.md`、测试数量与浏览器脚本。
 
 ### 约束与偏好（必须遵守）

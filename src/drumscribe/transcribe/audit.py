@@ -16,6 +16,8 @@ from pathlib import Path
 import librosa
 import numpy as np
 
+from ..core import audio_metrics
+
 
 def _beat_to_sec(beats: np.ndarray, x: float) -> float:
     if len(beats) < 2:
@@ -178,9 +180,24 @@ def audit_chords(out_dir: Path) -> dict:
             "weak_segments": weak[:12], "weak_count": len(weak)}
 
 
+def audit_previews(out_dir: Path) -> dict:
+    """Objective check of rendered guide previews: silent or clipped files become audit flags."""
+    res: dict = {}
+    for p in sorted((out_dir / "audio").glob("*_preview.wav")):
+        try:
+            m = audio_metrics.inspect_audio(p, segment_seconds=0)
+        except Exception as exc:
+            res[p.name] = {"error": f"{type(exc).__name__}: {exc}"}
+            continue
+        res[p.name] = {k: m.get(k) for k in
+                       ("seconds", "peak_dbfs", "rms_dbfs", "clipped_samples", "active_span_seconds")}
+    return res
+
+
 def audit_project(out_dir: Path) -> dict:
     tempo = json.loads((out_dir / "analysis" / "tempo.json").read_text(encoding="utf-8"))
-    out: dict = {"midi": audit_midi_files(out_dir), "drums": audit_drums(out_dir), "chords": audit_chords(out_dir)}
+    out: dict = {"midi": audit_midi_files(out_dir), "drums": audit_drums(out_dir), "chords": audit_chords(out_dir),
+                 "previews": audit_previews(out_dir)}
     bass_p = out_dir / "analysis" / "bass.json"
     if bass_p.exists():
         b = json.loads(bass_p.read_text(encoding="utf-8"))
@@ -237,6 +254,13 @@ def audit_project(out_dir: Path) -> dict:
     d = out.get("drums", {})
     if d.get("dropped_hits"):
         flags.append(f"drums: {d['dropped_hits']} hit(s) collided at the same slot and were merged")
+    for name, info in out.get("previews", {}).items():
+        if info.get("error"):
+            flags.append(f"preview {name}: {info['error']}")
+        elif info.get("active_span_seconds") is None or info.get("peak_dbfs") is None:
+            flags.append(f"preview {name}: silent")
+        elif info.get("clipped_samples"):
+            flags.append(f"preview {name}: {info['clipped_samples']} clipped samples")
     out["flags"] = flags
     (out_dir / "analysis" / "audit.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out

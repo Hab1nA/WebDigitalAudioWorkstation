@@ -3,7 +3,8 @@
     python -m drumscribe.ui [--port 8768] [--host 127.0.0.1] [--projects FOLDER]
 
 `--projects` is the folder holding one sub-folder per project (`projects/<id>/...dawproject`).
-It defaults to $DRUMSCRIBE_PROJECTS or `<checkout>/projects`.
+It defaults to $DRUMSCRIBE_PROJECTS or `<checkout>/projects`.  For a native desktop window
+instead of a browser tab use `python -m drumscribe.ui.desktop` (same options plus --debug).
 """
 from __future__ import annotations
 
@@ -13,19 +14,28 @@ import os
 from pathlib import Path
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(prog="python -m drumscribe.ui")
+def make_parser(prog: str = "python -m drumscribe.ui") -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog=prog)
     ap.add_argument("--port", type=int, default=8768)
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to let other computers on the network open it")
     ap.add_argument("--projects", help="projects folder (default $DRUMSCRIBE_PROJECTS or <checkout>/projects)")
     ap.add_argument("--read-only", action="store_true", help="do not accept uploads or start transcription jobs")
-    args = ap.parse_args()
+    return ap
+
+
+def configure(args: argparse.Namespace) -> None:
+    """Apply the command line options to the environment variables the store reads."""
     if args.projects and args.projects != "default":
         os.environ["DRUMSCRIBE_PROJECTS"] = str(Path(args.projects).expanduser().resolve())
     elif args.projects == "default":
         os.environ.pop("DRUMSCRIBE_PROJECTS", None)
     if args.read_only:
         os.environ["DRUMSCRIBE_READ_ONLY"] = "1"
+
+
+def main() -> None:
+    args = make_parser().parse_args()
+    configure(args)
     from ..workbench.store import get_store
 
     store = get_store()

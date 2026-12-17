@@ -735,6 +735,7 @@ def run(opts: Options) -> TranscribeResult:
             payload["coverage_fill"] = fill_stats
             payload["active"] = active_bass_rep
             payload["slides"] = slide_rep
+            payload["shift"] = round(float(shift), 6)
             payload["raw_quantized_notes"] = raw_quantized
             payload["raw_dropped"] = raw_dropped
             payload["timbre"] = {"program": bass_program, "name": bass_program_name, **(bass_timbre or {})}

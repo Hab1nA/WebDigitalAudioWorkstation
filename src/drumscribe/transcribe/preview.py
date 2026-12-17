@@ -43,6 +43,25 @@ def available() -> bool:
     return find_fluidsynth() is not None and find_soundfont() is not None
 
 
+def _normalize_preview(path: Path) -> bool:
+    """Peak-normalize a rendered preview to 0.7; remove it and return False when it is silent."""
+    try:
+        import numpy as np
+        import soundfile as sf
+        y, sr = sf.read(path, dtype="float32")
+    except Exception:
+        return True
+    peak = float(np.max(np.abs(y))) if len(y) else 0.0
+    if peak <= 1e-9:
+        path.unlink(missing_ok=True)
+        return False
+    try:
+        sf.write(path, np.clip(y * (0.7 / peak), -1.0, 1.0), sr, subtype="PCM_16")
+    except Exception:
+        pass
+    return True
+
+
 def render(midi: Path, out: Path, duration: float, sample_rate: int = 44100) -> Path | None:
     fs, sf = find_fluidsynth(), find_soundfont()
     if fs is None or sf is None or not midi.exists():
@@ -65,13 +84,6 @@ def render(midi: Path, out: Path, duration: float, sample_rate: int = 44100) -> 
     raw.unlink(missing_ok=True)
     if r.returncode != 0 or not out.exists() or out.stat().st_size < 1024:
         return None
-    try:
-        import numpy as np
-        import soundfile as sf
-        y, sr = sf.read(out, dtype="float32")
-        peak = float(np.max(np.abs(y))) if len(y) else 0.0
-        if peak > 1e-9:
-            sf.write(out, np.clip(y * (0.7 / peak), -1.0, 1.0), sr, subtype="PCM_16")
-    except Exception:
-        pass
+    if not _normalize_preview(out):
+        return None
     return out

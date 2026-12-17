@@ -194,6 +194,110 @@ class EditMixin:
             track = next(t for t in out["tracks"] if t["id"] == track_id)
             return {"project": out, "track": track, "deleted": deleted, "revision": out["revision"]}
 
+    def transform_notes(self, project_id: str, track_id: str, op: dict) -> dict:
+        """Apply one range-based note edit atomically (start_beat inclusive, end_beat exclusive)."""
+        allowed = {"action", "start_beat", "end_beat", "semitones", "delta_beats", "factor", "offset",
+                   "grid_beats", "strength"}
+        actions = {
+            "transpose": {"semitones"},
+            "shift_time": {"delta_beats"},
+            "scale_velocity": {"factor", "offset"},
+            "quantize": {"grid_beats", "strength"},
+            "delete_range": set(),
+        }
+        if not isinstance(op, dict) or not op:
+            raise ValueError("note transform must be a non-empty JSON object")
+        unknown = sorted(set(op) - allowed)
+        if unknown:
+            raise ValueError(f"unknown note transform field(s): {', '.join(unknown)}")
+        action = op.get("action")
+        if action not in actions:
+            raise ValueError("note transform action must be transpose|shift_time|scale_velocity|quantize|delete_range")
+        extra = sorted(k for k in set(op) - {"action", "start_beat", "end_beat"} - actions[action]
+                       if op[k] is not None)
+        if extra:
+            raise ValueError(f"{action} does not accept: {', '.join(extra)}")
+
+        def number(key, *, required=False, default=None, low=None, high=None, integer=False):
+            if key not in op or op[key] is None:
+                if required:
+                    raise ValueError(f"{action} requires '{key}'")
+                return default
+            v = op[key]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ValueError(f"'{key}' must be a finite number")
+            if integer and float(v) != int(v):
+                raise ValueError(f"'{key}' must be an integer")
+            v = int(v) if integer else float(v)
+            if (low is not None and v < low) or (high is not None and v > high):
+                raise ValueError(f"'{key}' must be in {low}..{high}")
+            return v
+
+        start = number("start_beat", low=0)
+        end = number("end_beat")
+        if end is not None and end <= (start if start is not None else 0.0):
+            raise ValueError("end_beat must be greater than start_beat")
+        if action == "delete_range" and start is None and end is None:
+            raise ValueError("delete_range requires start_beat and/or end_beat")
+        if action == "transpose":
+            semitones = number("semitones", required=True, low=-127, high=127, integer=True)
+        elif action == "shift_time":
+            delta = number("delta_beats", required=True, low=-4096, high=4096)
+        elif action == "scale_velocity":
+            factor = number("factor", low=0, high=4)
+            offset = number("offset", low=-127, high=127)
+            if factor is None and offset is None:
+                raise ValueError("scale_velocity requires 'factor' and/or 'offset'")
+            factor = 1.0 if factor is None else factor
+            offset = 0.0 if offset is None else offset
+        elif action == "quantize":
+            grid = number("grid_beats", required=True, high=64)
+            if grid <= 0:
+                raise ValueError("grid_beats must be > 0")
+            strength = number("strength", default=1.0, low=0, high=1)
+
+        with self._lock:
+            _model, tr = self._note_track(project_id, track_id)
+            current = [self._clean_note(n) for n in (tr.get("notes") or [])]
+            out_notes: list[dict] = []
+            changed = 0
+            for n in current:
+                hit = (start is None or n["time"] >= start) and (end is None or n["time"] < end)
+                if not hit:
+                    out_notes.append(n)
+                    continue
+                if action == "delete_range":
+                    changed += 1
+                    continue
+                u = dict(n)
+                if action == "transpose":
+                    u["pitch"] = max(0, min(127, int(n["pitch"]) + semitones))
+                elif action == "shift_time":
+                    nt = n["time"] + delta
+                    if nt < 0:
+                        raise ValueError("shift_time produced a negative note start beat")
+                    u["time"] = round(nt, 6)
+                elif action == "scale_velocity":
+                    u["velocity"] = round(max(0.0, min(127.0, n["velocity"] * factor + offset)), 1)
+                elif action == "quantize":
+                    target = math.floor(n["time"] / grid + 0.5) * grid
+                    u["time"] = round(max(0.0, n["time"] + (target - n["time"]) * strength), 6)
+                clean = self._clean_note(u)
+                changed += int(clean != n)
+                out_notes.append(clean)
+
+            if changed == 0:
+                model = self.load(project_id)
+                track = next(t for t in model["tracks"] if t["id"] == track_id)
+                return {"project": model, "track": track, "changed": 0, "revision": model["revision"]}
+
+            def mutate(e):
+                e.setdefault("notes", {})[track_id] = self._sorted_notes(out_notes)
+
+            out = self._mutate_edits(project_id, mutate)
+            track = next(t for t in out["tracks"] if t["id"] == track_id)
+            return {"project": out, "track": track, "changed": changed, "revision": out["revision"]}
+
     def render(self, project_id: str, targets: list[str] | None = None, track_ids: list[str] | None = None) -> dict:
         from . import rebuild as rebuild_mod
 
@@ -260,6 +364,11 @@ class EditMixin:
                 item["project_time_s"] = round(base_sec + float(item["time_s"]), 3)
             dec = decisions.get(rid)
             item["decision"] = (dec or {}).get("decision", "open") if isinstance(dec, dict) else "open"
+            if isinstance(dec, dict):
+                if dec.get("note"):
+                    item["note"] = dec["note"]
+                if dec.get("source"):
+                    item["decided_by"] = dec["source"]
             item["actionable"] = False
             out.append(item)
         total = len(out)
@@ -293,7 +402,15 @@ class EditMixin:
                     raise KeyError(rid)
                 if decision not in ("accepted", "rejected", "open"):
                     raise ValueError(f"decisions[{i}].decision must be accepted|rejected|open")
-                current[rid] = {"decision": decision, "updated": time.time()}
+                entry = {"decision": decision, "updated": time.time()}
+                for key in ("note", "reason", "source"):
+                    val = d.get(key)
+                    if val is not None:
+                        if not isinstance(val, str) or len(val) > 500:
+                            raise ValueError(f"decisions[{i}].{key} must be a string (max 500 chars)")
+                        if val.strip():
+                            entry[key] = val.strip()
+                current[rid] = entry
                 if decision == "accepted":
                     accepted += 1
                 elif decision == "rejected":

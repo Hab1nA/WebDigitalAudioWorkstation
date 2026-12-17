@@ -1870,6 +1870,57 @@ class ActiveCriticTest(unittest.TestCase):
             self.assertTrue(any(r["kind"] == "chord-ambiguity" for r in sess2.review))
 
 
+class PreviewAuditTest(unittest.TestCase):
+    def test_normalize_preview_rejects_silence(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            loud = root / "loud.wav"
+            _wav(loud, seconds=0.5, channels=1)
+            self.assertTrue(preview._normalize_preview(loud))
+            y, _ = sf.read(loud)
+            self.assertAlmostEqual(float(np.max(np.abs(y))), 0.7, places=2)
+
+            silent = root / "silent.wav"
+            sf.write(silent, np.zeros(4410, dtype=np.float32), 44100, subtype="PCM_16")
+            self.assertFalse(preview._normalize_preview(silent))
+            self.assertFalse(silent.exists())
+
+    def test_synth_silent_preview_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "preview.wav"
+            with self.assertRaises(RuntimeError):
+                synth.render([], _tempo(), out, "bass", 0.5)
+            self.assertFalse(out.exists())
+
+    def test_audit_previews_flags_silent_and_clipped(self):
+        from drumscribe.transcribe import audit
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            audio = root / "audio"
+            audio.mkdir()
+            analysis = root / "analysis"
+            analysis.mkdir()
+            (analysis / "tempo.json").write_text("{}", encoding="utf-8")
+            _wav(audio / "bass_preview.wav", seconds=0.5, channels=1)
+            sf.write(audio / "drum_preview.wav", np.zeros(4410, dtype=np.float32), 44100, subtype="PCM_16")
+            t = np.arange(4410, dtype=np.float32) / 44100
+            sf.write(audio / "vocal_preview.wav", (1.2 * np.sin(2 * np.pi * 440 * t)).astype(np.float32),
+                     44100, subtype="FLOAT")
+            _wav(audio / "mix.wav", seconds=0.5, channels=1)
+
+            previews = audit.audit_previews(root)
+            self.assertEqual(sorted(previews), ["bass_preview.wav", "drum_preview.wav", "vocal_preview.wav"])
+            self.assertIsNotNone(previews["bass_preview.wav"]["peak_dbfs"])
+            self.assertIsNone(previews["drum_preview.wav"]["peak_dbfs"])
+            self.assertGreater(previews["vocal_preview.wav"]["clipped_samples"], 0)
+
+            au = audit.audit_project(root)
+            self.assertIn("previews", au)
+            self.assertTrue(any("silent" in f and "drum_preview.wav" in f for f in au["flags"]))
+            self.assertTrue(any("clipped" in f and "vocal_preview.wav" in f for f in au["flags"]))
+            self.assertFalse(any("bass_preview.wav" in f for f in au["flags"]))
+
 
 if __name__ == "__main__":
     unittest.main()

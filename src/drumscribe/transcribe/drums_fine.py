@@ -252,7 +252,9 @@ def _adtf_snare_candidates(snare_path: Path, *, threshold: float = ADTOF_SNARE_A
 
 
 def refine_with_substems(hits: list[Hit], paths: dict[str, Path], drums_wav: Path, *,
-                         use_adtf: bool = True) -> dict:
+                         use_adtf: bool = True, adtf_threshold: float = ADTOF_SNARE_ADD_THRESHOLD,
+                         snare_add_rs: float = SNARE_ADD_RS, snare_add_ls: float = SNARE_ADD_LS,
+                         snare_add_diff: float = SNARE_ADD_DIFF) -> dict:
     """Use DrumSep kick/snare/toms substems to fix ADTOF snare/tom errors and recover missed snares.
 
     Rules (calibrated on the 6 reference songs; bounded net gain there):
@@ -339,7 +341,7 @@ def refine_with_substems(hits: list[Hit], paths: dict[str, Path], drums_wav: Pat
     report["snare_candidates"] = len(kept)
     if use_adtf:
         try:
-            adt = _adtf_snare_candidates(paths["snare"])
+            adt = _adtf_snare_candidates(paths["snare"], threshold=adtf_threshold)
         except Exception as e:
             adt = []
             report["adtf_error"] = f"{type(e).__name__}: {e}"
@@ -356,7 +358,7 @@ def refine_with_substems(hits: list[Hit], paths: dict[str, Path], drums_wav: Pat
     for t, ls, lt, rs in kept:
         if any(abs(x - t) <= 0.06 for x in snare_times):
             continue
-        if rs >= SNARE_ADD_RS and ls >= SNARE_ADD_LS and (ls - lt) >= SNARE_ADD_DIFF:
+        if rs >= snare_add_rs and ls >= snare_add_ls and (ls - lt) >= snare_add_diff:
             out.append(Hit(time=round(t, 3), inst="snare", velocity=90, confidence=0.45, fine=None))
             snare_times.append(t)
             report["snare_added"] += 1
@@ -385,7 +387,10 @@ def refine_with_substems(hits: list[Hit], paths: dict[str, Path], drums_wav: Pat
 
 
 def label_fine(hits: list[Hit], drums_wav: Path, source: Path | None, out_dir: Path,
-               upload_audio: Path | None = None, *, use_mvsep: bool = True) -> dict:
+               upload_audio: Path | None = None, *, use_mvsep: bool = True,
+               adtf_threshold: float = ADTOF_SNARE_ADD_THRESHOLD,
+               snare_add_rs: float = SNARE_ADD_RS, snare_add_ls: float = SNARE_ADD_LS,
+               snare_add_diff: float = SNARE_ADD_DIFF) -> dict:
     """Set `fine` on hits in place. Returns metadata about the path and label counts."""
     if not hits:
         return {"method": "none", "labeled": 0, "counts": {}}
@@ -426,7 +431,9 @@ def label_fine(hits: list[Hit], drums_wav: Path, source: Path | None, out_dir: P
             labeled = 0
     if labeled and all(k in paths for k in ("kick", "snare", "toms")):
         try:
-            refine_report = refine_with_substems(hits, paths, drums_wav)
+            refine_report = refine_with_substems(hits, paths, drums_wav,
+                                                 adtf_threshold=adtf_threshold, snare_add_rs=snare_add_rs,
+                                                 snare_add_ls=snare_add_ls, snare_add_diff=snare_add_diff)
         except Exception as e:
             refine_report = {"error": f"{type(e).__name__}: {e}"}
     if labeled == 0:

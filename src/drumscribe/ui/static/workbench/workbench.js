@@ -335,6 +335,19 @@ function toast(msg, kind = "") {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, kind === "err" ? 5500 : 3000);
 }
+async function copyToClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below (WebView2 / desktop shell) */ }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed"; ta.style.top = "0"; ta.style.left = "0"; ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
 function setStatus(text) { const el = $("#status-left"); if (el) el.textContent = text || ""; }
 function setHints(text) { const el = $("#status-hints"); if (el) el.textContent = text || ""; }
 
@@ -574,7 +587,7 @@ function renderJobs() {
     const statusText = `${STATUS_LABEL[st] || st}${busy && j.progress != null ? ` ${Math.round(j.progress * 100)}%` : ""}`;
     return `<div class="job${busy ? "" : " clickable"}" data-job="${esc(j.id)}" tabindex="0" role="button">
       <div class="job-top">
-        <span class="job-title" title="${esc(j.title || j.project_id)}">${esc(j.title || j.project_id)}</span>
+        <span class="job-title" title="${esc(j.title || j.project_id)}">${j.kind === "agent" ? "[AI 校正] " : ""}${esc(j.title || j.project_id)}</span>
         <span class="job-status ${esc(st)}">${esc(statusText)}</span>
         ${busy ? `<button class="btn subtle job-cancel" data-id="${esc(j.id)}" type="button"${S.readOnly ? " disabled" : ""}>取消</button>` : ""}
       </div>
@@ -1266,6 +1279,14 @@ function updateRetranscribeUI() {
     del.disabled = S.readOnly || active;
     del.title = active ? "任务进行中，无法删除项目" : "永久删除当前项目及其全部产物";
   }
+  const agentBtn = $("#agent-btn");
+  if (agentBtn) {
+    const agentActive = String(S.model?.job?.kind || "") === "agent" && ["queued", "running"].includes(S.model?.job?.status || "");
+    agentBtn.hidden = !generated;
+    agentBtn.disabled = S.readOnly || active;
+    agentBtn.textContent = agentActive ? "AI 校正中…" : "AI 校正";
+    agentBtn.title = agentActive ? "AI 正在自动校正" : "启动 AI 自动审查与修正（复核、统一相似小节、调整模型参数重跑）";
+  }
   if (!generated) return;
   btn.disabled = S.readOnly || active;
   btn.textContent = active ? "扒谱中…" : "重新扒谱…";
@@ -1607,6 +1628,7 @@ function renderEditor() {
   const body = $("#dock-body");
   const pr = $("#piano-roll"), ap = $("#audio-clip-panel");
   const delBtn = $("#note-delete-btn");
+  const quantizeBtn = $("#pr-quantize");
   if (!ch) {
     $("#editor-title").textContent = "编辑器";
     $("#editor-meta").textContent = "";
@@ -1615,6 +1637,7 @@ function renderEditor() {
     ap.hidden = true;
     pr.innerHTML = `<div class="pr-empty">没有可编辑的轨道</div>`;
     delBtn.disabled = true;
+    quantizeBtn.disabled = true;
     return;
   }
   if (ch.kind === "midi") {
@@ -1625,6 +1648,7 @@ function renderEditor() {
     pr.hidden = false;
     ap.hidden = true;
     delBtn.disabled = S.readOnly || S.editor.selected == null;
+    quantizeBtn.disabled = S.readOnly || !(tr?.notes || []).length;
     renderPianoRoll();
   } else {
     $("#editor-title").textContent = "片段";
@@ -1633,6 +1657,7 @@ function renderEditor() {
     pr.hidden = true;
     ap.hidden = false;
     delBtn.disabled = true;
+    quantizeBtn.disabled = true;
     renderAudioClipPanel(ch);
   }
 }
@@ -1998,6 +2023,34 @@ function deleteSelectedNote() {
       setStatus("音符已删除");
     } catch (err) {
       if (S.projectId === pid) toast("删除音符失败：" + err.message, "err");
+    }
+  });
+}
+
+function quantizeSelectedTrack() {
+  if (!canWrite()) return Promise.resolve();
+  const pid = S.projectId;
+  return enqueueNoteOp(async () => {
+    const tr = selectedNoteTrack();
+    const grid = Number(S.editor.snap);
+    if (!tr || !(grid > 0) || S.projectId !== pid || S.view !== "project") return;
+    const beforeNotes = cleanNotes(tr.notes || []);
+    try {
+      const res = await api(`/api/projects/${enc(pid)}/tracks/${enc(tr.id)}/notes/transform`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "quantize", grid_beats: grid }),
+      });
+      if (S.projectId !== pid || S.view !== "project") return;
+      if (!res.changed) {
+        setStatus("所有音符已在网格上");
+        return;
+      }
+      S.editor.selected = null;
+      applyModel(res.project, { keepEditorSelection: false });
+      pushNotesHistory("量化", tr.id, beforeNotes, res.track?.notes || []);
+      setStatus(`已按 ${grid} 拍网格量化 ${res.changed} 个音符`);
+    } catch (err) {
+      if (S.projectId === pid) toast("量化失败：" + err.message, "err");
     }
   });
 }
@@ -2774,6 +2827,27 @@ async function submitRetranscribe() {
   });
 }
 
+async function startAgent() {
+  const pid = S.projectId;
+  if (!pid || !S.model || !canWrite()) return;
+  if (["queued", "running"].includes(S.model?.job?.status || "")) return;
+  try {
+    const res = await api(`/api/projects/${enc(pid)}/agent`, { method: "POST" });
+    toast("AI 校正已启动", "ok");
+    setStatus("AI 校正运行中");
+    await refreshHome(true);
+    renderJobs();
+    watchJob(res.job.id, async (j) => {
+      if (S.projectId === pid) {
+        if (j.status === "done") { S.projectId = null; await openProject(pid); }
+        else await refreshHome(true);
+      }
+    }, "AI 校正");
+  } catch (err) {
+    toast("启动 AI 校正失败：" + err.message, "err");
+  }
+}
+
 async function doRender() {
   if (!S.projectId || !S.model || !canWrite()) return;
   const pid = S.projectId;
@@ -2848,6 +2922,8 @@ function openApiDialog() {
   const pid = S.projectId || "<project>";
   $("#api-python").textContent = `from drumscribe.workbench import WorkbenchClient\nwb = WorkbenchClient("${base}")\nwb.project("${pid}")`;
   $("#api-cli").textContent = `python -m drumscribe.workbench --url ${base} show ${pid}`;
+  const mcpEl = $("#api-mcp");
+  if (mcpEl) mcpEl.textContent = `python -m drumscribe.workbench.mcp --url ${base}`;
   $("#api-dialog").showModal();
 }
 
@@ -2972,8 +3048,8 @@ function init() {
   $("#api-close").addEventListener("click", () => $("#api-dialog").close());
   $("#api-copy").addEventListener("click", async () => {
     const text = `${$("#api-python").textContent}\n\n${$("#api-cli").textContent}`;
-    try { await navigator.clipboard.writeText(text); toast("已复制 API 示例", "ok"); }
-    catch (e) { toast("复制失败，请手动选择文本", "err"); }
+    if (await copyToClipboard(text)) toast("已复制 API 示例", "ok");
+    else toast("复制失败，请手动选择文本", "err");
   });
   $("#confirm-cancel").addEventListener("click", () => $("#confirm-dialog").close());
   $("#confirm-x").addEventListener("click", () => $("#confirm-dialog").close());
@@ -2994,6 +3070,7 @@ function init() {
     a.remove();
   });
   $("#retranscribe-btn").addEventListener("click", submitRetranscribe);
+  $("#agent-btn").addEventListener("click", startAgent);
   $("#rename-project-btn").addEventListener("click", () => { if (S.projectId) openRenameProject(S.projectId); });
   $("#delete-project-btn").addEventListener("click", () => confirmDeleteProject(S.projectId));
   $("#rename-project-form").addEventListener("submit", submitRenameProject);
@@ -3055,6 +3132,7 @@ function init() {
   $("#snap-select").addEventListener("change", (e) => { S.editor.snap = Number(e.target.value) || 0.25; });
   $("#pr-zoom-out").addEventListener("click", () => { S.editor.ppb = clamp(S.editor.ppb - 4, 8, 48); renderPianoRoll(); });
   $("#pr-zoom-in").addEventListener("click", () => { S.editor.ppb = clamp(S.editor.ppb + 4, 8, 48); renderPianoRoll(); });
+  $("#pr-quantize").addEventListener("click", quantizeSelectedTrack);
   $("#note-delete-btn").addEventListener("click", deleteSelectedNote);
   $("#insp-note-delete").addEventListener("click", deleteSelectedNote);
   $("#dock-toggle").addEventListener("click", () => {
@@ -3172,6 +3250,7 @@ window.__workbench = {
   selectTrack,
   selectNote,
   patchTrack,
+  quantizeSelectedTrack,
   patchNote,
   addNote,
   deleteSelectedNote,

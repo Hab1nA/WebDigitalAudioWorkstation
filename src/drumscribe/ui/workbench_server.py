@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..workbench.rebuild import REBUILD_TARGETS
-from ..workbench.store import PIPELINE_OPTIONS, ProjectBusyError, get_store
+from ..workbench.store import PIPELINE_OPTIONS, REQUEST_TOKEN, ProjectBusyError, get_store
 
 STATIC = Path(__file__).parent / "static" / "workbench"
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
@@ -53,6 +53,15 @@ async def _read_only_guard(request: Request, call_next):
     if os.environ.get("DRUMSCRIBE_READ_ONLY") == "1" and request.method in ("POST", "PUT", "PATCH", "DELETE"):
         return JSONResponse({"detail": "只读模式：不能修改项目或提交任务"}, status_code=403)
     return await call_next(request)
+
+
+@app.middleware("http")
+async def _agent_token_context(request: Request, call_next):
+    ticket = REQUEST_TOKEN.set(request.headers.get("x-drumscribe-token"))
+    try:
+        return await call_next(request)
+    finally:
+        REQUEST_TOKEN.reset(ticket)
 
 
 def _store():
@@ -129,6 +138,19 @@ class NotePatch(BaseModel):
     channel: int | None = Field(None, ge=0, le=15)
 
 
+class NoteTransform(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["transpose", "shift_time", "scale_velocity", "quantize", "delete_range"]
+    start_beat: float | None = Field(None, ge=0, description="range start (inclusive), project beat")
+    end_beat: float | None = Field(None, description="range end (exclusive), project beat")
+    semitones: int | None = Field(None, ge=-127, le=127)
+    delta_beats: float | None = Field(None, ge=-4096, le=4096)
+    factor: float | None = Field(None, ge=0, le=4)
+    offset: float | None = Field(None, ge=-127, le=127)
+    grid_beats: float | None = Field(None, gt=0, le=64)
+    strength: float | None = Field(None, ge=0, le=1)
+
+
 class RenderRequest(BaseModel):
     targets: list[str] | None = Field(None, description=f"subset of {list(REBUILD_TARGETS)}")
     track_ids: list[str] | None = None
@@ -141,19 +163,45 @@ class RetranscribeRequest(BaseModel):
 class ReviewDecision(BaseModel):
     id: str = Field(pattern=r"^r\d+$")
     decision: Literal["accepted", "rejected", "open"]
+    note: str | None = Field(None, max_length=500)
+    reason: str | None = Field(None, max_length=500)
+    source: str | None = Field(None, max_length=64)
 
 
 class ReviewDecisions(BaseModel):
     decisions: list[ReviewDecision] = Field(min_length=1)
 
 
+class NoteOps(BaseModel):
+    ops: list[dict] = Field(min_length=1, max_length=2000)
+
+
+class ScoreRequest(BaseModel):
+    track_id: str
+    ops: list[dict] | None = None
+    candidate_notes: list[NoteInput] | None = None
+    bar_start: int | None = Field(None, ge=1)
+    bar_end: int | None = Field(None, ge=1)
+
+
+class StageRunRequest(BaseModel):
+    params: dict | None = None
+    dry_run: bool = False
+
+
+class AgentRestoreRequest(BaseModel):
+    job_id: str
+
+
 GUIDE = {
     "name": "drumscribe workbench",
-    "summary": "Open/play DAWproject projects, run automatic transcription, edit tracks and MIDI notes, and "
-               "re-render derived MIDI, MusicXML/PDF, preview audio and DAWproject archives. Everything is "
-               "reachable through /api/projects and /api/jobs; /openapi.json and /docs carry request schemas.",
+    "summary": "Open/play DAWproject projects, run automatic transcription, inspect/audition audio, edit tracks "
+               "and MIDI notes (including range transforms), and re-render derived MIDI, MusicXML/PDF, preview "
+               "audio and DAWproject archives. Everything is reachable through /api/projects and /api/jobs; "
+               "/openapi.json and /docs carry request schemas.",
     "python_client": "from drumscribe.workbench import WorkbenchClient; wb = WorkbenchClient('http://127.0.0.1:8768')",
     "cli": "python -m drumscribe.workbench --help",
+    "mcp": "python -m drumscribe.workbench.mcp --url http://127.0.0.1:8768",
     "state_model": {
         "canonical": "the .dawproject archive; edits are stored in edits.json as a revisioned overlay and applied on read",
         "revision": "integer; increments on every track/note edit; render records the revision it rebuilt",
@@ -164,9 +212,19 @@ GUIDE = {
     "render_targets": list(REBUILD_TARGETS),
     "edit_semantics": {
         "notes": "times and durations are in project beats; pitch 0..127; velocity 0..127; channel 0..15; "
-                 "PUT replaces all notes of a MIDI track, POST adds one, PATCH/DELETE address a sorted index",
+                 "PUT replaces all notes of a MIDI track, POST adds one, PATCH/DELETE address a sorted index; "
+                 "POST /notes/transform applies one range edit [start_beat, end_beat): transpose, shift_time, "
+                 "scale_velocity, quantize or delete_range",
         "tracks": "name, volume 0..2, pan 0..1, mute, color",
-        "review": "GET /review items have id r0..rN and decision open|accepted|rejected; POST /review/decisions stores decisions",
+        "review": "GET /review items have id r0..rN and decision open|accepted|rejected (plus optional note, "
+                  "decided_by); POST /review/decisions stores decisions and optional note/reason/source",
+        "audio": "GET /inspect/{path} returns file-level metrics (peak/rms/crest dBFS, clipping, active span, stereo, "
+                 "6-band spectrum, per-second segments); GET /audition/{path} returns a 16-bit WAV slice; "
+                 "path is the audio/... path from the project model",
+        "agent": "AI review agent jobs run in their own thread; while an agent job is active external writes get "
+                 "409, the agent process writes with X-Drumscribe-Token. Options key 'agent': true on a new "
+                 "transcription auto-starts the agent job after the pipeline completes. Local CLI command config: "
+                 "agent.local.json (gitignored) or DRUMSCRIBE_AGENT_CMD.",
     },
     "endpoints": [
         {"method": "GET", "path": "/api/health", "description": "server health, projects_root, read_only"},
@@ -196,12 +254,41 @@ GUIDE = {
          "description": "patch one note (index in the sorted notes list from GET project)"},
         {"method": "DELETE", "path": "/api/projects/{project_id}/tracks/{track_id}/notes/{index}",
          "description": "delete one note"},
+        {"method": "POST", "path": "/api/projects/{project_id}/tracks/{track_id}/notes/transform",
+         "body": "NoteTransform",
+         "description": "range note edit (start_beat inclusive, end_beat exclusive): transpose, shift_time, "
+                        "scale_velocity, quantize, delete_range; returns track, changed count and revision"},
+        {"method": "GET", "path": "/api/projects/{project_id}/tracks/{track_id}/notes?start_beat=&end_beat=",
+         "description": "filtered notes of one MIDI track (project beats)"},
+        {"method": "POST", "path": "/api/projects/{project_id}/tracks/{track_id}/notes/ops", "body": "NoteOps",
+         "description": "batch note ops in one revision: replace_range / add / update / delete"},
+        {"method": "GET", "path": "/api/projects/{project_id}/diagnose?part=&bar_start=&bar_end=",
+         "description": "agent diagnosis: active-edit audit, repeated-bar pattern outliers + evidence, "
+                        "coverage gaps/missing onsets, review/audit summary"},
+        {"method": "POST", "path": "/api/projects/{project_id}/score", "body": "ScoreRequest",
+         "description": "counterfactual score current vs candidate notes (ops or candidate_notes) with "
+                        "audio evidence; lower is better"},
+        {"method": "GET", "path": "/api/projects/{project_id}/brief", "description": "compact agent brief + stage catalog"},
+        {"method": "GET", "path": "/api/projects/{project_id}/stages", "description": "selective stage rerun catalog"},
+        {"method": "POST", "path": "/api/projects/{project_id}/stages/{stage}/run", "body": "StageRunRequest",
+         "description": "rerun one pipeline stage (dry_run=true returns candidate notes without writing); "
+                        "stages: drums_fine, drums, bass, vocals, chords, active, sections, key"},
+        {"method": "POST", "path": "/api/projects/{project_id}/agent", "status_code": "202",
+         "description": "start an AI review/correction agent job for this project"},
+        {"method": "POST", "path": "/api/projects/{project_id}/agent/report",
+         "description": "persist the agent's structured report (analysis/agent_report.json + .md)"},
+        {"method": "POST", "path": "/api/projects/{project_id}/agent/restore", "body": "AgentRestoreRequest",
+         "description": "restore edits/sidecars from the pre-agent backup and re-render"},
         {"method": "POST", "path": "/api/projects/{project_id}/render", "body": "RenderRequest (optional)",
          "description": "rebuild dawproject, preview, midi, musicxml, pdf (targets subset); returns rebuilt/warnings/stale/project"},
         {"method": "GET", "path": "/api/projects/{project_id}/dawproject", "description": "download the .dawproject archive"},
         {"method": "GET", "path": "/api/projects/{project_id}/audio/{audio_path}",
          "description": "audio stream from the .dawproject archive (path as listed in the project model; supports HEAD/Range)"},
         {"method": "GET", "path": "/api/projects/{project_id}/peaks/{audio_path}?columns=1200", "description": "waveform peaks JSON"},
+        {"method": "GET", "path": "/api/projects/{project_id}/inspect/{audio_path}?start_seconds=&end_seconds=&segment_seconds=1.0",
+         "description": "file-level audio telemetry: peak/rms/crest dBFS, clipping, active span, stereo, 6-band spectrum, segments"},
+        {"method": "GET", "path": "/api/projects/{project_id}/audition/{audio_path}?start_seconds=&end_seconds=",
+         "description": "16-bit PCM WAV audition slice of an archive audio entry (cached)"},
         {"method": "GET", "path": "/api/projects/{project_id}/analysis", "description": "list analysis sidecars"},
         {"method": "GET", "path": "/api/projects/{project_id}/analysis/{name}", "description": "one analysis JSON or Markdown/plain-text file"},
         {"method": "GET", "path": "/api/projects/{project_id}/review?part=&severity=&kind=&limit=", "description": "review queue items with id/decision"},
@@ -234,7 +321,7 @@ def guide():
 @app.get("/api/projects")
 def list_projects():
     st = _store()
-    return {"projects": st.list_projects(), "jobs": st.jobs.list(), "projects_root": str(st.root)}
+    return {"projects": st.list_projects(), "jobs": _job_dicts(st.jobs.list()), "projects_root": str(st.root)}
 
 
 @app.post("/api/projects", status_code=202)
@@ -370,6 +457,36 @@ def delete_note(project_id: str, track_id: str, index: int):
     return res
 
 
+@app.post("/api/projects/{project_id}/tracks/{track_id}/notes/transform")
+def transform_notes(project_id: str, track_id: str, body: NoteTransform):
+    try:
+        res = _store().transform_notes(project_id, track_id, body.model_dump(exclude_unset=True))
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
+@app.get("/api/projects/{project_id}/tracks/{track_id}/notes")
+def get_notes(project_id: str, track_id: str, start_beat: float | None = None, end_beat: float | None = None):
+    try:
+        return _store().get_notes(project_id, track_id, start_beat=start_beat, end_beat=end_beat)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.post("/api/projects/{project_id}/tracks/{track_id}/notes/ops")
+def apply_note_edits(project_id: str, track_id: str, body: NoteOps):
+    try:
+        res = _store().apply_note_edits(project_id, track_id, body.ops)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    proj = res["project"]
+    res.update(needs_render=proj.get("needs_render", False), stale=proj.get("stale", []))
+    return res
+
+
 @app.post("/api/projects/{project_id}/render")
 def render_project(project_id: str, body: RenderRequest | None = None):
     targets = body.targets if body else None
@@ -408,6 +525,27 @@ def project_peaks(project_id: str, audio_path: str, columns: int = 1200):
         raise _err(exc) from exc
 
 
+@app.get("/api/projects/{project_id}/inspect/{audio_path:path}")
+def project_inspect(project_id: str, audio_path: str, start_seconds: float | None = None,
+                    end_seconds: float | None = None, segment_seconds: float = 1.0):
+    try:
+        return _store().inspect_audio(project_id, audio_path, start_seconds=start_seconds,
+                                      end_seconds=end_seconds, segment_seconds=segment_seconds)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.get("/api/projects/{project_id}/audition/{audio_path:path}")
+def project_audition(project_id: str, audio_path: str, start_seconds: float | None = None,
+                     end_seconds: float | None = None):
+    try:
+        path = _store().audition_audio(project_id, audio_path, start_seconds=start_seconds,
+                                       end_seconds=end_seconds)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/projects/{project_id}/analysis")
 def project_analysis_list(project_id: str):
     try:
@@ -444,6 +582,77 @@ def review_decisions(project_id: str, body: ReviewDecisions):
         res = _store().review_decide(project_id, [d.model_dump() for d in body.decisions])
         res["review"] = _store().review(project_id, limit=500)
         return res
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.get("/api/projects/{project_id}/diagnose")
+def project_diagnose(project_id: str, part: str = "", bar_start: int | None = None,
+                     bar_end: int | None = None):
+    try:
+        return _store().diagnose(project_id, part=part, bar_start=bar_start, bar_end=bar_end)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.post("/api/projects/{project_id}/score")
+def project_score(project_id: str, body: ScoreRequest):
+    try:
+        cand = [n.model_dump() for n in body.candidate_notes] if body.candidate_notes is not None else None
+        return _store().score_edit(project_id, body.track_id, ops=body.ops, candidate_notes=cand,
+                                   bar_start=body.bar_start, bar_end=body.bar_end)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.get("/api/projects/{project_id}/brief")
+def project_brief(project_id: str):
+    try:
+        return _store().agent_brief(project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.get("/api/projects/{project_id}/stages")
+def project_stages(project_id: str):
+    try:
+        _store().project_dir(project_id)
+        return _store().list_stages()
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.post("/api/projects/{project_id}/stages/{stage}/run")
+def project_run_stage(project_id: str, stage: str, body: StageRunRequest | None = None):
+    params = body.params if body else None
+    dry_run = body.dry_run if body else False
+    try:
+        return _store().rerun_stage(project_id, stage, params=params, dry_run=dry_run)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.post("/api/projects/{project_id}/agent", status_code=202)
+def project_start_agent(project_id: str):
+    try:
+        job = _store().start_agent(project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+    return {"project_id": project_id, "job": job}
+
+
+@app.post("/api/projects/{project_id}/agent/report")
+def project_agent_report(project_id: str, body: dict):
+    try:
+        return _store().finish_agent_session(project_id, body)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.post("/api/projects/{project_id}/agent/restore")
+def project_agent_restore(project_id: str, body: AgentRestoreRequest):
+    try:
+        return _store().restore_agent_state(project_id, body.job_id)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
 
@@ -489,13 +698,16 @@ def list_jobs():
     return {"jobs": _job_dicts(_store().jobs.list()), "now": time.time()}
 
 
+def _public_job(j: dict) -> dict:
+    d = dict(j)
+    d.pop("token", None)
+    d.pop("limits", None)
+    d["log_url"] = f"/api/jobs/{d['id']}/log"
+    return d
+
+
 def _job_dicts(jobs: list[dict]) -> list[dict]:
-    out = []
-    for j in jobs:
-        d = dict(j)
-        d["log_url"] = f"/api/jobs/{d['id']}/log"
-        out.append(d)
-    return out
+    return [_public_job(j) for j in jobs]
 
 
 @app.get("/api/jobs/{job_id}")
@@ -503,8 +715,7 @@ def get_job(job_id: str):
     job = _store().jobs.get(job_id)
     if job is None:
         raise HTTPException(404, "unknown job")
-    job["log_url"] = f"/api/jobs/{job_id}/log"
-    return job
+    return _public_job(job)
 
 
 @app.get("/api/jobs/{job_id}/log")
@@ -520,7 +731,7 @@ def cancel_job(job_id: str):
     job = _store().jobs.cancel(job_id)
     if job is None:
         raise HTTPException(404, "unknown job")
-    return job
+    return _public_job(job)
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -221,9 +221,10 @@ def render(notes: list[MidiNote], tempo: TempoResult, out: Path, kind: str, dura
         if i1 > i0:
             buf[i0:i1] += smp[:i1 - i0] * amp
     peak = float(np.max(np.abs(buf)))
+    if peak <= 1e-9:
+        raise RuntimeError("silent preview")
     target = {"drums": 0.72, "bass": 0.62, "lead": 0.52, "pad": 0.48}.get(kind, 0.6)
-    if peak > 1e-9:
-        buf *= target / peak
+    buf *= target / peak
     fade = min(len(buf) // 2, int(0.005 * SR))
     if fade > 1:
         buf[:fade] *= np.linspace(0.0, 1.0, fade)

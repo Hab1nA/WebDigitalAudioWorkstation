@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 from fastapi.testclient import TestClient
+import mido
 
 from drumscribe.project import beat_to_seconds, parse_dawproject
 from drumscribe.ui import workbench_server
@@ -560,6 +561,92 @@ class ProjectStoreTest(unittest.TestCase):
         time.sleep(2.5)
         self.assertFalse(marker.exists(), "grandchild process survived job cancellation")
 
+    def test_transform_notes_actions(self):
+        pid = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())["id"]
+        original = [dict(n) for n in self.store.load(pid)["tracks"][2]["notes"]]
+        rev = self.store.load(pid)["revision"]
+
+        r = self.store.transform_notes(pid, "tBass", {"action": "transpose", "start_beat": 4, "end_beat": 5,
+                                                      "semitones": 2})
+        self.assertEqual(r["changed"], 1)
+        self.assertEqual([n["pitch"] for n in r["track"]["notes"]], [42, 43])
+        self.assertEqual(r["revision"], rev + 1)
+        self.assertTrue(r["project"]["needs_render"])
+        r = self.store.transform_notes(pid, "tBass", {"action": "transpose", "semitones": 127})
+        self.assertEqual([n["pitch"] for n in r["track"]["notes"]], [127, 127])
+
+        self.store.set_notes(pid, "tBass", original)
+        r = self.store.transform_notes(pid, "tBass", {"action": "shift_time", "start_beat": 6, "delta_beats": 0.5})
+        self.assertEqual([n["time"] for n in r["track"]["notes"]], [4.0, 6.5])
+        before = self.store.load(pid)
+        with self.assertRaises(ValueError):
+            self.store.transform_notes(pid, "tBass", {"action": "shift_time", "delta_beats": -5})
+        self.assertEqual(self.store.load(pid)["revision"], before["revision"])
+
+        self.store.set_notes(pid, "tBass", original)
+        r = self.store.transform_notes(pid, "tBass", {"action": "scale_velocity", "start_beat": 5,
+                                                      "factor": 0.5, "offset": 10})
+        self.assertEqual(r["track"]["notes"][0]["velocity"], original[0]["velocity"])
+        self.assertLess(r["track"]["notes"][1]["velocity"], original[1]["velocity"])
+        r = self.store.transform_notes(pid, "tBass", {"action": "scale_velocity", "factor": 4, "offset": 127})
+        self.assertEqual([n["velocity"] for n in r["track"]["notes"]], [127.0, 127.0])
+
+        self.store.set_notes(pid, "tBass", [dict(original[0], time=4.13), dict(original[1], time=6.37)])
+        r = self.store.transform_notes(pid, "tBass", {"action": "quantize", "grid_beats": 0.5})
+        self.assertEqual([n["time"] for n in r["track"]["notes"]], [4.0, 6.5])
+        self.store.set_notes(pid, "tBass", [dict(original[0], time=4.2)])
+        r = self.store.transform_notes(pid, "tBass", {"action": "quantize", "grid_beats": 0.5, "strength": 0.5})
+        self.assertEqual(r["track"]["notes"][0]["time"], 4.1)
+        self.store.set_notes(pid, "tBass", [dict(original[0], time=4.0)])
+        before = self.store.load(pid)
+        r = self.store.transform_notes(pid, "tBass", {"action": "quantize", "grid_beats": 0.5})
+        self.assertEqual(r["changed"], 0)
+        self.assertEqual(r["revision"], before["revision"])
+
+        self.store.set_notes(pid, "tBass", original)
+        r = self.store.transform_notes(pid, "tBass", {"action": "delete_range", "start_beat": 5, "end_beat": 7})
+        self.assertEqual(r["changed"], 1)
+        self.assertEqual([n["time"] for n in r["track"]["notes"]], [4.0])
+
+        for op in ({"action": "delete_range"}, {"action": "transpose"}, {"action": "bogus"},
+                   {"action": "transpose", "semitones": 1, "grid_beats": 0.5},
+                   {"action": "transpose", "semitones": 1, "wat": 2}):
+            with self.assertRaises(ValueError):
+                self.store.transform_notes(pid, "tBass", op)
+
+    def test_audio_inspect_and_audition(self):
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        m = self.store.inspect_audio(pid, "audio/mix.wav", segment_seconds=1.0)
+        self.assertEqual(m["sample_rate"], 44100)
+        self.assertEqual(m["channels"], 1)
+        self.assertAlmostEqual(m["seconds"], 4.0, places=2)
+        self.assertIsNotNone(m["peak_dbfs"])
+        self.assertGreater(m["spectrum_bands"]["low_mid_250_500hz"]["energy_pct"], 80.0)
+        self.assertEqual(len(m["segments"]), 4)
+        sliced = self.store.inspect_audio(pid, "audio/mix.wav", start_seconds=1.0, end_seconds=2.0)
+        self.assertAlmostEqual(sliced["seconds"], 1.0, places=2)
+        out = self.store.audition_audio(pid, "audio/mix.wav", start_seconds=1.0, end_seconds=2.0)
+        self.assertTrue(out.is_file())
+        info = sf.info(str(out))
+        self.assertAlmostEqual(info.duration, 1.0, places=2)
+        self.assertEqual(info.samplerate, 44100)
+        self.assertEqual(self.store.audition_audio(pid, "audio/mix.wav", start_seconds=1.0, end_seconds=2.0), out)
+        with self.assertRaises(ValueError):
+            self.store.inspect_audio(pid, "audio/mix.wav", start_seconds=-1)
+        with self.assertRaises(KeyError):
+            self.store.inspect_audio(pid, "audio/../x")
+        # read-only mode keeps audition caches outside the project directory
+        cache_dir = self.store.root / pid / ".cache" / "audition"
+        before = sorted(p.name for p in cache_dir.iterdir())
+        self.store.read_only = True
+        try:
+            ro = self.store.audition_audio(pid, "audio/mix.wav", start_seconds=0.5, end_seconds=1.5)
+            self.assertIn("drumscribe-readonly-cache", Path(ro).parts)
+            self.assertEqual(sorted(p.name for p in cache_dir.iterdir()), before)
+        finally:
+            self.store.read_only = False
+
     def test_read_only_and_artifact_endpoint_paths(self):
         model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
         pid = model["id"]
@@ -573,6 +660,74 @@ class ProjectStoreTest(unittest.TestCase):
                 self.store.sidecar_file(pid, bad)
         with self.assertRaises(KeyError):
             self.store.audio_entry(pid, "project.xml")
+
+
+class SlideRebuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.store = ProjectStore(self.root / "projects")
+        self.wav = self.root / "tone.wav"
+        _tone(self.wav)
+        self.dp = make_dawproject(self.root / "Song.dawproject", wav=self.wav)
+        self.pid = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())["id"]
+        self.sd = self.store.root / self.pid
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write_bass_json(self, data: dict) -> None:
+        (self.sd / "analysis").mkdir(exist_ok=True)
+        (self.sd / "analysis" / "bass.json").write_text(json.dumps(data), encoding="utf-8")
+
+    @staticmethod
+    def _messages(path: Path) -> list:
+        return [msg for track in mido.MidiFile(str(path)).tracks for msg in track]
+
+    def test_rebuild_restores_pitch_bend_and_glissando(self):
+        self._write_bass_json({"shift": -4.0, "slides": {"details": [
+            {"beat": 2.0, "from_pitch": 40, "to_pitch": 43, "slide_beats": 0.25}]}})
+        res = self.store.render(self.pid, targets=["midi", "musicxml"])
+        self.assertIn("midi/bass.mid", res["rebuilt"])
+        self.assertIn("midi/bass_preview.mid", res["rebuilt"])
+        self.assertIn("midi/Song_instruments.mid", res["rebuilt"])
+        self.assertIn("scores/bass.musicxml", res["rebuilt"])
+        for rel in ("midi/bass.mid", "midi/bass_preview.mid", "midi/Song_instruments.mid"):
+            msgs = self._messages(self.sd / rel)
+            self.assertTrue(any(m.type == "pitchwheel" for m in msgs), rel)
+            rpn = [(m.control, m.value) for m in msgs if m.type == "control_change"]
+            self.assertIn((101, 0), rpn, rel)
+            self.assertIn((6, 12), rpn, rel)
+        xml = (self.sd / "scores" / "bass.musicxml").read_text(encoding="utf-8")
+        self.assertIn('glissando type="start"', xml)
+        self.assertIn('glissando type="stop"', xml)
+        # an unrelated note edit keeps the slide
+        bass = next(t for t in self.store.load(self.pid)["tracks"] if t["id"] == "tBass")
+        self.store.update_note(self.pid, "tBass", 0, {"velocity": 80})
+        self.store.render(self.pid, targets=["midi"])
+        self.assertTrue(any(m.type == "pitchwheel" for m in self._messages(self.sd / "midi" / "bass.mid")))
+        # deleting the target drops the slide cleanly
+        target = next(i for i, n in enumerate(bass["notes"]) if n["pitch"] == 43)
+        self.store.delete_note(self.pid, "tBass", target)
+        self.store.render(self.pid, targets=["midi", "musicxml"])
+        self.assertFalse(any(m.type == "pitchwheel" for m in self._messages(self.sd / "midi" / "bass.mid")))
+        xml = (self.sd / "scores" / "bass.musicxml").read_text(encoding="utf-8")
+        self.assertNotIn("glissando", xml)
+
+    def test_old_or_unmatched_slide_metadata_is_ignored(self):
+        old_pid = self.store.import_dawproject("Old.dawproject", self.dp.read_bytes())["id"]
+        old_sd = self.store.root / old_pid
+        (old_sd / "analysis").mkdir(exist_ok=True)
+        (old_sd / "analysis" / "bass.json").write_text(json.dumps({"slides": {"details": [
+            {"beat": 2.0, "from_pitch": 40, "to_pitch": 43}]}}), encoding="utf-8")
+        res = self.store.render(old_pid, targets=["midi"])
+        self.assertIn("midi/bass.mid", res["rebuilt"])
+        self.assertFalse(any(m.type == "pitchwheel" for m in self._messages(old_sd / "midi" / "bass.mid")))
+        # shift present but the target beat does not match any note
+        self._write_bass_json({"shift": -4.0, "slides": {"details": [
+            {"beat": 99.0, "from_pitch": 40, "to_pitch": 43, "slide_beats": 0.25}]}})
+        self.store.render(self.pid, targets=["midi"])
+        self.assertFalse(any(m.type == "pitchwheel" for m in self._messages(self.sd / "midi" / "bass.mid")))
 
 
 class WorkbenchApiTest(unittest.TestCase):
@@ -626,6 +781,52 @@ class WorkbenchApiTest(unittest.TestCase):
         self.assertEqual(self.c.get("/api/projects/nope").status_code, 404)
         self.assertEqual(self.c.get("/index.html").status_code, 200)
         self.assertIn("drumscribe", self.c.get("/").text)
+
+    def test_transform_notes_api(self):
+        r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
+        pid = r.json()["project_id"]
+        r = self.c.post(f"/api/projects/{pid}/tracks/tBass/notes/transform",
+                        json={"action": "transpose", "start_beat": 4, "end_beat": 5, "semitones": 1})
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["changed"], 1)
+        self.assertEqual(data["track"]["notes"][0]["pitch"], 41)
+        self.assertTrue(data["needs_render"])
+        self.assertTrue(data["stale"])
+        self.assertEqual(self.c.post(f"/api/projects/{pid}/tracks/tBass/notes/transform",
+                                     json={"action": "delete_range"}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/projects/{pid}/tracks/tBass/notes/transform",
+                                     json={"action": "shift_time", "delta_beats": -10}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/projects/{pid}/tracks/tBass/notes/transform",
+                                     json={"action": "transpose", "semitones": 1, "extra": 1}).status_code, 422)
+        self.assertEqual(self.c.post(f"/api/projects/{pid}/tracks/tMix/notes/transform",
+                                     json={"action": "transpose", "semitones": 1}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/projects/{pid}/tracks/nope/notes/transform",
+                                     json={"action": "transpose", "semitones": 1}).status_code, 404)
+
+    def test_audio_inspect_and_audition_api(self):
+        r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
+        self.assertEqual(r.status_code, 201, r.text)
+        pid = r.json()["project_id"]
+        paths = [e["path"] for e in self.c.get("/api/guide").json()["endpoints"]]
+        self.assertTrue(any("/inspect/" in p for p in paths))
+        self.assertTrue(any("/audition/" in p for p in paths))
+        r = self.c.get(f"/api/projects/{pid}/inspect/audio/mix.wav?segment_seconds=2")
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["channels"], 1)
+        self.assertEqual(len(data["segments"]), 2)
+        self.assertIn("peak_dbfs", data)
+        r = self.c.get(f"/api/projects/{pid}/audition/audio/mix.wav?start_seconds=1&end_seconds=2.5")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.headers["content-type"], "audio/wav")
+        y, sr = sf.read(io.BytesIO(r.content), always_2d=True)
+        self.assertEqual(sr, 44100)
+        self.assertEqual(y.shape[0], round(1.5 * 44100))
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/inspect/audio/../x").status_code, 404)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/audition/audio/missing.wav").status_code, 404)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/inspect/audio/mix.wav?start_seconds=5&end_seconds=6").status_code, 400)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}/audition/audio/mix.wav?start_seconds=-1").status_code, 400)
 
     def test_edit_render_and_review_decision_api(self):
         r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
@@ -787,6 +988,219 @@ class WorkbenchApiTest(unittest.TestCase):
         r = self.c.post(f"/api/projects/{pid}/retranscribe", json={})
         self.assertEqual(r.status_code, 202)
         self.assertEqual(self.c.post("/api/projects/nope/retranscribe", json={}).status_code, 404)
+
+
+class AgentWorkbenchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.store = ProjectStore(self.root / "projects")
+        self._old_store = store_mod._STORE
+        store_mod._STORE = self.store
+        self.wav = self.root / "tone.wav"
+        _tone(self.wav)
+        self.dp = make_dawproject(self.root / "Song.dawproject", wav=self.wav)
+        self.client_ctx = TestClient(workbench_server.app)
+        self.c = self.client_ctx.__enter__()
+        r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
+        self.assertEqual(r.status_code, 201, r.text)
+        self.pid = r.json()["project_id"]
+        self.pdir = self.store.root / self.pid
+        write_sidecar(self.pdir)
+        an = self.pdir / "analysis"
+        tempo = {"bpm": 120.0, "beats_per_bar": 4, "phase": 0,
+                 "beats": [i * 0.5 for i in range(9)], "downbeats": [], "bars": [], "duration": 4.0}
+        (an / "tempo.json").write_text(json.dumps(tempo), encoding="utf-8")
+        (an / "run_options.json").write_text(json.dumps({"start_bar": 1}), encoding="utf-8")
+        (self.pdir / "audio").mkdir(exist_ok=True)
+        _tone(self.pdir / "audio" / "bass.wav", freq=110.0)
+        _tone(self.pdir / "audio" / "mix.wav", freq=220.0)
+
+    def tearDown(self):
+        self.client_ctx.__exit__(None, None, None)
+        store_mod._STORE = self._old_store
+        self.tmp.cleanup()
+
+    def test_get_notes_apply_ops_score_and_review_note(self):
+        r = self.c.get(f"/api/projects/{self.pid}/tracks/tBass/notes?start_beat=4&end_beat=6")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["count"], 1)
+        self.assertEqual(r.json()["notes"][0]["pitch"], 40)
+        ops = [
+            {"action": "replace_range", "start_beat": 4, "end_beat": 6,
+             "notes": [{"time": 4, "duration": 1, "pitch": 40}, {"time": 5, "duration": 1, "pitch": 43}]},
+            {"action": "add", "note": {"time": 6.5, "duration": 0.5, "pitch": 45}},
+            {"action": "update", "index": 0, "patch": {"pitch": 41}},
+            {"action": "delete", "index": 1},
+        ]
+        r = self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes/ops", json={"ops": ops})
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        pitches = [n["pitch"] for n in data["track"]["notes"]]
+        self.assertEqual(pitches, [41, 43, 45])
+        self.assertEqual(data["revision"], 1)
+        self.assertTrue(data["needs_render"])
+        self.assertEqual(self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes/ops",
+                                     json={"ops": [{"action": "bogus"}]}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes/ops",
+                                     json={"ops": [{"action": "delete", "index": 99}]}).status_code, 400)
+        # counterfactual scoring on the bass track
+        r = self.c.post(f"/api/projects/{self.pid}/score", json={
+            "track_id": "tBass", "ops": [{"action": "delete", "index": 0}], "bar_start": 1, "bar_end": 2})
+        self.assertEqual(r.status_code, 200, r.text)
+        sc = r.json()
+        self.assertEqual(sc["part"], "bass")
+        self.assertIn("delta", sc)
+        self.assertEqual(sc["changed_notes"], 1)
+        # review decisions record agent notes and provenance
+        r = self.c.post(f"/api/projects/{self.pid}/review/decisions", json={"decisions": [
+            {"id": "r0", "decision": "rejected", "note": "no audio support", "source": "agent"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        rev = self.c.get(f"/api/projects/{self.pid}/review?part=bass").json()
+        self.assertEqual(rev["items"][0]["decision"], "rejected")
+        self.assertEqual(rev["items"][0]["note"], "no audio support")
+        self.assertEqual(rev["items"][0]["decided_by"], "agent")
+
+    def test_diagnose_stages_brief_and_agent_report_api(self):
+        from drumscribe.workbench import restage
+
+        r = self.c.get(f"/api/projects/{self.pid}/diagnose?part=bass")
+        self.assertEqual(r.status_code, 200, r.text)
+        diag = r.json()
+        for key in ("project", "review", "active_audit", "pattern_groups", "coverage", "audit"):
+            self.assertIn(key, diag)
+        self.assertTrue((self.pdir / "analysis" / "agent_diagnosis.json").is_file())
+        self.assertEqual(self.c.get(f"/api/projects/{self.pid}/brief").status_code, 200)
+        r = self.c.get(f"/api/projects/{self.pid}/stages")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("bass", r.json()["stages"])
+        # key stage: dry run does not write, apply writes sidecar
+        with mock.patch.object(restage.key_mod, "detect_key", return_value=("C", 0)):
+            r = self.c.post(f"/api/projects/{self.pid}/stages/key/run", json={"dry_run": True})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertFalse((self.pdir / "analysis" / "key.json").exists())
+            r = self.c.post(f"/api/projects/{self.pid}/stages/key/run", json={"dry_run": False})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertTrue(r.json()["applied"])
+            self.assertEqual(json.loads((self.pdir / "analysis" / "key.json").read_text(encoding="utf-8")),
+                             {"name": "C", "fifths": 0})
+        # fake bass stage applies notes + sidecar and journals the run
+        new_notes = [{"time": 4.0, "duration": 1.0, "pitch": 42, "velocity": 90, "channel": 0}]
+
+        def fake_bass(pd, model, coords, tempo, p, dry_run, stage):
+            return {"role": "bass", "notes_after": new_notes,
+                    "sidecar_writes": {"analysis/bass.json": {"quantized": new_notes, "shift": 0}},
+                    "summary": {"notes": 1}, "warnings": []}
+
+        with mock.patch.dict(restage._IMPL, {"bass": fake_bass}):
+            r = self.c.post(f"/api/projects/{self.pid}/stages/bass/run",
+                            json={"dry_run": True, "params": {"fill_active_fraction": 0.5}})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertFalse((self.pdir / "analysis" / "bass.json").exists())
+            r = self.c.post(f"/api/projects/{self.pid}/stages/bass/run", json={"dry_run": False})
+            self.assertEqual(r.status_code, 200, r.text)
+            body = r.json()
+            self.assertTrue(body["applied"])
+            self.assertEqual(body["changed_notes"], 2)
+            self.assertNotIn("sidecar_writes", body)
+            self.assertEqual(json.loads((self.pdir / "analysis" / "bass.json").read_text(encoding="utf-8"))["shift"], 0)
+            runs = json.loads((self.pdir / "analysis" / "stage_runs.json").read_text(encoding="utf-8"))
+            self.assertEqual(runs[-1]["stage"], "bass")
+            tr = next(t for t in self.c.get(f"/api/projects/{self.pid}").json()["tracks"] if t["id"] == "tBass")
+            self.assertEqual([n["pitch"] for n in tr["notes"]], [42])
+        self.assertEqual(self.c.post(f"/api/projects/{self.pid}/stages/nope/run", json={}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/projects/{self.pid}/stages/bass/run",
+                                     json={"params": {"bogus": 1}}).status_code, 400)
+        # agent report endpoint persists json + markdown
+        r = self.c.post(f"/api/projects/{self.pid}/agent/report", json={
+            "summary": "checked backend", "findings": [{"bar": 4, "issue": "pattern"}],
+            "decisions": [{"id": "r0", "decision": "rejected"}], "edits": [{"track": "tBass", "changed": 1}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        report = json.loads((self.pdir / "analysis" / "agent_report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["summary"], "checked backend")
+        md = (self.pdir / "analysis" / "agent_report.md").read_text(encoding="utf-8")
+        self.assertIn("checked backend", md)
+        self.assertIn("已做修改", md)
+
+    def test_agent_job_fake_cli_backup_and_token_guard(self):
+        from drumscribe.workbench import agent as agent_mod
+
+        self.store.add_note(self.pid, "tBass", {"time": 4.0, "duration": 0.5, "pitch": 40})
+        script = ("import pathlib, sys\n"
+                  "p = pathlib.Path(sys.argv[1]); assert p.is_file(), p\n"
+                  "assert (pathlib.Path.cwd() / '.zcode' / 'config.json').is_file()\n"
+                  "print('fake agent ok')\n")
+        env = {"DRUMSCRIBE_AGENT_CMD": json.dumps([sys.executable, "-c", script, "{prompt_file}"])}
+        with mock.patch.dict(os.environ, env):
+            job = self.store.start_agent(self.pid)
+            self.assertNotIn("token", job)
+            deadline = time.time() + 15
+            cur = None
+            while time.time() < deadline:
+                cur = self.store.jobs.get(job["id"])
+                if cur and cur.get("status") not in ("queued", "running"):
+                    break
+                time.sleep(0.1)
+            self.assertEqual(cur["status"], "done", cur)
+            self.assertEqual(cur["kind"], "agent")
+            self.assertFalse(cur["has_report"])
+            log = self.store.job_log(job["id"])
+            self.assertIn("fake agent ok", log)
+            workdir = self.pdir / ".agent_runs" / job["id"] / "workdir"
+            self.assertTrue((workdir / ".zcode" / "config.json").is_file())
+            cfg = json.loads((workdir / ".zcode" / "config.json").read_text(encoding="utf-8"))
+            srv = cfg["mcp"]["servers"]["drumscribe"]
+            self.assertEqual(srv["args"][:3], ["-m", "drumscribe.workbench.mcp", "--url"])
+            self.assertIn("DRUMSCRIBE_AGENT_TOKEN", srv["env"])
+            self.assertTrue(list((self.pdir / ".agent_runs" / job["id"] / "backup").glob("*")))
+            # after the job finished the project is editable again
+            r = self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes",
+                            json={"time": 7.0, "duration": 0.5, "pitch": 43})
+            self.assertEqual(r.status_code, 201, r.text)
+        # backup + restore round-trip
+        backup = agent_mod.create_agent_backup(self.pdir, "jobrestore")
+        self.assertTrue((backup / "edits.json").is_file())
+
+        def bass_notes():
+            tr = next(t for t in self.store.load(self.pid)["tracks"] if t["id"] == "tBass")
+            return [(n["time"], n["pitch"]) for n in tr["notes"]]
+
+        before = bass_notes()
+        self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes",
+                    json={"time": 9.0, "duration": 0.5, "pitch": 44})
+        with mock.patch.object(self.store, "render", return_value={}):
+            res = self.store.restore_agent_state(self.pid, "jobrestore")
+        self.assertIn("edits.json", res["restored"])
+        self.assertEqual(before, bass_notes())
+        # token guard: external write 409, matching agent token allowed
+        self.store.jobs._jobs.append({"id": "agrun", "project_id": self.pid, "title": "T", "kind": "agent",
+                                      "status": "running", "token": "tok123", "limits": {}, "created": time.time()})
+        self.store.jobs._save()
+        self.store._agent_tokens["tok123"] = {"project_id": self.pid, "limits": {},
+                                              "writes": 0, "stage_runs": 0, "job_id": "agrun"}
+        try:
+            body = {"time": 10.0, "duration": 0.5, "pitch": 45}
+            r = self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes", json=body)
+            self.assertEqual(r.status_code, 409, r.text)
+            r = self.c.post(f"/api/projects/{self.pid}/tracks/tBass/notes", json=body,
+                            headers={"X-Drumscribe-Token": "tok123"})
+            self.assertEqual(r.status_code, 201, r.text)
+            r = self.c.get("/api/jobs/agrun")
+            self.assertEqual(r.status_code, 200)
+            self.assertNotIn("token", r.json())
+        finally:
+            self.store._agent_tokens.pop("tok123", None)
+            self.store.jobs.update("agrun", status="done", finished=time.time())
+        # auto-trigger decision on transcribe completion
+        with mock.patch.object(self.store, "start_agent") as start:
+            self.store._after_job_done({"kind": "transcribe", "project_id": self.pid, "id": "j1",
+                                        "options": {"agent": True}})
+            self.assertEqual(start.call_count, 1)
+            self.store._after_job_done({"kind": "transcribe", "project_id": self.pid, "id": "j2", "options": {}})
+            self.assertEqual(start.call_count, 1)
+            self.store._after_job_done({"kind": "agent", "project_id": self.pid, "id": "j3",
+                                        "options": {"agent": True}})
+            self.assertEqual(start.call_count, 1)
 
 
 if __name__ == "__main__":

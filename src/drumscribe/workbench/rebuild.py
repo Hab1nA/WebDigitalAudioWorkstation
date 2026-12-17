@@ -102,11 +102,63 @@ def _local_tempo(tempo_points: list[dict], start_beat: float) -> list[tuple[floa
     return out
 
 
-def _midi_notes(track: dict, *, offset: float = 0.0, limit_end: float | None = None) -> list[notation.MidiNote]:
-    notes = []
+def _load_slides(project_dir: Path, role: str | None) -> list[dict]:
+    """Bass slide metadata saved by the pipeline, converted from raw beats to project beats."""
+    if role != "bass":
+        return []
+    try:
+        import json
+        data = json.loads((project_dir / "analysis" / "bass.json").read_text(encoding="utf-8"))
+        shift = float(data["shift"])
+        details = data["slides"]["details"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    out = []
+    for d in details if isinstance(details, list) else []:
+        try:
+            if not isinstance(d, dict):
+                continue
+            out.append({"beat": float(d["beat"]) - shift, "from_pitch": int(d["from_pitch"]),
+                        "to_pitch": int(d["to_pitch"]), "slide_beats": float(d.get("slide_beats") or 0.25)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _midi_notes(track: dict, *, offset: float = 0.0, limit_end: float | None = None,
+                slides: list[dict] | tuple = ()) -> list[notation.MidiNote]:
+    raw = []
     for n in track.get("notes") or []:
-        t = float(n["time"]) - offset
-        d = float(n["duration"])
+        raw.append({"time": float(n["time"]), "duration": float(n["duration"]), "pitch": int(n["pitch"]),
+                    "velocity": int(round(float(n.get("velocity", 90)))), "channel": int(n.get("channel") or 0),
+                    "slide_from": None, "slide_to": None, "slide_beats": None})
+    if slides:
+        tolerant = 1.0 / 48.0
+        for s in slides:
+            target = None
+            for item in raw:
+                if item["slide_from"] is not None or item["pitch"] != s["to_pitch"]:
+                    continue
+                if abs(item["time"] - s["beat"]) <= tolerant:
+                    if target is None or abs(item["time"] - s["beat"]) < abs(target["time"] - s["beat"]):
+                        target = item
+            if target is None:
+                continue
+            source = None
+            for item in raw:
+                if item["pitch"] != s["from_pitch"] or item["time"] >= target["time"] - 1e-6:
+                    continue
+                if source is None or item["time"] > source["time"]:
+                    source = item
+            if source is None:
+                continue
+            target["slide_from"] = s["from_pitch"]
+            target["slide_beats"] = s["slide_beats"]
+            source["slide_to"] = s["to_pitch"]
+    notes = []
+    for item in raw:
+        t = item["time"] - offset
+        d = item["duration"]
         if limit_end is not None:
             if t >= limit_end - 1e-9 or t + d <= 0:
                 continue
@@ -114,8 +166,9 @@ def _midi_notes(track: dict, *, offset: float = 0.0, limit_end: float | None = N
                 d += t
                 t = 0.0
         notes.append(notation.MidiNote(start_beat=max(0.0, t), duration_beats=max(1.0 / 64.0, d),
-                                       pitch=int(n["pitch"]), velocity=int(round(float(n.get("velocity", 90)))),
-                                       channel=int(n.get("channel") or 0)))
+                                       pitch=item["pitch"], velocity=item["velocity"], channel=item["channel"],
+                                       slide_from=item["slide_from"], slide_to=item["slide_to"],
+                                       slide_beats=item["slide_beats"]))
     notes.sort(key=lambda n: (n.start_beat, n.pitch, n.duration_beats))
     return notes
 
@@ -316,7 +369,8 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
                 "preview_audio": f"{nm}_preview.wav", "score": f"{nm}.musicxml",
                 "program": 0, "channel": 0, "tab": False, "clef": "treble",
                 "polyphonic": tr["name"].lower().startswith("chord"), "synth": "pad", "score_supported": True}
-            mv = _midi_notes(tr)
+            slides = _load_slides(project_dir, role)
+            mv = _midi_notes(tr, slides=slides)
             # ---- MIDI sidecars
             if "midi" in targets:
                 try:
@@ -330,7 +384,7 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
                         clip = pv_tr["clips"][0]
                         b0 = float(clip["start_beat"])
                         db = float(clip["duration_beats"])
-                        local = _midi_notes(tr, offset=b0, limit_end=db)
+                        local = _midi_notes(tr, offset=b0, limit_end=db, slides=slides)
                         notation.write_midi(local, mdir / spec["preview_midi"],
                                             _local_tempo(tempo, b0), [], name=spec["title"],
                                             beats_per_bar=bpb, program=spec["program"], channel=spec["channel"])
@@ -350,7 +404,7 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
                 dur = float(clip.get("duration_seconds") or 0.0)
                 if dur <= 0:
                     dur = max(0.1, beat_to_seconds(tempo, b0 + db) - beat_to_seconds(tempo, b0))
-                local = _midi_notes(tr, offset=b0, limit_end=db)
+                local = _midi_notes(tr, offset=b0, limit_end=db, slides=slides)
                 try:
                     with tempfile.TemporaryDirectory() as td:
                         tmp = Path(td)
@@ -364,7 +418,7 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
                         except Exception as exc:  # noqa: BLE001
                             warnings.append(f"{tr['name']}: preview render failed ({type(exc).__name__}: {exc})")
                         if rendered is None:
-                            warnings.append(f"{tr['name']}: FluidSynth preview unavailable; preview kept")
+                            warnings.append(f"{tr['name']}: preview render unavailable or silent; preview kept")
                             stale.append(f"preview:{nm}")
                             continue
                         data = rendered.read_bytes()
@@ -424,7 +478,8 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
                     continue
                 role = role_for_track(tr)
                 spec = ROLES.get(role, {}) if role else {}
-                parts.append((tr["name"], _midi_notes(tr), spec.get("program", 0), spec.get("channel", 0)))
+                parts.append((tr["name"], _midi_notes(tr, slides=_load_slides(project_dir, role)),
+                              spec.get("program", 0), spec.get("channel", 0)))
             if parts:
                 mdir = project_dir / "midi"
                 mdir.mkdir(parents=True, exist_ok=True)

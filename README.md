@@ -13,14 +13,19 @@
 - **项目浏览器**：列出 `projects/<id>/` 项目，显示时长、速度、轨道数、音符数与任务状态；支持上传/本机路径新建扒谱、
   上传 `.dawproject` 导入；每行和项目标题旁可编辑标题/艺人，每行与项目检查器可永久删除项目。
 - **新建扒谱**：在模态框里选择来源（上传音频 / 本机路径）、填写标题/艺人、勾选鼓/贝斯/人声/和弦以及
-  Serum 音色/PDF 乐谱/主动校正；模型、段落、采样率等内部选项收在「高级设置」。提交后在「任务」抽屉查看进度、
+  Serum 音色/PDF 乐谱/主动校正/AI 自动校正；模型、段落、采样率等内部选项收在「高级设置」。提交后在「任务」抽屉查看进度、
   完整日志和取消。
+- **AI 自动校正 Agent**：扒谱完成后可自动拉起本机 ZCode CLI 会话（`options.agent=true`，新建模态默认勾选；
+  也可在项目检查器点「AI 校正」手动触发）。Agent 通过 MCP 工具诊断全曲（review 队列、active 已做修改审计、
+  相似小节不一致、覆盖漏音）、用 `score_edit` 做反事实验证、批量改音符或用 `rerun_stage` 调整参数重跑单个管线阶段，
+  最后写 `analysis/agent_report.{json,md}`。本地命令配置在 gitignored 的 `agent.local.json` 或 `DRUMSCRIBE_AGENT_CMD`
+  （不复制模型密钥，沿用用户级 ZCode 登录/配置）。
 - **编排工作台**：
   - 常驻走带条：播放/停止/回零/循环、小节.拍与时间 LCD、速度/拍号、监听来源（原曲 / 分轨 / MIDI）、
     主音量与电平表、时间轴缩放/适应窗口。
   - 时间轴：小节/拍标尺、段落 marker、音频波形片段、MIDI 音符概览；MIDI 轨置顶、同名声部同色、轨道头静音/独奏。
   - 钢琴卷帘：钢琴键/鼓件名、力度轨、点击选中、双击添加、拖动移动、右缘改时值、力度条拖动、方向键微调、
-    Delete 删除、网格吸附、缩放；支持键盘聚焦网格后用 Enter/方向键选音符。
+    Delete 删除、按当前网格量化整轨、网格吸附、缩放；支持键盘聚焦网格后用 Enter/方向键选音符。
   - 检查器：轨道名称/颜色/音量（dB）/声像（L/C/R）；所选音符的起始拍/时值拍/音高/力度与小节·拍位置；
     工程信息、未渲染/未重建提示、重新扒谱与删除项目入口。
   - 快捷键：`Space` 播放/暂停、`L` 循环、`Home` 回零、`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` 撤销重做轨道与音符编辑。
@@ -34,7 +39,8 @@
   未重建项与警告显示在检查器；局部渲染不会误标为已同步。
 - **项目生命周期**：创建、上传、导入、标题/艺人编辑、重新扒谱、永久删除；有活动任务时禁止修改/删除/渲染（409）。
 - **Agent / 脚本接口**：完整 REST API、`/api/guide`、`/openapi.json`、`/docs`、纯标准库 `WorkbenchClient`、
-  `python -m drumscribe.workbench` CLI，以及页面右上角的「API」参考对话框。
+  `python -m drumscribe.workbench` CLI、stdio MCP 适配层（`python -m drumscribe.workbench.mcp`），以及页面右上角的「API」参考对话框；
+  音频文件可做客观体检（peak/RMS/crest/削波/立体声/频段/分段）与按秒 WAV 试听切片，MIDI 轨支持区间批量编辑。
 - **安全与只读**：默认只监听本机；路径/白名单/大小限制；`--read-only` 下界面与 API 都禁用写操作，且不修改项目目录。
 
 ## 快速开始
@@ -49,10 +55,15 @@
 ```bash
 uv sync                                  # 基础依赖
 uv sync --extra transcribe               # SwiftF0 / soxr（完整人声/音高扒谱建议安装）
-uv run python -m drumscribe.ui --projects projects    # 启动工作台，默认 http://127.0.0.1:8768
+uv run python -m drumscribe.ui --projects projects          # 浏览器模式：http://127.0.0.1:8768
+uv run python -m drumscribe.ui.desktop --projects projects  # 桌面窗口模式（WebView2，无需浏览器）
 ```
 
-Windows 可直接运行 `start-drumscribe-server.cmd`（`127.0.0.1:8768`，项目目录为 `projects/`，并自动打开浏览器）；
+Windows 可直接双击 `start-drumscribe-app.cmd` 以桌面窗口启动（基于 pywebview + WebView2，无控制台窗口）；
+也可创建快捷方式：目标 `<仓库>\.venv\Scripts\pythonw.exe`，参数 `-m drumscribe.ui.desktop --projects "<仓库>\projects"`，
+起始位置 `<仓库>`，图标 `src\drumscribe\ui\static\icon.ico`。若 8768 端口已有工作台服务，窗口会直接连接它，
+关闭窗口不会停止该服务；否则窗口自带本地服务，关闭时停止（仍有运行中任务时会先弹出确认）。
+需要浏览器/局域网访问时仍可用 `start-drumscribe-server.cmd`（`127.0.0.1:8768`，自动打开浏览器），
 `stop-drumscribe-server.cmd` 停止占用 8768 端口的进程。脚本里的仓库路径为本机路径，仓库移动后请相应修改或直接使用上面的命令。
 
 首次启动可以打开样例项目 `projects/single_file_test/`，或点击「新建扒谱」/「导入 `.dawproject`」。
@@ -152,19 +163,26 @@ projects/<project-id>/
 | `DELETE /api/projects/{id}` | 永久删除项目目录、暂存与终态 job 记录（活动任务 409） |
 | `PATCH /api/projects/{id}/tracks/{track_id}` | 修改轨道 `name/volume/pan/mute/color` |
 | `PUT/POST/PATCH/DELETE /api/projects/{id}/tracks/{track_id}/notes[/index]` | 替换 / 添加 / 修改 / 删除音符 |
+| `POST /api/projects/{id}/tracks/{track_id}/notes/transform` | 区间批量编辑 `[start_beat, end_beat)`：`transpose` / `shift_time` / `scale_velocity` / `quantize` / `delete_range` |
 | `POST /api/projects/{id}/render` | 重渲染（可选 `targets`、`track_ids`） |
 | `GET /api/projects/{id}/dawproject` | 下载 `.dawproject` |
 | `GET/HEAD /api/projects/{id}/audio/{path}`、`/peaks/{path}` | 工程内音频流（支持 Range）与波形 peaks |
+| `GET /api/projects/{id}/inspect/{path}`、`/audition/{path}` | 音频客观体检指标（peak/RMS/crest dBFS、削波、有声区间、立体声、6 频段、分段）与 16-bit WAV 试听切片（`start_seconds`/`end_seconds`） |
 | `GET /api/projects/{id}/analysis[/name]` | 分析文件列表 / JSON / Markdown/文本 |
-| `GET /api/projects/{id}/review`、`POST .../review/decisions` | 复核队列（`part/kind/severity` 过滤）与核对标记保存 |
+| `GET /api/projects/{id}/review`、`POST .../review/decisions` | 复核队列（`part/kind/severity` 过滤）与核对标记保存（决定可带 `note`/`source`） |
+| `GET .../tracks/{tid}/notes`、`POST .../notes/ops` | 过滤读取音符；批量音符操作（`replace_range`/`add`/`update`/`delete`，一次 revision） |
+| `GET /api/projects/{id}/diagnose`、`/brief` | AI 诊断：active 修改审计、重复节奏小节不一致+证据、覆盖漏音、review/audit 摘要 |
+| `POST /api/projects/{id}/score` | 反事实评分：比较当前与候选音符的音频证据目标值（bass/vocal/drums） |
+| `GET /api/projects/{id}/stages`、`POST .../stages/{stage}/run` | 阶段重跑目录与运行（`drums_fine/drums/bass/vocals/chords/active/sections/key`，支持 `dry_run` 与参数覆盖） |
+| `POST /api/projects/{id}/agent`、`.../agent/report`、`.../agent/restore` | 启动/记录/回滚 AI 校正任务（独立线程，运行中外部写入 409，agent 用 `X-Drumscribe-Token` 写入） |
 | `GET /api/projects/{id}/artifacts`、`/file/{rel}` | 递归产物列表与文件下载；`?inline=1` 内联 PDF/MD/JSON |
 | `POST /api/projects/{id}/retranscribe` | 用原始音频重新运行完整扒谱（会覆盖产物、编辑和复核决定） |
 | `GET /api/jobs`、`/api/jobs/{id}`、`/api/jobs/{id}/log`、`POST /api/jobs/{id}/cancel` | 任务状态、完整日志与取消子进程树 |
 
 扒谱 `options`（未知键或错误类型返回 400）：
 
-- 布尔：`drums, bass, vocals, chords, serum, active, pdf, sections, game, mvsep_drumsep, reuse_game, btc`
-  （`no_btc` 是 `btc:false` 的别名）
+- 布尔：`drums, bass, vocals, chords, serum, active, pdf, sections, game, mvsep_drumsep, reuse_game, btc, agent`
+  （`no_btc` 是 `btc:false` 的别名；`agent:true` 在扒谱完成后自动启动 AI 校正任务，新建界面默认勾选）
 - 数值/字符串：`start_bar` 1..64（默认 5）、`audio_shift_ms` ±5000、`sample_rate` 0 或 8000..192000、
   `artist` ≤200 字符、`reference_source` 为存在的路径
 
@@ -179,6 +197,8 @@ wb.wait_job(job["id"])
 project = wb.project("Song")
 wb.update_project("Song", title="新标题", artist="艺人")
 wb.patch_note("Song", "idTrack72", 0, pitch=38)
+wb.transform_notes("Song", "idTrack72", {"action": "quantize", "start_beat": 16, "end_beat": 32, "grid_beats": 0.25})
+metrics = wb.inspect_audio("Song", "audio/bass_preview.wav")
 wb.render("Song")
 review = wb.review("Song", part="bass", severity="high")
 wb.delete_project("Song")
@@ -200,9 +220,18 @@ python -m drumscribe.workbench set-notes <project_id> <track_id> notes.json
 python -m drumscribe.workbench add-note <project_id> <track_id> --note '{"time": 16, "duration": 0.5, "pitch": 36}'
 python -m drumscribe.workbench update-note <project_id> <track_id> <index> --patch '{"pitch": 38}'
 python -m drumscribe.workbench delete-note <project_id> <track_id> <index>
+python -m drumscribe.workbench transform-notes <project_id> <track_id> --op '{"action": "quantize", "grid_beats": 0.25}'
+python -m drumscribe.workbench inspect <project_id> audio/mix.wav --segment-seconds 1
+python -m drumscribe.workbench audition <project_id> audio/bass.wav slice.wav --start-seconds 2 --end-seconds 5
 python -m drumscribe.workbench render <project_id> [--targets dawproject,preview,midi,musicxml,pdf]
 python -m drumscribe.workbench review <project_id> --part bass --severity high
 python -m drumscribe.workbench review-decide <project_id> <item_id> accepted|rejected|open
+python -m drumscribe.workbench diagnose <project_id> [--part bass] [--bar-start 5 --bar-end 16]
+python -m drumscribe.workbench score-edit <project_id> <track_id> --ops-file ops.json
+python -m drumscribe.workbench stages <project_id>
+python -m drumscribe.workbench stage <project_id> bass --params '{"fill_active_fraction": 0.5}' --dry-run
+python -m drumscribe.workbench agent <project_id> [--wait]
+python -m drumscribe.workbench agent-restore <project_id> <job_id>
 python -m drumscribe.workbench analysis <project_id> [name]
 python -m drumscribe.workbench artifacts <project_id>
 python -m drumscribe.workbench file <project_id> <rel_path> [dest]
@@ -212,6 +241,23 @@ python -m drumscribe.workbench jobs | job <job_id> | log <job_id> | wait <job_id
 ```
 
 `--url` 或 `DRUMSCRIBE_WORKBENCH_URL` 指定服务地址，默认 `http://127.0.0.1:8768`；控制台命令 `drumscribe` / `drumscribe-workbench` 与 `python -m drumscribe.workbench` 等价。
+
+### MCP
+
+`python -m drumscribe.workbench.mcp [--url http://127.0.0.1:8768]` 启动纯标准库 stdio MCP 服务，让 MCP 客户端把运行中的工作台当工具调用：
+`guide`、`list_projects`、`get_project`、`transcribe`、`wait_job`、`get_review`、`decide_review`、`update_project`、
+`update_track`、`edit_notes`（区间批量编辑）、`render`、`inspect_audio`、`audition_audio`（返回可读取的 WAV `preview_path` 与客观指标），
+以及 AI 校正工具：`get_brief`、`diagnose`、`get_notes`、`apply_note_edits`、`score_edit`、`list_stages`、`rerun_stage`、
+`get_analysis`、`finish_agent_session`。
+危险操作 `delete_project` 不通过 MCP 暴露，保留 REST / CLI `delete --yes`。
+
+AI 校正 CLI 启动命令通过在仓库根目录创建 gitignored 的 `agent.local.json` 配置，例如本机 ZCode 桌面版自带 CLI：
+`{"command": ["C:\\Program Files\\ZCode\\ZCode.exe", "C:\\Program Files\\ZCode\\resources\\glm\\zcode.cjs",
+"--cwd", "{cwd}", "--mode", "yolo", "--no-color", "--prompt", "{prompt_text}"], "env": {"ELECTRON_RUN_AS_NODE": "1"},
+"timeout_seconds": 1800}`（占位符 `{prompt_file}`/`{prompt_text}`/`{cwd}`/`{project_id}`；也支持 `DRUMSCRIBE_AGENT_CMD`）。
+ZCode 的 `drumscribe` MCP 服务需在用户配置 `~/.zcode/cli/config.json` 的 `mcp.servers` 中声明（command 指向本仓库
+`.venv/Scripts/python.exe`，args `["-m","drumscribe.workbench.mcp"]`，由 CLI 进程继承 `DRUMSCRIBE_WORKBENCH_URL`/
+`DRUMSCRIBE_AGENT_TOKEN` 环境变量），模型登录/密钥沿用用户已有 ZCode 配置，不复制进仓库。
 
 ## 自动扒谱管线
 
@@ -236,8 +282,8 @@ uv run python -m unittest discover -s tests -v
 node --test tests/frontend/*.test.cjs
 ```
 
-当前覆盖：**148 个 Python 测试 + 5 个前端测试**，包含解析器、存储/生命周期、并发编辑、局部渲染语义、
-路径穿越安全、任务队列取消、REST/OpenAPI 与前端纯函数；浏览器端到端脚本在
+当前覆盖：**166 个 Python 测试 + 5 个前端测试**，包含解析器、存储/生命周期、并发编辑、局部渲染语义、
+音频体检/试听与滑音重建、区间音符编辑、MCP 适配、路径穿越安全、任务队列取消、REST/OpenAPI 与前端纯函数；浏览器端到端脚本在
 `work/experiments/cdp_workbench_e2e.mjs`、`cdp_workbench_regressions.mjs`、`cdp_workbench_lifecycle.mjs`
 （无头 Edge CDP，覆盖编排/播放/钢琴卷帘/编辑/复核/交付/分析/重命名/删除/响应式），最终截图位于
 `work/experiments/ui_final/`。
@@ -263,9 +309,13 @@ node --test tests/frontend/*.test.cjs
 
 ## 已知边界
 
-- 复核「核对/忽略」只记录复核状态，不自动应用候选音符修改（界面与文档均明确说明）。
+- 复核「核对/忽略」只记录复核状态，不自动应用候选音符修改（界面与文档均明确说明）；AI 校正 Agent 会通过工具修改音符并记录报告。
+- AI 校正 Agent 只能读取数值音频证据/分轨指标（`audition_audio` 返回 WAV 路径，仅音频模型能“听”）；阶段重跑是分部级的
+  （局部修复走批量音符编辑），`tempo` 重跑未开放（会使全曲网格失效，仍用完整 `retranscribe`）。
 - `serum` / `audit` / `report` 不是 `render` 的重建目标，会返回 warning/stale；鼓谱重建需要鼓量化器 bars，
   当前跳过并标记 `scores/drums.musicxml` stale。
 - 浏览器按监听分组加载并把音频完整解码进内存；非均匀 clip `Warps` 变速暂不通过 `playbackRate` 还原。
 - 完整扒谱依赖本机外部工具（MVSEP CLI、FluidSynth、MuseScore、Serum 2）；缺失时对应步骤会给出 warning/stale。
+- 工作台 `render` 从 `analysis/bass.json` 回挂滑音（需要新扒谱写入的 `shift`）；旧工程无 `shift` 时安全跳过，
+  重新扒谱后生效；音符被删除/大幅移动后对应滑音会被丢弃。
 - 重新运行完整扒谱会覆盖项目产物、手动 `edits.json` 与复核决定；界面在触发前会确认，API 调用方需自行备份。

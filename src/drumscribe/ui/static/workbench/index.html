@@ -201,6 +201,8 @@
                 <svg class="icon"><use href="#i-plus"/></svg>
               </button>
               <span class="tool-sep" aria-hidden="true"></span>
+              <button class="btn subtle dock-btn" id="pr-quantize" type="button" title="按当前网格量化整轨音符" aria-label="按当前网格量化整轨音符" disabled>量化</button>
+              <span class="tool-sep" aria-hidden="true"></span>
               <button class="icon-btn small danger" id="note-delete-btn" type="button" title="删除选中音符 (Delete)" aria-label="删除选中音符" disabled>
                 <svg class="icon"><use href="#i-trash"/></svg>
               </button>
@@ -275,6 +277,7 @@
           </dl>
           <div class="insp-render-info" id="insp-render-info" hidden></div>
           <div class="insp-actions">
+            <button class="btn subtle" id="agent-btn" type="button" title="启动 AI 自动审查与修正（复核、统一相似小节、调整模型参数重跑）">AI 校正</button>
             <button class="btn subtle danger-text" id="retranscribe-btn" type="button">重新扒谱…</button>
             <button class="btn subtle danger-text" id="delete-project-btn" type="button">删除项目…</button>
           </div>
@@ -405,6 +408,7 @@
         <label title="生成并嵌入 Serum 2 音色"><input type="checkbox" data-opt="serum" checked> Serum 音色</label>
         <label title="用 MuseScore 导出 PDF 乐谱"><input type="checkbox" data-opt="pdf" checked> PDF 乐谱</label>
         <label title="运行主动评估层，检查并校正扒谱结果"><input type="checkbox" data-opt="active" checked> 主动校正</label>
+        <label title="扒谱完成后启动 AI 自动审查与修正（复核、统一相似小节、调整模型参数重跑）"><input type="checkbox" data-opt="agent" checked> AI 自动校正</label>
       </div>
     </fieldset>
     <details class="advanced-details">
@@ -478,6 +482,7 @@
     </div>
     <div class="field"><span>Python</span><pre class="api-code" id="api-python"></pre></div>
     <div class="field"><span>CLI</span><pre class="api-code" id="api-cli"></pre></div>
+    <div class="field"><span>MCP</span><pre class="api-code" id="api-mcp"></pre></div>
     <div class="modal-actions">
       <button type="button" class="btn" id="api-copy">复制示例</button>
     </div>

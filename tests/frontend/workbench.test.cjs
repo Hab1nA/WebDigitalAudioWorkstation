@@ -89,3 +89,38 @@ test('snapBeat, midiNoteName and pianoRollRange are stable helpers', () => {
   const empty = context.pianoRollRange([], 20);
   assert.equal(empty.hi - empty.lo, 19);
 });
+
+test('copyToClipboard falls back to execCommand when the Clipboard API is blocked (WebView2)', async () => {
+  const made = {};
+  const doc = {
+    readyState: 'loading',
+    addEventListener() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: (tag) => ({
+      tag, style: {}, attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      focus() {},
+      select() { this.selected = true; },
+      remove() { this.removed = true; },
+    }),
+    body: { appendChild(el) { made.el = el; } },
+    execCommand: (cmd) => { made.cmd = cmd; return true; },
+  };
+  const ctx = vm.createContext({
+    window: {},
+    document: doc,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    navigator: { clipboard: { writeText: () => Promise.reject(new Error('blocked')) } },
+  });
+  vm.runInContext(source.replace(/^export /gm, ''), ctx);
+  assert.equal(await ctx.copyToClipboard('hello'), true);
+  assert.equal(made.cmd, 'copy');
+  assert.equal(made.el.value, 'hello');
+  assert.equal(made.el.attrs.readonly, '');
+  assert.equal(made.el.removed, true);
+});

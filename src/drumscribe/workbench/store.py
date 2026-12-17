@@ -7,6 +7,7 @@ pipeline (`python -m drumscribe.transcribe`) as a subprocess for new songs.
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import json
 import os
@@ -32,6 +33,10 @@ _ACTIVE = ("queued", "running")
 _BAD_NAME = re.compile(r'[\x00-\x1f/\\:*?"<>|#%]+')
 _STAGE_RE = re.compile(r"^\[(\d+)/7\]")
 
+# Request-scoped agent token (set by the HTTP middleware from X-Drumscribe-Token).
+REQUEST_TOKEN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "drumscribe_request_token", default=None)
+
 
 def slug(value: str, limit: int = 60) -> str:
     s = _BAD_NAME.sub(" ", str(value or "")).strip(" ._")
@@ -54,7 +59,7 @@ def _read_json(path: Path, default=None):
 
 
 BOOL_OPTIONS = ("drums", "bass", "vocals", "chords", "serum", "active", "pdf", "sections",
-                "game", "mvsep_drumsep", "reuse_game", "btc")
+                "game", "mvsep_drumsep", "reuse_game", "btc", "agent")
 PIPELINE_OPTIONS = {
     "drums": {"type": "boolean", "default": True, "cli": "--no-drums"},
     "bass": {"type": "boolean", "default": True, "cli": "--no-bass"},
@@ -72,6 +77,8 @@ PIPELINE_OPTIONS = {
     "audio_shift_ms": {"type": "number", "default": 0, "cli": "--audio-shift-ms"},
     "sample_rate": {"type": "integer", "min": 0, "max": 192000, "default": 44100, "cli": "--sample-rate"},
     "artist": {"type": "string", "maxLength": 200, "default": "", "cli": "--artist"},
+    "agent": {"type": "boolean", "default": True,
+              "description": "after transcription, launch the ZCode AI review/correction agent"},
 }
 
 
@@ -125,6 +132,8 @@ def normalize_options(options: dict | None) -> dict:
 
 
 from .edit_ops import EditMixin  # noqa: E402
+from .audio import AudioMixin  # noqa: E402
+from .agent_tools import AgentToolsMixin  # noqa: E402
 
 
 class ProjectBusyError(RuntimeError):
@@ -159,6 +168,7 @@ class JobManager:
         self._loaded = False
         self._started = False
         self._stopping = False
+        self.on_done = None
         self.read_only = os.environ.get("DRUMSCRIBE_READ_ONLY") == "1"
 
     def _file(self) -> Path:
@@ -198,7 +208,8 @@ class JobManager:
             with self._lock:
                 if self._stopping:
                     return
-                task = next((t for t in self._jobs if t.get("status") == "queued"), None)
+                task = next((t for t in self._jobs
+                             if t.get("status") == "queued" and t.get("kind", "transcribe") == "transcribe"), None)
                 if task is None:
                     self._wake.wait(timeout=2.0)
                     continue
@@ -325,6 +336,11 @@ class JobManager:
                 shutil.rmtree(stage, ignore_errors=True)
             self._save()
             self._wake.notify_all()
+        if task.get("status") == "done" and callable(self.on_done):
+            try:
+                self.on_done(dict(task))
+            except Exception:  # noqa: BLE001
+                pass
 
     def _commit_staging(self, project_dir: Path, stage: Path) -> None:
         """Replace generated outputs: clear old outputs, move staged results in."""
@@ -357,6 +373,7 @@ class JobManager:
                 "id": uuid.uuid4().hex[:10],
                 "project_id": project_id,
                 "title": title,
+                "kind": "transcribe",
                 "source": str(Path(source).resolve()),
                 "status": "queued",
                 "created": time.time(),
@@ -372,6 +389,56 @@ class JobManager:
             self._wake.notify_all()
         self.start()
         return self.get(task["id"])
+
+    def add_agent_job(self, project_id: str, title: str, *, trigger_job: str | None = None,
+                      limits: dict | None = None) -> dict:
+        """Register an agent-review job; it runs in its own thread, not the transcription worker."""
+        self.load()
+        with self._lock:
+            for t in self._jobs:
+                if t.get("project_id") == project_id and t.get("status") in _ACTIVE:
+                    raise ProjectBusyError(f"项目 {project_id} 已有任务在运行")
+            task = {
+                "id": uuid.uuid4().hex[:10],
+                "project_id": project_id,
+                "title": title,
+                "kind": "agent",
+                "source": "",
+                "status": "running",
+                "created": time.time(),
+                "started": time.time(),
+                "finished": None,
+                "progress": 0.02,
+                "error": None,
+                "options": {},
+                "log_tail": [],
+                "token": uuid.uuid4().hex,
+                "trigger_job": trigger_job,
+                "limits": dict(limits or {}),
+            }
+            self._jobs.append(task)
+            self._save()
+        return dict(task)
+
+    def update(self, job_id: str, **fields) -> dict | None:
+        with self._lock:
+            t = next((x for x in self._jobs if x["id"] == job_id), None)
+            if t is None:
+                return None
+            t.update(fields)
+            self._save()
+            return dict(t)
+
+    def set_proc(self, job_id: str, proc: subprocess.Popen) -> None:
+        with self._lock:
+            self._procs[job_id] = proc
+            t = next((x for x in self._jobs if x["id"] == job_id), None)
+            if t is not None and t.get("cancel"):
+                _terminate_process(proc)
+
+    def clear_proc(self, job_id: str) -> None:
+        with self._lock:
+            self._procs.pop(job_id, None)
 
     def get(self, job_id: str) -> dict | None:
         self.load()
@@ -443,7 +510,7 @@ class JobManager:
             self._wake.notify_all()
 
 
-class ProjectStore(EditMixin):
+class ProjectStore(EditMixin, AgentToolsMixin, AudioMixin):
     def __init__(self, root: Path | None = None):
         self.root = Path(root or os.environ.get("DRUMSCRIBE_PROJECTS")
                          or (core_paths.CHECKOUT / "projects")).expanduser().resolve()
@@ -451,8 +518,10 @@ class ProjectStore(EditMixin):
         if not self.read_only:
             self.root.mkdir(parents=True, exist_ok=True)
         self.jobs = JobManager(self.root)
+        self.jobs.on_done = self._after_job_done
         self._cache: dict[tuple[str, int, int], dict] = {}
         self._lock = threading.RLock()
+        self._agent_tokens: dict[str, dict] = {}
 
     # ------------------------------------------------------------ project folders
     def project_dir(self, project_id: str) -> Path:
@@ -623,13 +692,114 @@ class ProjectStore(EditMixin):
         job = self.jobs.latest_for_project(project_id)
         return job if job and job.get("status") in _ACTIVE else None
 
-    def _check_editable(self, project_id: str) -> None:
+    def _agent_token_allowed(self, busy: dict, kind: str) -> bool:
+        """True when the current request carries the token of the active agent job for this project."""
+        if busy.get("kind") != "agent":
+            return False
+        tok = REQUEST_TOKEN.get()
+        if not tok or not busy.get("token") or tok != busy.get("token"):
+            return False
+        state = self._agent_tokens.get(tok)
+        if state:
+            limits = state.get("limits") or {}
+            key = "stage_runs" if kind == "stage" else "writes"
+            count = int(state.get(key, 0)) + 1
+            cap = limits.get("max_stage_runs" if kind == "stage" else "max_write_calls")
+            if cap is not None and count > int(cap):
+                raise ProjectBusyError(f"AI 校正预算已用尽（{key} 上限 {cap}）")
+            state[key] = count
+            if kind == "stage":
+                state["writes"] = int(state.get("writes", 0)) + 1
+        return True
+
+    def _check_editable(self, project_id: str, *, stage_run: bool = False) -> None:
         self.project_dir(project_id)
         if self.dawproject_path(project_id) is None:
             raise ValueError("项目还没有生成 .dawproject")
         busy = self._active_job(project_id)
         if busy:
+            if self._agent_token_allowed(busy, "stage" if stage_run else "write"):
+                return
+            if busy.get("kind") == "agent":
+                raise ProjectBusyError(f"项目 {project_id} 正在由 AI 自动校正（任务 {busy.get('id')}），完成后再修改")
             raise ProjectBusyError(f"项目 {project_id} 正在运行任务 {busy.get('id')}，完成后再修改")
+
+    # ------------------------------------------------------------ AI agent jobs
+    def _after_job_done(self, task: dict) -> None:
+        if task.get("kind", "transcribe") != "transcribe":
+            return
+        opts = task.get("options") or {}
+        if opts.get("agent") is not True:
+            return
+        pid = task.get("project_id")
+        try:
+            if not pid or self.dawproject_path(pid) is None:
+                return
+            self.start_agent(pid, trigger_job=task.get("id"))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def start_agent(self, project_id: str, *, trigger_job: str | None = None) -> dict:
+        """Start the AI review agent job in its own thread; returns the job record without token."""
+        from . import agent as agent_mod
+
+        with self._lock:
+            self.project_dir(project_id)
+            if self.dawproject_path(project_id) is None:
+                raise ValueError("项目还没有生成 .dawproject，无法启动 AI 校正")
+            if self.jobs.has_active(project_id):
+                raise ProjectBusyError(f"项目 {project_id} 已有任务在运行，完成后再启动 AI 校正")
+            meta = self._meta(project_id)
+            title = meta.get("title") or project_id
+            limits = agent_mod.agent_limits()
+            task = self.jobs.add_agent_job(project_id, title, trigger_job=trigger_job, limits=limits)
+            self._agent_tokens[task["token"]] = {"project_id": project_id, "limits": limits,
+                                                 "writes": 0, "stage_runs": 0, "job_id": task["id"]}
+        threading.Thread(target=self._run_agent_job, args=(task["id"],),
+                         name=f"workbench-agent-{task['id']}", daemon=True).start()
+        return {k: v for k, v in task.items() if k != "token"}
+
+    def _run_agent_job(self, job_id: str) -> None:
+        from . import agent as agent_mod
+
+        job = self.jobs.get(job_id)
+        if job is None:
+            return
+        token = job.get("token")
+        try:
+            agent_mod.run_agent_job(self, job_id)
+        except Exception as exc:  # noqa: BLE001
+            cur = self.jobs.get(job_id)
+            if cur is not None and cur.get("status") == "running":
+                self.jobs.update(job_id, status="failed", finished=time.time(),
+                                 error=f"{type(exc).__name__}: {exc}"[:500])
+        finally:
+            if token:
+                self._agent_tokens.pop(token, None)
+
+    def restore_agent_state(self, project_id: str, job_id: str) -> dict:
+        """Restore edits/sidecars from the backup made before an agent session."""
+        with self._lock:
+            pdir = self.project_dir(project_id)
+            backup = pdir / ".agent_runs" / job_id / "backup"
+            if not backup.is_dir():
+                raise KeyError(f"agent backup for job {job_id}")
+            restored = []
+            for src in sorted(backup.rglob("*")):
+                if not src.is_file():
+                    continue
+                rel = src.relative_to(backup)
+                dst = pdir / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+                restored.append(rel.as_posix())
+            self._cache.clear()
+        warning = None
+        try:
+            self.render(project_id)
+        except Exception as exc:  # noqa: BLE001
+            warning = f"恢复后重建产物失败：{type(exc).__name__}: {exc}"
+        return {"restored": restored, "count": len(restored), "warning": warning}
 
     def _apply_edits(self, project_id: str, model: dict, edits: dict) -> dict:
         model = copy.deepcopy(model)
