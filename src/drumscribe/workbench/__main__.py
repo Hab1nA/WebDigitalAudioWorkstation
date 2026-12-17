@@ -4,6 +4,8 @@
     python -m drumscribe.workbench transcribe song.flac --title Song --wait
     python -m drumscribe.workbench upload song.flac --options '{"drums": false}' --wait
     python -m drumscribe.workbench import-dawproject Song.dawproject
+    python -m drumscribe.workbench rename <project> --title NewTitle [--artist Artist]
+    python -m drumscribe.workbench delete <project> --yes
     python -m drumscribe.workbench edit-track <project> <track_id> --patch '{"volume": 0.8}'
     python -m drumscribe.workbench set-notes <project> <track_id> notes.json
     python -m drumscribe.workbench add-note <project> <track_id> --note '{"time": 16, "duration": 0.5, "pitch": 36}'
@@ -62,6 +64,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("import-dawproject")
     p.add_argument("file")
     p.add_argument("--title")
+    p = sub.add_parser("rename")
+    p.add_argument("project")
+    p.add_argument("--title")
+    p.add_argument("--artist")
+    p = sub.add_parser("delete")
+    p.add_argument("project")
+    p.add_argument("--yes", action="store_true", help="confirm permanent deletion of the project folder")
     p = sub.add_parser("edit-track")
     p.add_argument("project")
     p.add_argument("track_id")
@@ -158,6 +167,14 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         elif args.cmd == "import-dawproject":
             _out(c.import_dawproject(args.file, title=args.title))
+        elif args.cmd == "rename":
+            if args.title is None and args.artist is None:
+                raise SystemExit("rename requires --title and/or --artist")
+            _out(c.update_project(args.project, title=args.title, artist=args.artist))
+        elif args.cmd == "delete":
+            if not args.yes:
+                raise SystemExit("delete is permanent; pass --yes to confirm")
+            _out(c.delete_project(args.project))
         elif args.cmd == "edit-track":
             patch = _json_arg(args.patch, "--patch")
             _out(c.update_track(args.project, args.track_id, **patch))

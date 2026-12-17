@@ -101,6 +101,17 @@ class WorkbenchClient:
             q["title"] = title
         return self._request("POST", "/api/projects/import", body=p.read_bytes(), query=q, timeout=max(self.timeout, 300))
 
+    def update_project(self, project_id: str, *, title: str | None = None, artist: str | None = None) -> dict:
+        body: dict[str, Any] = {}
+        if title is not None:
+            body["title"] = title
+        if artist is not None:
+            body["artist"] = artist
+        return self._request("PATCH", f"/api/projects/{urllib.parse.quote(project_id, safe='')}", json_body=body)
+
+    def delete_project(self, project_id: str) -> dict:
+        return self._request("DELETE", f"/api/projects/{urllib.parse.quote(project_id, safe='')}")
+
     def download_dawproject(self, project_id: str, dest: str | Path | None = None) -> Path:
         pid = urllib.parse.quote(project_id, safe="")
         data = self._request("GET", f"/api/projects/{pid}/dawproject", raw=True, timeout=max(self.timeout, 600))

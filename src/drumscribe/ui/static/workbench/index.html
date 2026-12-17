@@ -29,6 +29,7 @@
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M8 12h8"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4"/></symbol>
 </svg>
 
 <header class="appbar">
@@ -48,6 +49,9 @@
       <div class="proj-name-wrap">
         <span id="project-title" class="proj-title">—</span>
         <span id="project-artist" class="proj-artist"></span>
+        <button class="icon-btn tiny" id="rename-project-btn" type="button" title="编辑项目标题与艺人" aria-label="编辑项目标题与艺人">
+          <svg class="icon"><use href="#i-pencil"/></svg>
+        </button>
       </div>
     </div>
     <nav class="view-tabs" role="tablist" aria-label="项目视图">
@@ -270,7 +274,10 @@
             <div><dt>来源</dt><dd id="fact-source">—</dd></div>
           </dl>
           <div class="insp-render-info" id="insp-render-info" hidden></div>
-          <button class="btn subtle danger-text" id="retranscribe-btn" type="button">重新扒谱…</button>
+          <div class="insp-actions">
+            <button class="btn subtle danger-text" id="retranscribe-btn" type="button">重新扒谱…</button>
+            <button class="btn subtle danger-text" id="delete-project-btn" type="button">删除项目…</button>
+          </div>
         </section>
       </aside>
     </section>
@@ -416,6 +423,25 @@
     <div class="modal-actions">
       <button type="button" class="btn ghost" id="np-cancel">取消</button>
       <button type="submit" class="btn primary" id="transcribe-submit">开始扒谱</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rename-project-dialog" class="modal small-modal">
+  <div class="modal-head">
+    <h2>项目信息</h2>
+    <button class="icon-btn" id="rename-close" type="button" aria-label="关闭">
+      <svg class="icon"><use href="#i-x"/></svg>
+    </button>
+  </div>
+  <form id="rename-project-form" class="modal-body" novalidate>
+    <input type="hidden" id="rename-project-id">
+    <label class="field"><span>标题</span><input type="text" id="rename-title" maxlength="200" autocomplete="off"></label>
+    <label class="field"><span>艺人</span><input type="text" id="rename-artist" maxlength="200" autocomplete="off" placeholder="可选"></label>
+    <div class="form-msg" id="rename-msg" role="alert"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="rename-cancel">取消</button>
+      <button type="submit" class="btn primary" id="rename-save">保存</button>
     </div>
   </form>
 </dialog>

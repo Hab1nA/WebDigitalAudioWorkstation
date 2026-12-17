@@ -466,6 +466,51 @@ class ProjectStoreTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.store.review_decide(pid, [{"id": "r99", "decision": "accepted"}])
 
+    def test_update_and_delete_project_lifecycle(self):
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        d = self.store.root / pid
+        (d / "meta.json").write_text(json.dumps({
+            "source": {"path": "/tmp/source.flac"}, "options": {"drums": False}, "title": "Old",
+        }), encoding="utf-8")
+        res = self.store.update_project(pid, {"title": "New Title", "artist": "New Artist"})
+        self.assertEqual(res["project"]["title"], "New Title")
+        self.assertEqual(res["project"]["artist"], "New Artist")
+        self.assertEqual(res["summary"]["title"], "New Title")
+        self.assertEqual(res["summary"]["artist"], "New Artist")
+        meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["source"], {"path": "/tmp/source.flac"})
+        self.assertEqual(meta["options"], {"drums": False})
+        fresh = parse_dawproject(d / "Song.dawproject", project_id=pid)
+        self.assertEqual(fresh["title"], "New Title")
+        self.assertEqual(fresh["artist"], "New Artist")
+        loaded = self.store.load(pid, fresh=True)
+        self.assertEqual((loaded["title"], loaded["artist"]), ("New Title", "New Artist"))
+        for bad in ({}, {"bogus": "x"}, {"title": "  "}, {"title": "x" * 201}, {"artist": "a" * 201}):
+            with self.assertRaises(ValueError):
+                self.store.update_project(pid, bad)
+        # terminal job records are removed together with the project folder
+        self.store.jobs._jobs.append({"id": "jdone", "project_id": pid, "status": "done", "title": "Old"})
+        self.store.jobs._save()
+        out = self.store.delete_project(pid)
+        self.assertEqual(out["deleted"], pid)
+        self.assertFalse(d.exists())
+        self.assertIsNone(self.store.jobs.get("jdone"))
+        with self.assertRaises(KeyError):
+            self.store.delete_project(pid)
+        # active project jobs block deletion
+        model2 = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid2 = model2["id"]
+        self.store.jobs._jobs.append({"id": "jrun", "project_id": pid2, "status": "running", "title": "Busy"})
+        self.store.jobs._save()
+        with self.assertRaises(store_mod.ProjectBusyError):
+            self.store.delete_project(pid2)
+        self.assertTrue((self.store.root / pid2).exists())
+        self.store.jobs._jobs[-1]["status"] = "done"
+        self.store.jobs._save()
+        self.store.delete_project(pid2)
+        self.assertFalse((self.store.root / pid2).exists())
+
     def test_pipeline_option_validation_and_command(self):
         from drumscribe.workbench.store import normalize_options
         self.assertEqual(normalize_options({"drums": False, "btc": False, "start_bar": 3}),
@@ -668,12 +713,46 @@ class WorkbenchApiTest(unittest.TestCase):
         r = self.c.post("/api/projects/import?filename=empty.dawproject", content=empty.getvalue())
         self.assertEqual(r.status_code, 400)
 
+    def test_project_metadata_and_delete_api(self):
+        r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
+        self.assertEqual(r.status_code, 201, r.text)
+        pid = r.json()["project_id"]
+        r = self.c.patch(f"/api/projects/{pid}", json={"title": "My Track", "artist": "Me"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["project"]["title"], r.json()["project"]["artist"]), ("My Track", "Me"))
+        proj = self.c.get(f"/api/projects/{pid}").json()
+        self.assertEqual((proj["title"], proj["artist"]), ("My Track", "Me"))
+        listed = self.c.get("/api/projects").json()["projects"]
+        self.assertEqual((listed[0]["title"], listed[0]["artist"]), ("My Track", "Me"))
+        parsed = parse_dawproject(self.store.root / pid / "Song.dawproject", project_id=pid)
+        self.assertEqual((parsed["title"], parsed["artist"]), ("My Track", "Me"))
+        self.assertEqual(self.c.patch(f"/api/projects/{pid}", json={}).status_code, 400)
+        self.assertEqual(self.c.patch(f"/api/projects/{pid}", json={"title": ""}).status_code, 422)
+        self.assertEqual(self.c.patch(f"/api/projects/{pid}", json={"bogus": 1}).status_code, 422)
+        self.assertEqual(self.c.patch("/api/projects/nope", json={"title": "X"}).status_code, 404)
+        r = self.c.delete(f"/api/projects/{pid}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["deleted"], pid)
+        self.assertEqual(self.c.get(f"/api/projects/{pid}").status_code, 404)
+        self.assertEqual(self.c.delete(f"/api/projects/{pid}").status_code, 404)
+        # busy projects refuse deletion with 409
+        r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
+        pid2 = r.json()["project_id"]
+        self.store.jobs._jobs.append({"id": "jrun2", "project_id": pid2, "status": "running", "title": "Busy"})
+        self.store.jobs._save()
+        self.assertEqual(self.c.delete(f"/api/projects/{pid2}").status_code, 409)
+        self.store.jobs._jobs[-1]["status"] = "done"
+        self.store.jobs._save()
+        self.assertEqual(self.c.delete(f"/api/projects/{pid2}").status_code, 200)
+
     def test_read_only_guard_blocks_writes(self):
         with mock.patch.dict(os.environ, {"DRUMSCRIBE_READ_ONLY": "1"}):
             self.assertEqual(self.c.get("/api/health").json()["read_only"], True)
             self.assertEqual(self.c.post("/api/projects", json={"audio_path": str(self.wav)}).status_code, 403)
             self.assertEqual(self.c.post("/api/projects/upload?filename=x.flac", content=b"x").status_code, 403)
             self.assertEqual(self.c.post("/api/projects/nope/render", json={}).status_code, 403)
+            self.assertEqual(self.c.patch("/api/projects/nope", json={"title": "X"}).status_code, 403)
+            self.assertEqual(self.c.delete("/api/projects/nope").status_code, 403)
 
     def test_upload_validation_and_job_lifecycle(self):
         # bad extension rejected before any job starts

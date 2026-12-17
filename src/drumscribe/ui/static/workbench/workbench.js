@@ -382,11 +382,13 @@ function openDrawer(open) {
   b.hidden = !open;
   if (open) { renderJobs(); $("#jobs-close")?.focus(); }
 }
-function openConfirm({ title = "确认", message, okLabel = "确认", onConfirm }) {
+function openConfirm({ title = "确认", message, okLabel = "确认", danger = false, onConfirm }) {
   const dlg = $("#confirm-dialog");
   $("#confirm-title").textContent = title;
   $("#confirm-message").textContent = message;
-  $("#confirm-ok").textContent = okLabel;
+  const ok = $("#confirm-ok");
+  ok.textContent = okLabel;
+  ok.className = "btn " + (danger ? "danger" : "primary");
   S.confirmAction = onConfirm;
   dlg.showModal();
 }
@@ -429,10 +431,10 @@ function renderProjectList() {
     const statusText = p.error ? `失败：${String(p.error).slice(0, 40)}` : busyRow
       ? `${STATUS_LABEL[st] || st}${p.progress != null ? ` ${Math.round(p.progress * 100)}%` : ""}`
       : (STATUS_LABEL[st] || st);
-    const tag = openable ? "a" : "div";
-    const attrs = openable ? ` href="#/project/${enc(p.id)}"` : ` role="status"`;
     const prog = busyRow ? `<span class="pr-progress"><i style="width:${Math.round((p.progress || 0) * 100)}%"></i></span>` : "";
-    return `<${tag} class="project-row${openable ? "" : " disabled"}"${attrs} data-pid="${esc(p.id)}"${p.error ? ` title="${esc(p.error)}"` : ""}>
+    const delDisabled = busyRow || S.readOnly;
+    const delTitle = busyRow ? "任务进行中，无法删除" : "删除项目";
+    return `<div class="project-row${openable ? "" : " disabled"}" data-pid="${esc(p.id)}" data-open="${openable ? "1" : "0"}" tabindex="0"${openable ? ' role="link"' : ""}${p.error ? ` title="${esc(p.error)}"` : ""}>
       <span class="pr-name">
         <span class="pr-mark" style="--pr-color:${projectColor(p.id)}">${esc(String(title).trim().charAt(0).toUpperCase() || "·")}</span>
         <span class="pr-name-text"><strong>${esc(title)}</strong><small>${esc(sub)}</small></span>
@@ -442,9 +444,115 @@ function renderProjectList() {
       <span class="pr-num">${p.visible_tracks != null ? p.visible_tracks : (p.tracks ?? "—")}</span>
       <span class="pr-num">${p.notes ?? "—"}</span>
       <span class="pr-status ${statusClass(st)}" title="${esc(statusText)}">${esc(statusText)}</span>
-      <span class="pr-arrow">${openable ? svgIcon("chevron-right") : ""}</span>${prog}
-    </${tag}>`;
+      <span class="pr-actions">
+        <button type="button" class="icon-btn small pr-action" data-action="rename" title="${openable ? "编辑标题与艺人" : "项目尚未生成工程"}" aria-label="编辑项目信息 ${esc(title)}"${S.readOnly || !openable ? " disabled" : ""}>${svgIcon("pencil")}</button>
+        <button type="button" class="icon-btn small pr-action" data-action="delete" title="${delTitle}" aria-label="删除项目 ${esc(title)}"${delDisabled ? " disabled" : ""}>${svgIcon("trash")}</button>
+      </span>${prog}
+    </div>`;
   }).join("");
+  const openProjectRow = (row) => {
+    const pid = row.dataset.pid;
+    if (row.dataset.open === "1") location.hash = `#/project/${enc(pid)}`;
+    else toast("项目还在处理中或尚未生成 DAWproject，请查看后台任务状态");
+  };
+  $$(".project-row", list).forEach((row) => {
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".pr-actions")) return;
+      openProjectRow(row);
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.target !== row) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openProjectRow(row); }
+    });
+  });
+  $$(".pr-action", list).forEach((btn) => btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const row = btn.closest(".project-row");
+    if (!row) return;
+    const pid = row.dataset.pid;
+    if (btn.dataset.action === "rename") openRenameProject(pid);
+    else if (btn.dataset.action === "delete") confirmDeleteProject(pid);
+  }));
+}
+
+function openRenameProject(pid) {
+  if (!canWrite()) return;
+  const p = (S.projects || []).find((x) => x.id === pid);
+  if (!p) return;
+  $("#rename-project-id").value = pid;
+  $("#rename-title").value = p.title || pid;
+  $("#rename-artist").value = p.artist || "";
+  $("#rename-msg").textContent = "";
+  $("#rename-msg").className = "form-msg";
+  $("#rename-project-dialog").showModal();
+  $("#rename-title").focus();
+}
+
+async function submitRenameProject(e) {
+  e.preventDefault();
+  if (!canWrite()) return;
+  const pid = $("#rename-project-id").value;
+  const title = $("#rename-title").value.trim();
+  const artist = $("#rename-artist").value.trim();
+  const msg = $("#rename-msg");
+  msg.className = "form-msg";
+  if (!title) { msg.textContent = "标题不能为空"; msg.classList.add("err"); return; }
+  const btn = $("#rename-save");
+  const oldLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+  try {
+    const res = await api(`/api/projects/${enc(pid)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, artist }),
+    });
+    $("#rename-project-dialog").close();
+    if (S.projectId === pid && S.model) {
+      S.model.title = res.project.title || title;
+      S.model.artist = res.project.artist || "";
+      renderProjectHeader(S.model);
+    }
+    toast("已保存项目信息", "ok");
+    await refreshHome(true);
+  } catch (err) {
+    msg.className = "form-msg err";
+    msg.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldLabel;
+  }
+}
+
+function confirmDeleteProject(pid) {
+  if (!pid) return;
+  if (!canWrite()) return;
+  const p = (S.projects || []).find((x) => x.id === pid)
+    || (S.projectId === pid && S.model ? { title: S.model.title, status: S.model.job?.status } : null);
+  const active = (p && ["running", "queued"].includes(p.status))
+    || (S.projectId === pid && (!!S.retranscribeJobs[pid] || ["running", "queued"].includes(S.model?.job?.status || "")));
+  if (active) { toast("项目有任务在运行，取消或等待完成后再删除", "err"); return; }
+  const title = p?.title || pid;
+  openConfirm({
+    title: "删除项目",
+    message: `删除“${title}”会同时删除其 .dawproject、音频、MIDI、乐谱、分析、编辑与日志，且不可恢复。`,
+    okLabel: "永久删除",
+    danger: true,
+    onConfirm: async () => {
+      try {
+        await api(`/api/projects/${enc(pid)}`, { method: "DELETE" });
+        toast(`已删除项目：${title}`, "ok");
+        if (S.projectId === pid) {
+          S.projectId = null;
+          if (location.hash && location.hash !== "#/" && location.hash !== "#") location.hash = "#/";
+          else showHome();
+        } else {
+          await refreshHome(true);
+        }
+      } catch (err) {
+        toast("删除项目失败：" + err.message, "err");
+        await refreshHome(true);
+      }
+    },
+  });
 }
 
 function renderJobs() {
@@ -1152,8 +1260,13 @@ function updateRetranscribeUI() {
   if (!btn) return;
   const generated = !!(S.model && S.model.has_sidecars);
   btn.hidden = !generated;
+  const active = !!S.retranscribeJobs[S.projectId] || ["queued", "running"].includes(S.model?.job?.status || "");
+  const del = $("#delete-project-btn");
+  if (del) {
+    del.disabled = S.readOnly || active;
+    del.title = active ? "任务进行中，无法删除项目" : "永久删除当前项目及其全部产物";
+  }
   if (!generated) return;
-  const active = !!S.retranscribeJobs[S.projectId];
   btn.disabled = S.readOnly || active;
   btn.textContent = active ? "扒谱中…" : "重新扒谱…";
   btn.title = active ? "当前项目正在重新扒谱" : "使用原始音频重新运行自动扒谱（会覆盖产物、编辑和复核决定）";
@@ -2881,6 +2994,11 @@ function init() {
     a.remove();
   });
   $("#retranscribe-btn").addEventListener("click", submitRetranscribe);
+  $("#rename-project-btn").addEventListener("click", () => { if (S.projectId) openRenameProject(S.projectId); });
+  $("#delete-project-btn").addEventListener("click", () => confirmDeleteProject(S.projectId));
+  $("#rename-project-form").addEventListener("submit", submitRenameProject);
+  $("#rename-close").addEventListener("click", () => $("#rename-project-dialog").close());
+  $("#rename-cancel").addEventListener("click", () => $("#rename-project-dialog").close());
   $("#undo-btn").addEventListener("click", undoAction);
   $("#redo-btn").addEventListener("click", redoAction);
   $("#play-btn").addEventListener("click", togglePlay);
@@ -3062,6 +3180,8 @@ window.__workbench = {
   redoAction,
   switchProjectView,
   openNewProjectDialog,
+  openRenameProject,
+  confirmDeleteProject,
   openDrawer,
   fitZoomPpb,
 };

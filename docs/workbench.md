@@ -6,9 +6,10 @@
   统一输出项目模型：`tempo_points`、`time_signatures`、`markers`、`tracks`（audio / notes）、`clips`、`notes`、
   `plugin`、`preview_audio_track` 关联，以及 `total_beats` / `duration_seconds`。`beat_to_seconds` 支持 hold 与
   linear 速度段。
-- `src/drumscribe/workbench/store.py` — 项目存储（`projects/<id>/`）、导入/上传、音频解包缓存、波形 peaks、侧车读取、
-  复核队列与决定、后台任务队列（`_jobs.json` 持久化、`logs/<job_id>.log` 每个任务单独日志）、编辑叠加层
-  `edits.json`、`render_state.json`。
+- `src/drumscribe/workbench/store.py` — 项目存储（`projects/<id>/`）、导入/上传、项目标题/艺人更新（同步
+  `meta.json` 与工程内 `metadata.xml`）、项目永久删除（任务运行中返回 409，删除目录/暂存/终态任务记录）、音频解包缓存、
+  波形 peaks、侧车读取、复核队列与决定、后台任务队列（`_jobs.json` 持久化、`logs/<job_id>.log` 每个任务单独日志）、
+  编辑叠加层 `edits.json`、`render_state.json`。
 - `src/drumscribe/workbench/edit_ops.py` — 轨道参数/音符 CRUD、复核决定与 `render()`；验证所有输入范围并拒绝未知字段。
 - `src/drumscribe/workbench/rebuild.py` — 由编辑后的模型重写 `Song.dawproject`（保留原有音频/插件 ZIP 条目）、
   重新生成 `midi/*.mid` / `*_preview.mid` / `Song_instruments.mid`、`scores/*.musicxml` / `.pdf`（鼓谱除外）、
@@ -138,7 +139,8 @@ MIDI 轨改名时 `render` 会同步重命名对应的 `<Track> (preview)` 轨�
 |---|---|
 | `GET /api/health`、`/api/guide`、`/openapi.json`、`/docs` | 健康检查（含 `projects_root`/`read_only`）、机器可读指南、OpenAPI |
 | `GET /api/projects` / `POST /api/projects` / `/upload` / `/import` | 项目列表 / 本地路径扒谱 / 原始音频上传 / DAWproject 导入 |
-| `GET /api/projects/{id}`、`/tracks`、`/dawproject`、`/audio/{path}`、`/peaks/{path}` | 模型、轨道、工程下载、音频与波形 |
+| `GET /api/projects/{id}`、`PATCH /api/projects/{id}`、`DELETE /api/projects/{id}` | 模型；更新标题/艺人；永久删除项目（活动任务 409） |
+| `GET /api/projects/{id}/tracks`、`/dawproject`、`/audio/{path}`、`/peaks/{path}` | 轨道、工程下载、音频与波形 |
 | `GET /api/projects/{id}/analysis[/name]`、`/artifacts`、`/file/{rel}` | 分析 JSON/Markdown（Markdown 以 `text/markdown` 返回）、递归文件产物（`.dawproject` 产物的 `url` 指向 `/dawproject`，原始音频 `original.*` 可经 `/file` 下载）、文件下载 |
 | `GET /api/projects/{id}/review`、`POST .../review/decisions` | 复核队列（带 id/decision/project_time_s）与决定保存 |
 | `PATCH .../tracks/{tid}`、`PUT/POST/PATCH/DELETE .../tracks/{tid}/notes...`、`POST .../render` | 编辑与重渲染 |
@@ -162,9 +164,10 @@ MIDI 轨改名时 `render` 会同步重命名对应的 `<Track> (preview)` 轨�
   malformed XML 400/只读 403）。
 - `tests/frontend/workbench.test.cjs`：hold/linear tempo 积分与反算、多拍号变化下的小节/拍计算、复核过滤、
   `snapBeat`、`midiNoteName`、`pianoRollRange`。
-- 浏览器端到端（无头 Edge CDP + 临时项目副本）：项目浏览器、模态/API/任务抽屉、1440px 编排适配与播放头对齐、
+- 浏览器端到端（无头 Edge CDP + 临时项目副本）：项目浏览器（含重命名/删除项目）、模态/API/任务抽屉、1440px 编排适配与播放头对齐、
   原曲与 MIDI 监听播放、空格/L 快捷键、钢琴卷帘点击选中/检查器改音高/双击添加/Delete 删除/拖拽移动、
   检查器音量 dB/声像/改名保留鼓组角色/颜色/静音、音频轨片段面板、复核中文本地化/核对标记落盘/候选位置对齐/行点击跳转播放、
   并发追加音符与复核标记不丢失、预览路径穿越被拒绝、角色别名改名保留、部分渲染保持待渲染状态、
+  项目标题/艺人更新（含归档 metadata.xml）、项目删除与活动任务 409、
   交付分类与共享试听器/产物 URL 200、分析摘要与 Markdown/JSON 渲染、在非编排视图渲染后返回播放头仍可见且对齐、
   1024px 编排与分析双栏、390px 无页面横向溢出、0 JS 错误。

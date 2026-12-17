@@ -392,6 +392,21 @@ class JobManager:
                     return dict(t)
         return None
 
+    def has_active(self, project_id: str) -> bool:
+        self.load()
+        with self._lock:
+            return any(t.get("project_id") == project_id and t.get("status") in _ACTIVE for t in self._jobs)
+
+    def forget_project(self, project_id: str) -> list[dict]:
+        """Remove terminal job records for a deleted project; returns the removed records."""
+        self.load()
+        with self._lock:
+            removed = [t for t in self._jobs if t.get("project_id") == project_id]
+            if removed:
+                self._jobs = [t for t in self._jobs if t.get("project_id") != project_id]
+                self._save()
+            return [dict(t) for t in removed]
+
     def wait_job(self, job_id: str, timeout: float = 0.0, poll: float = 0.2) -> dict:
         deadline = time.time() + timeout if timeout and timeout > 0 else None
         while True:
@@ -484,6 +499,103 @@ class ProjectStore(EditMixin):
             _atomic_json(self.project_dir(project_id) / "meta.json", meta)
         except KeyError:
             pass
+
+    def _patch_archive_metadata(self, project_id: str, *, title: str | None, artist: str | None) -> None:
+        """Rewrite metadata.xml inside the .dawproject archive atomically, preserving all other entries."""
+        path = self.dawproject_path(project_id)
+        if path is None:
+            raise KeyError(project_id)
+        with zipfile.ZipFile(path) as zf:
+            names = set(zf.namelist())
+            raw = zf.read("metadata.xml") if "metadata.xml" in names else b""
+        try:
+            root = ET.fromstring(raw) if raw else ET.Element("MetaData")
+        except ET.ParseError:
+            root = ET.Element("MetaData")
+
+        def set_text(tag: str, value: str) -> None:
+            el = next((c for c in root if c.tag.rsplit("}", 1)[-1] == tag), None)
+            if el is None:
+                el = ET.SubElement(root, tag)
+            el.text = value
+
+        if title is not None:
+            set_text("Title", title)
+        if artist is not None:
+            set_text("Artist", artist)
+        ET.indent(root, space=" ")
+        data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+        tmp = path.with_name(path.name + ".tmp." + uuid.uuid4().hex[:6])
+        try:
+            with zipfile.ZipFile(path) as src, zipfile.ZipFile(tmp, "w") as dst:
+                for item in src.infolist():
+                    zi = zipfile.ZipInfo(item.filename, date_time=item.date_time)
+                    zi.compress_type = item.compress_type
+                    zi.external_attr = item.external_attr
+                    if item.filename == "metadata.xml":
+                        dst.writestr(zi, data)
+                    else:
+                        with src.open(item) as fi, dst.open(zi, "w") as fo:
+                            shutil.copyfileobj(fi, fo, 4 << 20)
+                if "metadata.xml" not in names:
+                    dst.writestr("metadata.xml", data)
+            with zipfile.ZipFile(tmp) as check:
+                bad = check.testzip()
+                if bad is not None:
+                    raise ValueError(f"corrupt archive entry {bad}")
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def update_project(self, project_id: str, patch: dict) -> dict:
+        """Update project title/artist in meta.json and inside the archive metadata.xml."""
+        if not isinstance(patch, dict) or not patch:
+            raise ValueError("project patch must be a non-empty JSON object")
+        unknown = sorted(set(patch) - {"title", "artist"})
+        if unknown:
+            raise ValueError(f"unknown project field(s): {', '.join(unknown)}")
+        clean: dict[str, str] = {}
+        if "title" in patch:
+            v = patch["title"]
+            if not isinstance(v, str):
+                raise ValueError("project.title must be a string")
+            v = " ".join(v.split())
+            if not v or len(v) > 200:
+                raise ValueError("project.title must be 1..200 characters")
+            clean["title"] = v
+        if "artist" in patch:
+            v = patch["artist"]
+            if not isinstance(v, str):
+                raise ValueError("project.artist must be a string")
+            v = " ".join(v.split())
+            if len(v) > 200:
+                raise ValueError("project.artist must be at most 200 characters")
+            clean["artist"] = v
+        with self._lock:
+            self._check_editable(project_id)
+            meta = dict(self._meta(project_id))
+            meta.update(clean)
+            self._write_meta(project_id, meta)
+            self._patch_archive_metadata(project_id, title=clean.get("title"), artist=clean.get("artist"))
+            self._cache.clear()
+        model = self.load(project_id, fresh=True)
+        return {"project": model, "summary": self.summary(project_id), "title": model.get("title"),
+                "artist": model.get("artist")}
+
+    def delete_project(self, project_id: str) -> dict:
+        """Delete a project directory and its terminal job records; refuses while a job is active."""
+        with self._lock:
+            d = self.project_dir(project_id)
+            if self.jobs.has_active(project_id):
+                raise ProjectBusyError(f"项目 {project_id} 有任务在运行，取消或等待完成后再删除")
+            removed_jobs = self.jobs.forget_project(project_id)
+            for job in removed_jobs:
+                stage = self.root / "_staging" / str(job.get("id") or "")
+                if stage.is_dir():
+                    shutil.rmtree(stage, ignore_errors=True)
+            shutil.rmtree(d)
+            self._cache = {k: v for k, v in self._cache.items() if not str(k[0]).startswith(str(d))}
+        return {"deleted": project_id, "removed_jobs": len(removed_jobs)}
 
     # ------------------------------------------------------------ edits + reading
     def _edits(self, project_id: str) -> dict:
@@ -593,6 +705,8 @@ class ProjectStore(EditMixin):
         meta = self._meta(project_id)
         if meta.get("title"):
             model["title"] = meta["title"]
+        if meta.get("artist") is not None:
+            model["artist"] = str(meta.get("artist") or "")
         job = self.jobs.latest_for_project(project_id)
         model["job"] = job
         return model
@@ -617,7 +731,7 @@ class ProjectStore(EditMixin):
         return {
             "id": project_id,
             "title": meta.get("title") or model.get("title") or project_id,
-            "artist": model.get("artist") or "",
+            "artist": (meta.get("artist") if meta.get("artist") is not None else model.get("artist")) or "",
             "status": job.get("status") if job else "ready",
             "job_id": job.get("id") if job else None,
             "progress": 1.0 if not job or job.get("status") == "done" else job.get("progress", 0.0),

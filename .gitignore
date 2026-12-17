@@ -13,3 +13,5 @@ experiments/sections/cache/
 experiments/misses/*.json
 python-export/
 projects/
+.v2c/
+.video_agent/

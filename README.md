@@ -19,7 +19,7 @@ Windows 可直接运行 `start-drumscribe-server.cmd`（端口 8768，项目目�
 
 在网页里：
 
-- **项目浏览器**：列出 `projects/<id>/` 下的项目（时长、速度、轨道数、音符数、状态），提供「新建扒谱」与「导入 .dawproject」。
+- **项目浏览器**：列出 `projects/<id>/` 下的项目（时长、速度、轨道数、音符数、状态），每行可编辑标题/艺人或永久删除项目（任务运行中禁止删除）；提供「新建扒谱」与「导入 .dawproject」。
 - **新建扒谱**：在对话框中选择上传音频或本机路径，填标题/艺人，选择声部（鼓/贝斯/人声/和弦）与生成项（Serum 音色/PDF 乐谱/主动校正），模型与采样率等放在「高级设置」；提交后在右上角「任务」抽屉查看进度、日志与取消。后台运行 `python -m drumscribe.transcribe`。
 - **编排工作台**：常驻走带条（播放/停止/回零/循环、小节.拍与时间、速度/拍号、原曲/分轨/MIDI 监听、主音量与电平表、时间轴缩放/适应窗口）；时间轴（小节/拍/marker、波形、MIDI 音符概览，MIDI 轨置顶）；底部钢琴卷帘（钢琴键/鼓件名、力度轨、双击添加、拖拽移动/右缘改时值、方向键微调、Delete 删除、网格吸附与缩放）；右侧检查器（轨道名称/颜色/音量 dB/声像 L/C/R，所选音符的起始/时值/音高/力度，工程信息与未重建提示）。支持空格播放、L 循环、Home 回零，顶部按钮或 Ctrl+Z / Ctrl+Shift+Z 撤销重做轨道与音符编辑。
 - **复核**：按声部/类型/严重度筛选；点击行跳到编排中对应轨道并播放；「核对/忽略」仅保存复核标记（不改动音符）。单元格与原因在界面本地化为中文。
@@ -53,6 +53,8 @@ projects/<project-id>/
 | `POST /api/projects/upload?filename=...&title=...&options=...` | 原始音频字节上传并自动扒谱 |
 | `POST /api/projects/import?filename=...` | 原始 `.dawproject` 字节导入 |
 | `GET /api/projects/{id}` | 解析后的项目模型（tracks / clips / notes / tempo / markers / preview 关联） |
+| `PATCH /api/projects/{id}` | 修改项目 `title` / `artist`（同步 meta.json 与工程内 metadata.xml） |
+| `DELETE /api/projects/{id}` | 删除项目目录、产物与终态任务记录（有运行中任务返回 409） |
 | `GET /api/projects/{id}/dawproject` | 下载工程文件 |
 | `GET /api/projects/{id}/audio/{audio_path}` | 工程内音频流 |
 | `GET /api/projects/{id}/peaks/{audio_path}` | 波形 peaks JSON |
@@ -85,6 +87,8 @@ python -m drumscribe.workbench show <project_id>
 python -m drumscribe.workbench transcribe song.flac --title Song --wait
 python -m drumscribe.workbench upload song.flac --wait
 python -m drumscribe.workbench import-dawproject Song.dawproject
+python -m drumscribe.workbench rename <project_id> --title "新标题" --artist "艺人"
+python -m drumscribe.workbench delete <project_id> --yes
 python -m drumscribe.workbench review <project_id> --part bass
 python -m drumscribe.workbench analysis <project_id> [name]
 python -m drumscribe.workbench download <project_id> [dest]

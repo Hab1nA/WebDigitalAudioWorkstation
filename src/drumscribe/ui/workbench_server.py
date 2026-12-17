@@ -23,7 +23,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..workbench.rebuild import REBUILD_TARGETS
 from ..workbench.store import PIPELINE_OPTIONS, ProjectBusyError, get_store
@@ -93,6 +93,12 @@ class ProjectCreate(BaseModel):
     audio_path: str = Field(description="existing local audio file or stem folder path")
     title: str | None = None
     options: dict | None = Field(None, description="pipeline options; see /api/guide#pipeline_options")
+
+
+class ProjectUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(None, min_length=1, max_length=200)
+    artist: str | None = Field(None, max_length=200)
 
 
 class TrackUpdate(BaseModel):
@@ -173,6 +179,10 @@ GUIDE = {
          "description": "raw audio bytes (max 512 MB); creates a project and starts transcription"},
         {"method": "POST", "path": "/api/projects/import?filename=Song.dawproject&title=Song",
          "description": "raw .dawproject ZIP bytes (max 2 GB); registers an existing project"},
+        {"method": "PATCH", "path": "/api/projects/{project_id}", "body": "ProjectUpdate",
+         "description": "update project title/artist in meta.json and archive metadata.xml"},
+        {"method": "DELETE", "path": "/api/projects/{project_id}",
+         "description": "delete a project folder and its terminal job records (409 while a job is active)"},
         {"method": "GET", "path": "/api/projects/{project_id}",
          "description": "parsed project model (tracks, clips, notes with ids, tempo, markers, revision, needs_render, stale, artifacts)"},
         {"method": "GET", "path": "/api/projects/{project_id}/tracks", "description": "tracks and revision"},
@@ -274,6 +284,22 @@ async def import_project(request: Request, filename: str = "project.dawproject",
 def get_project(project_id: str):
     try:
         return _store().load(project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.patch("/api/projects/{project_id}")
+def update_project(project_id: str, body: ProjectUpdate):
+    try:
+        return _store().update_project(project_id, body.model_dump(exclude_unset=True))
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc) from exc
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: str):
+    try:
+        return _store().delete_project(project_id)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
 
