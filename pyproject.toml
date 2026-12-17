@@ -26,13 +26,14 @@ dependencies = [
 # the development tools (src/drumscribe/dev/: benchmark, evaluation against reference scores) and experiments/;
 # the program itself does not need them: uv sync --extra dev (pip install -e ".[dev]")
 dev = ["mir-eval>=0.8.2"]
-stage1 = [
+transcribe = [
     "soxr>=0.5",
     "swift-f0>=0.3.0",
 ]
 
 [project.scripts]
 drumscribe = "drumscribe.cli:main"
+drumscribe-workbench = "drumscribe.workbench.__main__:main"
 
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13.0"]

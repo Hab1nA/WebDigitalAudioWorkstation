@@ -65,7 +65,7 @@ def write_midi(bars: list[Bar], path: Path, marks: dict[int, str] | None = None,
     (`drum_hits`), not a fixed 1/8 beat.
 
     `offset_beats` moves the whole drum part into project coordinates (project beat = raw beat - shift):
-    without it the writer's beat 0 is the audio's beat 0; Stage 1 passes the project beat of audio time 0 so
+    without it the writer's beat 0 is the audio's beat 0; the transcription pipeline passes the project beat of audio time 0 so
     drums.mid lines up with bass.mid / vocal.mid / chords.mid and the DAWproject timeline.
     """
     marks = marks or {}

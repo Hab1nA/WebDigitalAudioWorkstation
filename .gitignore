@@ -12,3 +12,4 @@ experiments/stage6/cache_ring/
 experiments/sections/cache/
 experiments/misses/*.json
 python-export/
+projects/

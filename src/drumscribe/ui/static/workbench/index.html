@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>drumscribe 工作台</title>
+  <link rel="stylesheet" href="/static/workbench.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand" id="brand-home" title="返回项目列表">
+    <span class="logo">♪</span>
+    <span class="brand-name">drumscribe</span>
+    <span class="brand-sub">工作台</span>
+  </div>
+  <nav class="crumbs">
+    <button class="crumb-btn" id="home-btn">项目</button>
+    <span id="crumb-sep" class="crumb-sep" hidden>/</span>
+    <span id="crumb-title" class="crumb-title"></span>
+  </nav>
+  <div class="top-right">
+    <span class="pill" id="root-pill"></span>
+    <span class="pill accent" id="engine-pill">Web Audio</span>
+  </div>
+</header>
+
+<main>
+  <section id="home-view">
+    <div class="hero">
+      <div>
+        <h1>把音频变成可播放、可检查的 DAWproject</h1>
+        <p class="muted">上传歌曲自动扒谱，或导入已有的 <code>.dawproject</code>。所有轨道、音符、速度、片段都直接来自工程文件；分析数据、复核队列与分轨自动挂到同一个项目上。</p>
+      </div>
+      <div class="hero-stats" id="hero-stats"></div>
+    </div>
+
+    <div class="home-layout">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>项目</h2>
+          <span class="muted small" id="project-count"></span>
+        </div>
+        <div id="project-list" class="project-grid"></div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="panel">
+          <div class="panel-head"><h2>新建自动扒谱</h2></div>
+          <form id="transcribe-form" class="stack">
+            <label class="field">
+              <span>上传音频文件</span>
+              <input type="file" id="audio-file" accept="audio/*,.flac,.wav,.mp3,.m4a,.ogg,.opus">
+            </label>
+            <label class="field">
+              <span>或者本机路径（文件/分轨文件夹）</span>
+              <input type="text" id="audio-path" placeholder="C:\Music\song.flac">
+            </label>
+            <label class="field">
+              <span>标题（可选）</span>
+              <input type="text" id="audio-title" placeholder="默认取文件名">
+            </label>
+            <details class="opts">
+              <summary>扒谱选项</summary>
+              <div class="opt-grid">
+                <label><input type="checkbox" data-opt="drums" checked> 鼓</label>
+                <label><input type="checkbox" data-opt="bass" checked> 贝斯</label>
+                <label><input type="checkbox" data-opt="vocals" checked> 人声</label>
+                <label><input type="checkbox" data-opt="chords" checked> 和弦</label>
+                <label><input type="checkbox" data-opt="serum" checked> Serum 音色</label>
+                <label><input type="checkbox" data-opt="active" checked> 主动评估修正</label>
+                <label><input type="checkbox" data-opt="pdf" checked> PDF 乐谱</label>
+                <label><input type="checkbox" data-opt="sections" checked> 段落</label>
+              </div>
+            </details>
+            <button type="submit" class="btn primary" id="transcribe-submit">开始扒谱</button>
+            <div class="form-msg" id="transcribe-msg"></div>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>导入 DAWproject</h2></div>
+          <div class="stack">
+            <label class="field">
+              <span>选择 `.dawproject` 文件</span>
+              <input type="file" id="import-file" accept=".dawproject">
+            </label>
+            <button type="button" class="btn" id="import-submit">导入并打开</button>
+            <div class="form-msg" id="import-msg"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>后台任务</h2><button class="btn tiny" id="refresh-jobs">刷新</button></div>
+          <div id="job-list" class="job-list"></div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <section id="project-view" hidden>
+    <div class="project-header">
+      <div class="project-title-wrap">
+        <button class="btn ghost" id="back-btn">← 项目</button>
+        <div>
+          <h1 id="project-title">—</h1>
+          <div class="project-meta" id="project-meta"></div>
+        </div>
+      </div>
+      <div class="project-actions">
+        <a class="btn" id="download-dawproject" href="#" download>下载 DAWproject</a>
+        <button class="btn" id="retranscribe-btn" title="使用原始音频重新运行自动扒谱">重新扒谱</button>
+      </div>
+    </div>
+
+    <div class="project-tabs">
+      <button class="tab-btn active" data-tab="workspace">工作台</button>
+      <button class="tab-btn" data-tab="analysis">分析数据</button>
+      <button class="tab-btn" data-tab="review">复核队列 <span class="badge" id="review-badge" hidden></span></button>
+    </div>
+
+    <section id="workspace-view">
+      <div class="transport">
+        <button class="btn primary round" id="play-btn" title="播放 / 暂停">▶</button>
+        <button class="btn round" id="stop-btn" title="停止">■</button>
+        <div class="time-display"><span id="time-main">00:00.0</span><span id="time-sub" class="muted">小节 1 · 拍 1</span></div>
+        <input type="range" id="scrub" class="scrub" min="0" max="1" step="0.01" value="0" aria-label="播放位置">
+        <label class="check"><input type="checkbox" id="loop-check"> 循环</label>
+        <label class="zoom">缩放 <input type="range" id="zoom" min="3" max="28" step="1" value="8"></label>
+      </div>
+      <div class="monitor-bar">
+        <span class="monitor-label">监听：</span>
+        <div class="monitor-btns" id="group-btns">
+          <button class="btn tiny" data-group="mix">参考 Mix</button>
+          <button class="btn tiny" data-group="stems">分轨</button>
+          <button class="btn tiny" data-group="midi">扒谱 MIDI</button>
+          <button class="btn tiny" data-group="all">全部</button>
+        </div>
+        <span class="muted small" id="play-status"></span>
+      </div>
+      <div class="timeline-wrap" id="timeline-wrap">
+        <div class="timeline-inner" id="timeline-inner">
+          <div class="ruler-row">
+            <div class="ruler-corner">轨道</div>
+            <div class="ruler" id="ruler"></div>
+          </div>
+          <div id="track-rows" class="track-rows"></div>
+          <div id="playhead" class="playhead" hidden></div>
+        </div>
+      </div>
+      <div class="workspace-hint muted small" id="workspace-hint"></div>
+    </section>
+
+    <section id="analysis-view" hidden>
+      <div class="analysis-layout">
+        <aside class="panel analysis-files"><div class="panel-head"><h2>分析文件</h2></div><div id="analysis-list" class="list"></div></aside>
+        <div class="panel analysis-body"><div class="panel-head"><h2 id="analysis-name">—</h2></div><pre id="analysis-json" class="code"></pre></div>
+      </div>
+    </section>
+
+    <section id="review-view" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>复核队列</h2>
+          <div class="filters">
+            <select id="review-part"><option value="">全部声部</option></select>
+            <select id="review-kind"><option value="">全部类型</option></select>
+            <select id="review-severity"><option value="">全部严重度</option><option>high</option><option>medium</option><option>low</option></select>
+            <span class="muted small" id="review-summary"></span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="review-table">
+            <thead><tr><th>声部</th><th>类型</th><th>小节/拍</th><th>时间</th><th>当前</th><th>候选</th><th>原因</th><th>严重度</th></tr></thead>
+            <tbody id="review-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </section>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="/static/workbench.js"></script>
+</body>
+</html>

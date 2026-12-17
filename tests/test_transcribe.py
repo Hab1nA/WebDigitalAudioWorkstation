@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from drumscribe.stage1 import transcribe as tr
+from drumscribe.transcribe import transcribe as tr
 
 
 class TranscribeTest(unittest.TestCase):

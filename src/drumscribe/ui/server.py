@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from ..core import audiofile, editlog, ingest, paths, steps
 from ..core import song as core_song
 from ..parts.drums import api as drums_api
-from . import access, band, data, events, jobs, room, stage1_api
+from . import access, band, data, events, jobs, room
 from .common import cache as _cache, file_lock, song_dir as _song_dir, stretch_or_job, write_atomic
 
 STATIC = Path(__file__).parent / "static"
@@ -68,7 +68,6 @@ app.include_router(drums_api.router)  # the drum part's routes; parts are mounte
 app.include_router(band.router)  # band members' own scores, and what the follow view loads for a song
 app.include_router(room.router)  # the band room: shared playback position (room.py)
 app.include_router(events.router)  # what changed, pushed to the open pages (instead of polling)
-app.include_router(stage1_api.router)  # Stage 1 projects: browse, play files, review queue, run new transcriptions
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 

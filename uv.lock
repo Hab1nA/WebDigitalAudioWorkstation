@@ -732,7 +732,7 @@ dependencies = [
 dev = [
     { name = "mir-eval" },
 ]
-stage1 = [
+transcribe = [
     { name = "soxr" },
     { name = "swift-f0" },
 ]
@@ -757,13 +757,13 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.9" },
     { name = "scipy", specifier = ">=1.17.1" },
     { name = "soundfile", specifier = ">=0.14.0" },
-    { name = "soxr", marker = "extra == 'stage1'", specifier = ">=0.5" },
-    { name = "swift-f0", marker = "extra == 'stage1'", specifier = ">=0.3.0" },
+    { name = "soxr", marker = "extra == 'transcribe'", specifier = ">=0.5" },
+    { name = "swift-f0", marker = "extra == 'transcribe'", specifier = ">=0.3.0" },
     { name = "torch", specifier = ">=2.4,<2.9" },
     { name = "torchaudio", specifier = ">=2.4,<2.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
-provides-extras = ["dev", "stage1"]
+provides-extras = ["dev", "transcribe"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ruff", specifier = ">=0.17.4" }]

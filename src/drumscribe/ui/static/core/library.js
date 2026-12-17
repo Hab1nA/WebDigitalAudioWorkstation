@@ -50,7 +50,6 @@ export function initLibrary({ onOpen }) {
   el.innerHTML = `
     <div class="libhead">
       <h1>曲目库</h1>
-      <button id="libstage1" class="libstage1" title="Stage 1 拆解台：浏览自动扒谱工程（Song.dawproject）、试听分轨、复核队列、分析数据，并提交新的自动拆解任务">Stage 1 拆解台</button>
       <input id="libfilter" type="search" placeholder="搜索曲目" autocomplete="off">
       <label class="libsort">排序 <select id="libsort">${Object.entries(SORTS).map(([k, [n]]) =>
         `<option value="${k}" ${k === L.sort ? "selected" : ""}>${n}</option>`).join("")}</select></label>

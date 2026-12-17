@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from drumscribe.stage1 import synthparts as sp
+from drumscribe.transcribe import synthparts as sp
 
 
 def _sine(notes, seconds=3.0, sr=sp.SR):
