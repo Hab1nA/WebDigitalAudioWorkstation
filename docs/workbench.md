@@ -11,7 +11,7 @@
 - `src/drumscribe/ui/static/workbench/` — 工作台前端（无构建步骤的 ES module）：项目列表、DAW 时间轴、
   Web Audio 播放器、分析 JSON、复核队列、新建扒谱与导入。
 - `src/drumscribe/workbench/client.py` + `__main__.py` — Python 客户端与 CLI；`/api/guide` 给出机器可读能力清单。
-- `src/drumscribe/transcribe/` — 自动扒谱管线（原 `stage1` 包已更名）；输出直接写入 `projects/<id>/`。
+- `src/drumscribe/transcribe/` — 自动扒谱管线；输出直接写入 `projects/<id>/`。
 
 ## 启动
 

@@ -32,7 +32,7 @@ transcribe = [
 ]
 
 [project.scripts]
-drumscribe = "drumscribe.cli:main"
+drumscribe = "drumscribe.workbench.__main__:main"
 drumscribe-workbench = "drumscribe.workbench.__main__:main"
 
 [build-system]

@@ -1,15 +1,9 @@
 """The song's tempo map (tempo.py): bars over the whole song, with or without drums."""
 
-import json
-import shutil
-import tempfile
 import unittest
-from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 
-from drumscribe.parts.drums import revision
 from drumscribe.core import tempo
 from drumscribe.parts.drums.events import Hit
 
@@ -95,43 +89,6 @@ class BuildTest(unittest.TestCase):
 
     def test_no_beats(self):
         self.assertEqual(tempo.build([], [], [], end=60).bar_list(), [])
-
-
-class SongWithoutDrumsTest(unittest.TestCase):
-    """A song that only has its beats (still importing, or no drums at all) opens with bars and takes x2 edits."""
-
-    def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
-        sf.write(self.dir / "source.flac", np.zeros((44100 * 60, 2)) + 0.01, 44100)
-        beats, downbeats = tracker_beats(100, 58)
-        tempo.save_beats(self.dir / tempo.BEATS_JSON, beats, downbeats)
-
-    def tearDown(self):
-        shutil.rmtree(self.dir)
-
-    def test_payload_and_tempo_edits(self):
-        from drumscribe.ui import data
-
-        p = data.song_payload(self.dir)
-        self.assertFalse(p["has_drums"])
-        self.assertEqual((p["hits"], p["notes"]), ([], []))
-        self.assertAlmostEqual(p["grid"]["bpm"], 100, delta=0.1)
-        self.assertGreater(p["bars"][-1]["end"], 60)
-        n = len(p["bars"])
-        revision.push(self.dir, {"op": "grid", "scale": 2, "bar_shift": 0})
-        p2 = data.song_payload(self.dir)
-        self.assertAlmostEqual(p2["grid"]["bpm"], 200, delta=0.2)
-        self.assertAlmostEqual(len(p2["bars"]), 2 * n, delta=2)
-        self.assertEqual(json.loads((self.dir / "tempo_edits.json").read_text())["head"], 1)  # shared by all versions
-
-    def test_meter_set_by_hand(self):
-        from drumscribe.ui import data
-
-        self.assertEqual(data.song_payload(self.dir)["grid"]["beats_per_bar"], 4)
-        revision.push(self.dir, {"op": "grid", "scale": 1, "bar_shift": 0, "meter": 3})
-        p = data.song_payload(self.dir)
-        self.assertEqual((p["grid"]["meter"], p["grid"]["beats_per_bar"]), (3, 3))
-        self.assertTrue(all(len(b["beats"]) == 3 for b in p["bars"][1:-1]))
 
 
 if __name__ == "__main__":

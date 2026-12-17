@@ -1,4 +1,4 @@
-# Stage 1 自主增强轮 — 2026-12-16 02:00 → 09:00
+# 自动扒谱 自主增强轮 — 2026-12-16 02:00 → 09:00
 
 用户授权在 2026-12-16 09:00 前自主规划、持续提升系统。原则：
 
@@ -52,13 +52,13 @@
    n_cells=ceil((len-1)/step)）；`snap` end_limit 修正；测试 `test_chord_chart_uses_bar_beat_counts`。
 8. `pitch.assign_tab` 越界音高不再静默映射到错误品；输出 string/fret=None 保留真实 MIDI pitch；测试
    `test_assign_tab_out_of_range_pitch_has_no_wrong_fret`。
-9. `test_musicxml_tab` 的零时值音符改为正常时值；`verify_stage1.py` 扩展检查：drums.mid 与
+9. `test_musicxml_tab` 的零时值音符改为正常时值；`verify_transcribe.py` 扩展检查：drums.mid 与
    Song_instruments Drums 音位一致、drums.musicxml 前 4 小节无音符、markers 对齐、chord 不越过末拍、
    bass timbre 程序与 bass_preview.mid program 一致、跟踪速度模式合法。
 
 ### 03:00 准确度与表现问题（合成基准暴露）
 
-新增 `stage1/benchmark.py`（`python -m drumscribe.stage1.benchmark --out work/stage1/benchmark`）：
+新增 `transcribe/benchmark.py`（`python -m drumscribe.transcribe.benchmark --out projects/benchmark`）：
 - 受控合成真值：引擎渲染 GM 贝斯（repeated low E1、三连音、附点、切分、休止）、GM 鼓组（8 分/16 分/
   三连音/sextuplet/shuffle/附点、同步击打、ride/crash/open-closed hat/toms）、钢琴和弦进行、Voice Oohs
   人声旋律；评分项音高/起点/时值/和弦/边界/同时击打。
@@ -90,23 +90,23 @@
   下拍间隔/和弦时长/同乐队曲目风格一致）；最后 15 秒 outro 窗口不一致，fallback 的 `_judge` 允许最多
   15% 窗口失败（仅 fallback，主判定保持严格，避免 tempo drift 被误收）。
 - 两首均写入 `test_grid.py` 覆盖：新增常量 fallback 路径在既有 14 tests 中无回归（仍全部通过）。
-- 额外修复：`stage1/tempo.analyze(source=)` 应用 library song 的 `tempo_edits.json` grid ops（x2/half、
+- 额外修复：`transcribe/tempo.analyze(source=)` 应用 library song 的 `tempo_edits.json` grid ops（x2/half、
   bar_shift、meter），Star-mine 的 bar_shift=3 与当前 phase 一致。
 
 ### 03:22 音色自动选择与单文件输入
 
-- `stage1/timbre.py`：参考驱动重合成匹配——用本曲 MIDI 渲染候选 GM 贝斯音色（33 finger / 34 pick /
+- `transcribe/timbre.py`：参考驱动重合成匹配——用本曲 MIDI 渲染候选 GM 贝斯音色（33 finger / 34 pick /
   35 fretless / 36 slap 1 / 37 slap 2，05:00 修正编号），比较活跃帧 log-mel 谱形余弦距离选中最近者；合成 5 程序测试自识别 5/5；
   4 首真实歌曲全部选 33 finger（默认一致，无回归）；选中程序同步用于 bass MIDI program、bass preview、
   `Song_instruments.mid` 与 Serum bass SFZ patch（`_render_gm_batch` 支持 gm_program override）。
-- `stage1/mvsep_separate.py`：单音频文件输入自动调用 MVSEP CLI（`sep_type=63` BS Roformer SW 6 stems +
+- `transcribe/mvsep_separate.py`：单音频文件输入自动调用 MVSEP CLI（`sep_type=63` BS Roformer SW 6 stems +
   `sep_type=49` karaoke opts 6/0 → lead/back），缓存 `<out>/mvsep/` 为 `0 original`+7 stems，支持 task hash
   续跑与 source.json 校验；`pipeline.run` 检测 `source.is_file()` 自动分离；`__main__` 帮助更新。
   测试 `MvsepSeparateTest` 缓存/来源失效逻辑。
 
 ### 03:35 鼓组原曲采样音色（Serum Drums patch）
 
-- 新增 `stage1/drum_kit.py`：从本曲鼓轨（kick/snare，要求 ±80ms 孤立）或 DrumSep 子轨（hh/ride/
+- 新增 `transcribe/drum_kit.py`：从本曲鼓轨（kick/snare，要求 ±80ms 孤立）或 DrumSep 子轨（hh/ride/
   crash/toms，已分离同时击打）提取各鼓件真实 one-shot 采样；按可用时长/置信度评分选最佳击打，
   裁前导静音/尾部、fade、峰值归一化，写 `serum/samples/drums_kit_p###.wav`；`serum_patch.build_role_patch`
   新增 `drum_samples`，把提取样本嵌入 Serum 2 multivariate SFZ（缺失件回退 GM Standard Kit），
@@ -124,19 +124,19 @@
     binary-fallback`），保证 PDF 一定产出；
   - `notation.render_pdf` 渲染前删除旧 PDF 防止陈旧文件；
   - `work/experiments/rebuild_scores.py` 可从 `analysis/*.json` 重建任意成品乐谱；
-  - 测试新增 `test_chord_score_binary_fracshift_measures_exact_and_no_tuplet_crash`；`verify_stage1.py`
+  - 测试新增 `test_chord_score_binary_fracshift_measures_exact_and_no_tuplet_crash`；`verify_transcribe.py`
     增加 4 份 PDF 存在性、小节时值和 1920、和弦谱无三连音/含和弦符号检查。
 
 ### 04:00 最终回归批次
 
 - 7 首歌（4 首旧歌 + 3 首新歌）用最终代码按顺序全流程重生成（`--reuse-game`，约 28 分钟），随后对全部输出
-  运行 `rebuild_scores.py` 与 `verify_stage1.py`；结果见 `work/stage1/final_verify.log` 与主文档 §12.16。
+  运行 `rebuild_scores.py` 与 `verify_transcribe.py`；结果见 `projects/final_verify.log` 与主文档 §12.16。
 - 最终状态（06:35）：全部 7 首 + single_file_test + 3 首额外 library 泛化曲通过扩展 verify；
   `scripts/check.sh` 261 Python tests + 29 frontend + ruff 全过；合成基准 bass F1 .911 / vocal F1 .971；
   参考贝斯 F1（量化后计时修正）Star .741 / GO .747 / ittai .728，额外曲 sunfaded .707 / itsudatte .810 /
   nee .755。参考评测修正（`_eval_notes` 量化时间、`sources`+`band` 参考发现、旧 `start_bar` meta、UTF-8）、
   和弦谱调号与 `<harmony>` 根音拼写修正、`start_bar` 记录与 verify/rebuild 修复、3 首额外曲全程默认管线
-  泛化验证（work/stage1_extra）。评估报告见 `final_verify.log`、`extra_verify.log`、`extra_reference.log`。
+  泛化验证（projects_extra）。评估报告见 `final_verify.log`、`extra_verify.log`、`extra_reference.log`。
 - 第四轮 reviewer（P2×2/P3×3）收尾：`fill_active_gaps(split_onsets=False)` 不使用 onset 阻断延长；
   `_write_score`/chords MusicXML `channel=2` -> `<midi-channel>3`，verify 检查 MusicXML midi-channel；
   鼓谱 rest_here>=full 的 backup 时值与声部一致；`_strong_onsets` 文件开头短 attack 后窗为空时回退宽窗口；
@@ -144,7 +144,7 @@
 - 05:50 乐谱可读性：bass/vocal 乐谱也加和弦符号（chords 计算完后重写；mono 持续音按 harmony tick 切分
   加 tie），`rebuild_scores.py` 同步；8 个输出全部重建并通过 verify（bass/vocal/chords 三份谱都有 harmony）。
 - 05:46 收尾验证：`final_verify.log` 8 个输出（7 首 + single_file_test）ALL CHECKS PASSED；
-  `scripts/check.sh`（ruff + 261 Python tests + 29 frontend）通过；`work/stage1/benchmark/report.md`
+  `scripts/check.sh`（ruff + 261 Python tests + 29 frontend）通过；`projects/benchmark/report.md`
   合成基准 + 真实 7 首 hybrid fidelity；单文件端到端 1m47s 复验通过（bass/vocal/chords 各 27 个 harmony）。
 
 ### 04:15 第二轮独立审计（adversarial-reviewer）与修复
@@ -173,22 +173,22 @@
    异常保护；`_found_finals` 只接受有效音频并按 mtime 选最新；`_cache_complete` 校验 sep_type/karaoke/opts；
    `run_step` 只有在 source+sep_type+opts+hash 匹配时复用缓存、旧缓存/旧 stem 清理、下载魔数验证、not_found
    180s 宽限、替换扩展名残留清理；`_run` 最终清理旧 final、校验每个 stem 有效。
-10. **`verify_stage1` 自证与硬编码**：鼓检查从 `drums_raw.json` 独立重新 `quantize` 并 `drum_hits` 生成期望
+10. **`verify_transcribe` 自证与硬编码**：鼓检查从 `drums_raw.json` 独立重新 `quantize` 并 `drum_hits` 生成期望
     `(project beat, GM pitch)`，逐音比对 DAWproject Drums、`drums.mid`、`Song_instruments.mid`；小节时值用
     `beats_per_bar*480` 而非硬编码 1920；PDF 检查 `%PDF-` 魔数；检查 bass/vocal/chords 独立 MIDI 的 program。
     测试补充：粗类鼓组采样、mvsep 参数/损坏音频缓存、tracked 精确 tempo、单声部 harmony 位置、陈旧 PDF 清理。
 
 ### 04:20 第二轮修复后重生成与复验
 
-- 以修复后的完整代码重新跑 7 首（后台顺序 `--reuse-game`，日志 `work/stage1/regenerate_audit2_*.log`）；完成后运行
-  `verify_stage1.py`、全量测试、ruff、benchmark（含 fidelity 新下限）并更新主文档 §12.16。
-- 同时修复 `stage1/timbre.py` 的 GM 贝斯候选名称/编号：GM 0-based 35 才是 Fretless Bass，37 是 Slap Bass 2；
+- 以修复后的完整代码重新跑 7 首（后台顺序 `--reuse-game`，日志 `projects/regenerate_audit2_*.log`）；完成后运行
+  `verify_transcribe.py`、全量测试、ruff、benchmark（含 fidelity 新下限）并更新主文档 §12.16。
+- 同时修复 `transcribe/timbre.py` 的 GM 贝斯候选名称/编号：GM 0-based 35 才是 Fretless Bass，37 是 Slap Bass 2；
   候选定为 33/34/35/36/37（不加入 32 Acoustic Bass——在旧输出上实测 32 会把 6/7 首歌吸过去，且旧文档/用户
   目标都是电贝斯音色；修正后 7 首都仍选 33）。验证脚本检查 bass/vocal/chords 的独立 MIDI program 与
   MusicXML `midi-program`；和弦 MusicXML 程序统一为 0（钢琴），与 preview/SMF/Serum 一致。
 - **自查发现并修复第二轮修复自身引入的 bug**：在 `notation.write_musicxml` 单声部 harmony 切分里误用
   `for seg_i, (a, b)` 覆盖了外层小节循环变量 `b`，导致第 18 小节以后 `<measure number>` 变成 1921/1501 等
-  非法小节号；`verify_stage1.py` 原未检查 measure number 所以漏过。改为 `seg_a/seg_b`，测试和 verify 增加
+  非法小节号；`verify_transcribe.py` 原未检查 measure number 所以漏过。改为 `seg_a/seg_b`，测试和 verify 增加
   小节编号必须 1..N 连续的检查；重生成批次作废并重启。
 
 ### 04:45 第三轮对抗性复查与修复
@@ -219,10 +219,10 @@
    音符通道（0/0/2/9）检查。
 8. **报告模板仍写 37 fretless**：更新为 33 finger / 34 pick / 35 fretless / 36 slap 1 / 37 slap 2；文档同步。
 
-修复后 `test_stage1` 45 tests OK、ruff 通过；首次重生成在 Star-mine 暴露又一处自查引入的变量遮蔽：
+修复后 `test_transcribe` 45 tests OK、ruff 通过；首次重生成在 Star-mine 暴露又一处自查引入的变量遮蔽：
 `fill_active_gaps` 展开 cells 时 `for x, y in zip(...)` 覆盖了音频数组 `y`，在第二个 active run 调用
 `_harmonic_pitch` 时把 int 当音频传来（`TypeError: object of type 'int' has no len()`）。改为 `seg_a/seg_b`，
-测试加入第二个 active run 覆盖；重新启动 7 首最终重生成（日志 `work/stage1/regenerate_audit2c_*.log`），
+测试加入第二个 active run 覆盖；重新启动 7 首最终重生成（日志 `projects/regenerate_audit2c_*.log`），
 等待全部完成后跑 verify / benchmark / docs。
 
 ### 05:15 第四轮复查、合成基准回归与最终修复
@@ -253,18 +253,18 @@ vibrato/tremolo 被大量当成 attack 切分并破坏相位校准）。全部�
 8. **测试/文档**：fill 精确断言 31/24；`write_midi` 测试补显式 channel=9 覆盖；恒定音测试覆盖 30/110/220Hz；
    文档 12.4 和弦 program 更新为 0；`REAL_INSTRUMENTS`、报告模板的 bass 候选编号修正。
 
-`test_stage1` 46 tests OK、ruff 通过；`benchmark` 预览：bass 合成 F1 **.911**（此前 .800/.832）、vocal 回退
-F1 **.971**（此前 .941）。最终 7 首重生成（日志 `work/stage1/regenerate_final4_*.log`）结果见主文档。
+`test_transcribe` 46 tests OK、ruff 通过；`benchmark` 预览：bass 合成 F1 **.911**（此前 .800/.832）、vocal 回退
+F1 **.971**（此前 .941）。最终 7 首重生成（日志 `projects/regenerate_final4_*.log`）结果见主文档。
 
 ### 06:35–07:05 泛化、评测与制谱收尾
 
 - 额外 3 首 library 曲（sunfaded / itsudatte / nee）默认管线全程运行（含 GAME 原始运行）并 verify 通过；
-  参考贝斯 F1 .707/.810/.755；文件在 `work/stage1_extra/`。
+  参考贝斯 F1 .707/.810/.755；文件在 `projects_extra/`。
 - 参考评测修正：`_eval_notes` 用量化后 start_beat 计时；参考源发现支持 `band/`、`start_bar` 旧 meta 与 UTF-8；
   修正后主 3 首 bass F1 为 Star .741 / GO .747 / ittai .728；额外 3 首 reference 记录在
-  `work/stage1_extra/extra_reference.log`。
+  `projects_extra/extra_reference.log`。
 - 制谱：bass/vocal/chords 均带和弦符号与 `<rehearsal>` 排练标记；和弦谱改 bass 谱号（ledger cost 降低）；
-  和弦调号与 `<harmony>` 根音拼写按 key/符号一致；`--start-bar 3` 回归验证生成 `work/stage1_startbar3_test`
+  和弦调号与 `<harmony>` 根音拼写按 key/符号一致；`--start-bar 3` 回归验证生成 `projects_startbar3_test`
   并通过 verify/rebuild。
 - 审查修复：`eval_chord_reference` 正确从 full-band 参考 parts 选 guitar/bass 最大声部（ittai 旧代理误用
   vocal P1，修正后 cos/root/full .695/.831/.343）；drums `--no-pdf` 清理旧 PDF；verify 支持
@@ -306,10 +306,10 @@ F1 **.971**（此前 .941）。最终 7 首重生成（日志 `work/stage1/regen
    验收项。
 
 
-### 16:00–17:00 第十一轮：按用户反思的全面复查与修复（详见 docs/stage1-remediation-2026-12-16.md）
+### 16:00–17:00 第十一轮：按用户反思的全面复查与修复（详见 docs/transcribe-remediation-2026-12-16.md）
 
 上一轮未完全遵照目标指令（未派代理/未先落计划/未逐曲审查/Cubase 未完成等）；用户要求按反思彻底补做且
-未满意前不得进入 Stage 2。本轮先落 `docs/stage1-remediation-2026-12-16.md` 计划，派 3 个只读子代理
+未满意前不得进入 Stage 2。本轮先落 `docs/transcribe-remediation-2026-12-16.md` 计划，派 3 个只读子代理
 （adversarial-reviewer / general-purpose 逐曲审计 / research-scout 贝斯音色），加载 systematic-debugging /
 verification-before-completion / computer-use 技能；修复 phase=0 对齐根因、记谱 DTD/offset/自适应和弦、
 SFZ 引号、鼓组子轨校准+静音过滤、鼓件 crash/ride rescue、鼓同槽碰撞、bass 真实 stem 采样 patch、

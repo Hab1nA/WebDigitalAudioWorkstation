@@ -1,4 +1,4 @@
-# Stage 1 remediation round — 2026-12-16 (user-required, thorough)
+# 自动扒谱 remediation round — 2026-12-16 (user-required, thorough)
 
 User feedback: the previous round did not fully follow the goal instructions; Stage 2 is blocked
 until the user is satisfied. This document anchors the plan up front and records the history.
@@ -7,7 +7,7 @@ until the user is satisfied. This document anchors the plan up front and records
 
 - R1. Act on the self-reflection; finish everything thoroughly, no shortcuts.
 - R2. No expansion of transcription instrument coverage and **do not start Stage 2**.
-- R3. Architecture bug fixes / complete Stage 1 leftovers.
+- R3. Architecture bug fixes / complete 自动扒谱 leftovers.
 - R4. New accuracy-measurement methods beyond pitch/timing; drum and bass timbre must be matched
   against the original song.
 - R5. Scores must be more reasonable/standard/readable.
@@ -52,8 +52,8 @@ until the user is satisfied. This document anchors the plan up front and records
   general-purpose independent per-song audit of all 10 outputs, research-scout on bass timbre
   improvement options (song-specific bass sampling vs extra soundfonts/GM selection).
 - 00:08 Loaded systematic-debugging skill. Started fresh single-file end-to-end run on a NEW song:
-  `C:/Users/XKZ/Music/output/深淵/0 original.flac` -> `work/stage1_new/shenyuan` (default pipeline,
-  auto MVSEP separation + GAME), log `work/stage1_new/shenyuan_run.log`.
+  `C:/Users/XKZ/Music/output/深淵/0 original.flac` -> `projects_new/shenyuan` (default pipeline,
+  auto MVSEP separation + GAME), log `projects_new/shenyuan_run.log`.
 - 00:10 Computer Use: getState recovered; attempted getApp("Cubase 15") — it launched Cubase15.exe
   (pid 4197240) but the helper returned response-lost/CONTROLLER_BUSY; will retry observation after
   startup.
@@ -62,7 +62,7 @@ until the user is satisfied. This document anchors the plan up front and records
   - Launched Cubase 15 (pid 2936), created blank project via Hub click (event strategy needed).
   - File > 导入 > DAWproject... → accepted "创建新工程?" via `performSecondaryAction(AXPress)` →
     chose folder `C:/Users/XKZ/Documents/Cubase Projects/drumscribe_verify_import` → selected
-    `work/stage1/single_file_test/Song.dawproject` → Cubase created "无标题2" and imported it.
+    `projects/single_file_test/Song.dawproject` → Cubase created "无标题2" and imported it.
   - Screenshot evidence: Mix/Lead Vocal/Back Vocal/Drums/Bass/Guitar/Piano/Other audio tracks,
     4 preview tracks, and 4 MIDI note tracks visible; clips/notes start at project bar 5; time
     signature 4/4. Cubase extracted `Preset/serum_{bass,chords,drums,vocal}.vstpreset` and audio
@@ -76,7 +76,7 @@ until the user is satisfied. This document anchors the plan up front and records
   log-mel shape with the original bass stem (`eval_timbre._compare_arrays`, RMS-normalized):
   11 songs bass-sample resynthesis **.854–.995** (mean .960) vs GM preview **.751–.969** (mean .876),
   +.083 mean; e.g. Star-mine .988 vs .917, GO .991 vs .885, 天海初会 .967 vs .768. Created
-  `src/drumscribe/stage1/bass_kit.py` + `BassKitTest`; wired `serum_patch.build_role_patch` to accept
+  `src/drumscribe/transcribe/bass_kit.py` + `BassKitTest`; wired `serum_patch.build_role_patch` to accept
   bass song samples and `pipeline.py` to extract them (rebuild script prepared).
 - 00:30 Independent per-song audit (general-purpose agent, read-only) and adversarial code review
   returned. Key real defects found (must fix, not just report):
@@ -112,7 +112,7 @@ until the user is satisfied. This document anchors the plan up front and records
   - [Review P3] docs miscounts (9/11 positive not 8/11; 11 outputs not 10; RMS-normalized bass probe
     margins shrink not grow; chosen_is_best is tautological); tests self-referential.
 - 00:32 Fresh e2e on new song `深淵` (single file, auto MVSEP + all default stages) finished and
-  passed verify (`work/stage1_new/shenyuan`, 263.4 MB, 1215 drum hits, 533 bass, 503 vocal, 171
+  passed verify (`projects_new/shenyuan`, 263.4 MB, 1215 drum hits, 533 bass, 503 vocal, 171
   chords; kit match .972 vs GM .796). This run used pre-bass-kit pipeline code; re-run after fixes.
 - 00:45–02:15 Root-cause fixes implemented after both audit reports:
   - **Alignment root cause (phase=0 songs)**: `pickup = max(0, p-beat0)` collapsed to 0 when audio
@@ -120,7 +120,7 @@ until the user is satisfied. This document anchors the plan up front and records
     single_file_test/sunfaded/nee). Shift became fractional (`beat0-16`), so every bar line sat
     ~10-20 ms before project bars; e.g. 天海初会 first note project beat 15.992 (<bar5) and all note
     starts were ~15-20 ticks off beat grid, causing score fragmentation. Fixed to
-    `pickup=(p-beat0)%bpb` in pipeline/rebuild_scores/verify_stage1/rebuild_chord_score/
+    `pickup=(p-beat0)%bpb` in pipeline/rebuild_scores/verify_transcribe/rebuild_chord_score/
     build_synth_project → shift is now integer `-16` for these songs, song bar lines align exactly
     with project bars, audio enters inside bar 5, notes on the adaptive grid stay clean. Probe:
     nee bass 64th-triplets dropped 2046→72, vocal 1537→0, chords 1907→3; Star-mine unaffected.
@@ -163,7 +163,7 @@ until the user is satisfied. This document anchors the plan up front and records
     rollback on failure.
   - **Python bug**: `pitch._pyin` fallback raised TypeError (`float(list)`); fixed to mean
     confidence.
-  - Test pipeline regression on `work/stage1_test_new/single`: verify ALL CHECKS PASSED after fixing
+  - Test pipeline regression on `projects_test_new/single`: verify ALL CHECKS PASSED after fixing
     verify SFZ quoted-path parsing; eval_timbre kit metrics: bass kit_match .945 vs preview .767
     (+.178, 104/110 notes from real bass samples), drums kit .904 vs GM .865 (+.039) on shared
     frames; SFZ samples quoted; bass_kit_p027 + GM fallback p028 in manifest; all three pitched
@@ -199,11 +199,11 @@ until the user is satisfied. This document anchors the plan up front and records
 ## Final results (17:00)
 
 - Regenerated all 11 outputs (7 main + single_file_test + 3 extra) with current code: all verify
-  `ALL CHECKS PASSED` (`work/stage1/final_verify.log`, `work/stage1_extra/extra_verify.log`).
+  `ALL CHECKS PASSED` (`projects/final_verify.log`, `projects_extra/extra_verify.log`).
 - New song `深淵` from single `0 original.flac` regenerated with current code and verify passed
-  (`work/stage1_new/shenyuan_verify.log`); `--start-bar 3`, `--start-bar 1`, `--no-pdf` variants
-  regenerated and verified (`work/stage1_startbar3_verify.log`, `work/stage1_startbar1_verify.log`,
-  `work/stage1_nopdf_verify.log` all `ALL CHECKS PASSED`).
+  (`projects_new/shenyuan_verify.log`); `--start-bar 3`, `--start-bar 1`, `--no-pdf` variants
+  regenerated and verified (`projects_startbar3_verify.log`, `projects_startbar1_verify.log`,
+  `projects_nopdf_verify.log` all `ALL CHECKS PASSED`).
 - `eval_timbre.py` final (same-frame, MIDI-driven, manifest+loops):
   - bass kit vs GM preview: 11/11 positive, mean **.966 vs .881 (+.085)**, range .898–.995,
     note coverage 94.5–100% (fallback 0–10 notes).
@@ -212,10 +212,10 @@ until the user is satisfied. This document anchors the plan up front and records
   - sunfaded: bass .984 vs .968 (+.016); drums shared .817 vs .832 (-.015), all frames .799 vs
     .656 (+.143); `深淵`: bass .953 vs .877 (+.076), drums .886 vs .816 (shared +.070), all .973
     vs .810.
-- `summarize_outputs.py` wrote `work/stage1/PER_SONG_AUDIT.md` (11 outputs + 深淵).
+- `summarize_outputs.py` wrote `projects/PER_SONG_AUDIT.md` (11 outputs + 深淵).
 - `scripts/check.sh`: ruff clean, **274 Python tests OK**, 29 frontend tests OK
-  (`work/stage1/final_check.log`).
-- Computer Use: successfully imported `work/stage1/single_file_test/Song.dawproject` into
+  (`projects/final_check.log`).
+- Computer Use: successfully imported `projects/single_file_test/Song.dawproject` into
   Cubase 15 verification project (tracks/MIDI/bar5/Serum presets evidence), physical project
   window clicks blocked; user audition pending.
 - Not started: Stage 2 (per user instruction).
@@ -249,7 +249,7 @@ drum MIDI track and drum preview.
   frame 8/11 mean .909 vs .887 (+.022), all-frame .906 vs .861 (9/11); `深淵` bass .953 vs .877,
   drums shared .887 vs .819, all .973 vs .811.
 - `scripts/check.sh`: ruff clean, **275 Python tests**, 29 frontend tests OK
-  (`work/stage1/final_check.log`).
+  (`projects/final_check.log`).
 
 
 ## Follow-up: crash/ride labels and dense crash (2026-12-16 evening)
@@ -270,7 +270,7 @@ sparse.
   for strong new crash attacks `R_crash>=3 dB & EB_crash>=-10 dB`) and a new binary
   `data/cymbal_crash_ride_clf.joblib` used only for coarse cymbal crash/ride; old
   `data/cymbal_clf.joblib` keeps hh_closed/hh_open. Training/eval script:
-  `work/experiments/train_cymbal_crash_ride.py` (`work/stage1/cymbal_crash_ride_eval.log`).
+  `work/experiments/train_cymbal_crash_ride.py` (`projects/cymbal_crash_ride_eval.log`).
 - LOSO on 6 reference songs (corrected alignment): new model mean matched label accuracy .928; crash
   event P/R/F1 .817/.797/.807; ride .600/.736/.661. Old model: label accuracy .933; crash
   .729/.798/.762; ride .661/.728/.693. New model cuts false crash positives (crash P +8.8 pts,
@@ -285,8 +285,8 @@ sparse.
   Timbre after regeneration: bass 11/11 positive mean .966 vs .881; drums shared 8/11 .909 vs .887
   (+.023), all-frame .906 vs .859 (9/11); `深淵` bass .953 vs .877, drums shared .887 vs .819, all
   .973 vs .814. `PER_SONG_AUDIT.md` updated. `scripts/check.sh`: ruff clean, **276 Python tests**,
-  29 frontend tests OK (`work/stage1/final_check.log`).
-- Training/eval log: `work/stage1/cymbal_crash_ride_eval.log`; model `data/cymbal_crash_ride_clf.joblib`;
+  29 frontend tests OK (`projects/final_check.log`).
+- Training/eval log: `projects/cymbal_crash_ride_eval.log`; model `data/cymbal_crash_ride_clf.joblib`;
   export scripts include the new model file.
 
 ## Follow-up 2026-12-16 晚：主动理解声音 / 反事实修正 / 局部搜索（active.py）
@@ -296,7 +296,7 @@ sparse.
 BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音频拟合 + 节奏先验 + 改动惩罚），
 以及人类乐手编排先验（不可演奏的鼓组合、突然变密、反复小节略有差异应统一）。
 
-- 实现：新增 `src/drumscribe/stage1/active.py`，默认接入 pipeline（`--no-active` 关闭）：
+- 实现：新增 `src/drumscribe/transcribe/active.py`，默认接入 pipeline（`--no-active` 关闭）：
   - `PitchSalience`：4096 FFT 谐波 salience（低音区 ±1 半音 argmax 87.8%，2048 点仅 3.5%）+ 1024 点
     短时频带能量 gate（恢复 ~20 ms 时值定位）+ 带限/上升门控谱通量 onset（vocal 80–1200 Hz 抑制齿音）。
   - 单音轨目标（1/24 拍 cell）：`audio_fit (1−0.9·sn_eff / 0.65·gate) + onset prior (弱起音/未解释强起音)
@@ -322,10 +322,10 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
   - 限制：4 首中文曲和 vocal 无参考谱；参考鼓谱本身有噪声/缺失；未做显式 swing ratio 网格搜索；
     和弦未自动重标；人声复核队列仍有噪声，不能当 ground truth。
 - 集成/验证：`pipeline.py` 在鼓量化后、bass 覆盖补全后、vocal 量化后、chords 对齐后调用 active；
-  `run_options` 记录 active；报告新增 Active critic 段；`verify_stage1.py` 鼓独立校验按 active 重新
+  `run_options` 记录 active；报告新增 Active critic 段；`verify_transcribe.py` 鼓独立校验按 active 重新
   应用 `active.adjust_drums` 后逐音符比对；新增 `ActiveCriticTest` 5 测试；全量 Python tests **281**
   通过。评测脚本：`work/experiments/eval_active_reference.py`、`eval_drums_reference.py --saved`、
-  `check_active_outputs.py`；日志 `work/stage1/active_reference*.log`、`active_unit_tests.log`。
+  `check_active_outputs.py`；日志 `projects/active_reference*.log`、`active_unit_tests.log`。
   详细设计见 `docs/audio-to-daw-project.md` §12.21。
 
 - 最终重生成/门禁：coverage guard 修复后全部 15 个输出重生成，verify 全部 `ALL CHECKS PASSED`
@@ -334,14 +334,14 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
   `active_saved_reference.log` 6 首保存输出均值 bass .748→.754（5 升 1 平），drums fine .812→.813、
   coarse .863→.864，chords 不变；timbre bass .969 vs .887 (+.082) 11/11 正、drums shared .909 vs .886
   (+.023) 8/11 正、all .906 vs .859 (9/11)；`scripts/check.sh` ruff + **281 Python tests** + 29 frontend
-  (`work/stage1/final_check.log`)；`PER_SONG_AUDIT.md` 已用最终输出重生成。
+  (`projects/final_check.log`)；`PER_SONG_AUDIT.md` 已用最终输出重生成。
 
 ## Follow-up 2026-12-17：DrumSep 六分轨辅助军鼓/嗵鼓重判与漏检补全
 
 用户反馈《航行日记》鼓轨军鼓识别准确率低：许多军鼓漏检或被识别成嗵鼓；建议利用 MVSEP 详细鼓
 分轨模型（每件鼓/镲片独立子轨）辅助判断漏检。
 
-- 根因：① `stage1/mvsep_drumsep.py` 调用 MVSEP DrumSep（render_id 37, model_type 1）时只下载
+- 根因：① `transcribe/mvsep_drumsep.py` 调用 MVSEP DrumSep（render_id 37, model_type 1）时只下载
   `toms/hh/ride/crash`，模型实际返回的 **kick/snare** 子轨被丢弃；② `drums_fine` 从未用 snare 子轨
   复核 ADTOF 的 tom 命中或从 snare 子轨找漏检军鼓（fine 只细化 cymbal/hihat/toms，snare/tom 粗类沿用
   ADTOF）。《航行日记》1277 原始命中中 205 个 tom 有 78 个 snare 子轨起音上升大于 toms 子轨
@@ -360,12 +360,12 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
   .8647→.8685（Star .751→.757, GO .883→.890, ittai .704→.715, sunfaded .738→.741,
   itsudatte .853→.857, nee .953→.947）。
 - 《航行日记》重生成：snare 233→269，tom 205→166（24 tom→snare、15 重复 tom 移除、12 snare 新增=5 ADTOF
-  +7 spectral）；`midi/drums.mid` GM38=269、toms GM43/47/48=107/48/10；`verify_stage1.py` ALL CHECKS PASSED。
+  +7 spectral）；`midi/drums.mid` GM38=269、toms GM43/47/48=107/48/10；`verify_transcribe.py` ALL CHECKS PASSED。
 - 全量重生成 15 个输出并验证：6 份 verify 日志 ALL CHECKS PASSED；`check_active_outputs.log` ALL ACTIVE
   CHECKS PASSED；timbre bass 11/11 .969 vs .887 (+.082)，drums shared 6/11 .905 vs .889 (+.016)、
   all .902 vs .860 (9/11)，深淵 .964/.885、.886/.817、.973/.814；`PER_SONG_AUDIT.md` 更新；新增
   `SubstemRefineTest` 2 测试、`MvsepDrumsepTest` 六分轨更新，`scripts/check.sh` ruff + **283 Python
-  tests** + 29 frontend (`work/stage1/final_check.log`)。限制：中文曲无参考谱；规则阈值手工校准；
+  tests** + 29 frontend (`projects/final_check.log`)。限制：中文曲无参考谱；规则阈值手工校准；
   `nee` 保存 F1 轻微下降 .006；极弱/被掩蔽军鼓仍可能漏检。
 
 ## 2026-12-17 追加：Cubase 采样率统一、贝斯滑音、军鼓边击、WebDAW Agent 平台
@@ -376,10 +376,10 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
   −1.46 半音）。Serum 2.0.16 离线渲染交付的 `.vstpreset` 在 44.1/48/88.2/96 kHz 宿主下 C4 均为 261.9–262.1 Hz
   （正确；32 kHz 宿主异常偏低为插件限制）。修复：`stems.prepare` 默认统一 44100 Hz（`--sample-rate 0` 保留
   原生）、`Options.sample_rate=44100`、`preview.render(sample_rate=)`、`serum_patch._ensure_rate` 统一样本率、
-  pipeline `sample_rate_check` 警告、`verify_stage1.py` 混合采样率硬门禁；所有 15 输出重新生成后 audio/Serum
+  pipeline `sample_rate_check` 警告、`verify_transcribe.py` 混合采样率硬门禁；所有 15 输出重新生成后 audio/Serum
   全部 44100 Hz，verify 通过。测试 `StemsTest.test_mixed_rates_normalized_to_canonical_44100`、
   `SerumPatchTest.test_ensure_rate_resamples_sample_to_project_rate`。
-- **贝斯滑音**：新增 `stage1/articulation.py`（SwiftF0 F0 单调滑音 + 起止稳定 + 内部 onset 门控 → 量化音符
+- **贝斯滑音**：新增 `transcribe/articulation.py`（SwiftF0 F0 单调滑音 + 起止稳定 + 内部 onset 门控 → 量化音符
   `slide_from/slide_to/slide_beats` + legato）；`notation.py` 写 RPN ±12 半音 + pitchwheel 斜坡到
   `bass.mid`/`Song_instruments.mid`/`bass_preview.mid`（preview WAV 真正滑音）和 MusicXML `<glissando>`；
   DAWproject Note XSD 无弯音，只能 legato 双音。6 首参考曲检出 69 处（10/10/19/13/5/12），bass 参考 F1 不变。
@@ -388,18 +388,18 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
   click_share≥10^(−0.8)、0–50→80–200ms 衰减 ≤ −26 dB；初版 −21 dB + 极亮备用规则在检出命中上误标踩镲串音
   （Star 9 FP、深淵 114），收紧后保存输出参考：精度 1.000、召回 0.438（14/32，均来自 GO-MY-WAY；Star intro
   17 个边击原始 ADTOF 无 snare 命中）；中文曲边击：航行 28、叁日 12、天海 6、single 4、深淵 2；日志
-  `work/stage1/cross_stick_reference.log`。
-- **WebDAW Agent 平台**：调查计划 `docs/stage1-web-platform-plan.md`；新增 `ui/stage1_api.py`（项目列表/详情/
+  `projects/cross_stick_reference.log`。
+- **WebDAW Agent 平台**：调查计划 `docs/transcribe-web-platform-plan.md`；新增 `ui/transcribe_api.py`（项目列表/详情/
   review 过滤/analysis/文件下载/job 提交与上传/进度日志，路径白名单防穿越，沿用只读/远端写保护）、
-  `static/core/stage1.js` + `#stage1` 面板/路由/曲目库按钮（项目列表、概览、12 音频播放器、复核队列表格点击
-  试听、分析 JSON、运行表单）、`scripts/stage1_agent.py`（标准库 CLI：list/show/review/analysis/download/run/
-  jobs/job）、`tests/test_stage1_platform.py` 7 项、`tests/frontend/stage1.test.cjs` 2 项；Headless Edge CDP 实测
-  全部标签页 0 JS 错误。README 增加 Stage 1 拆解台说明。注意：viewer 启动会继续执行默认曲库里的未完成练习
+  `static/core/transcribe.js` + `#transcribe` 面板/路由/曲目库按钮（项目列表、概览、12 音频播放器、复核队列表格点击
+  试听、分析 JSON、运行表单）、`scripts/transcribe_agent.py`（标准库 CLI：list/show/review/analysis/download/run/
+  jobs/job）、`tests/test_transcribe_platform.py` 7 项、`tests/frontend/transcribe.test.cjs` 2 项；Headless Edge CDP 实测
+  全部标签页 0 JS 错误。README 增加 自动扒谱 拆解台说明。注意：viewer 启动会继续执行默认曲库里的未完成练习
   任务，测试平台请用 `--library <临时空目录>`。
 - **门禁**（重生成全部 15 输出后）：`final_gates.py` 6 份 verify 日志 ALL CHECKS PASSED、`check_active_outputs.log`
   ALL ACTIVE CHECKS PASSED、timbre 复测；`eval_saved_reference.py` 保存输出 bass/drum/chord 参考指标不变；`eval_cross_stick.py`
   `cross_stick_reference.log`；`PER_SONG_AUDIT.md` 重新生成；`scripts/check.sh` ruff + **297 Python tests** +
-  31 frontend tests（`work/stage1/final_check.log`）；`--sample-rate` 默认 44100 记录进 §12.23。
+  31 frontend tests（`projects/final_check.log`）；`--sample-rate` 默认 44100 记录进 §12.23。
 - **限制**：Cubase 四条 MIDI 轨偏低未能离线复现（统一采样率后请用户复导入确认）；DAWproject 无 pitch bend；
   滑音检测保守；边击仅 GO 有参考正例、召回 0.438；Stage 2 未开始（等待用户明确同意）。
 
@@ -408,7 +408,7 @@ BTC/chroma、ADTOF/stem onset）、以 bar/beat 为单位的局部搜索（音�
 - **实际根因（四条 MIDI 轨偏低）**：Cubase 探针导入/导出实测（`drumscribe_probe_check2/3`）暴露 Bass ~26 Hz、
   鼓 0.25× 速；DawDreamer 加载 raw `.state` 对照确认 **Serum 2 embedded-SFZ 忽略 `sample=` 之后的所有
   opcode**（`pitch_keycenter/lokey/hikey/loop_mode` 失效 → 全部 zone 根音 C4）。修复 `serum_patch.build_from_manifest`、
-  `synthparts.write_sfz` 把 opcode 放 `sample=` 前；`verify_stage1.py` 硬门禁 + `SerumPatchTest` 顺序断言。
+  `synthparts.write_sfz` 把 opcode 放 `sample=` 前；`verify_transcribe.py` 硬门禁 + `SerumPatchTest` 顺序断言。
   15 个输出的 60 个 patch（`serum/*` 与 ZIP 内 `plugins/serum_*.vstpreset`）全部重建。
 - **贝斯延音**：`bass_kit` 单次采样 0.16–0.5 s 无 loop，Cubase 实测 E2 长音 0.21 s 后静音；新增
   `serum_patch._short_bass_loop`（整周期/过零相位对齐 sustain loop）作为 bass `_loop_for` 回退，15 个输出共

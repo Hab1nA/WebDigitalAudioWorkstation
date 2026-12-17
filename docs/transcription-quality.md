@@ -76,7 +76,7 @@
 
 ## 3. 做了哪些改进
 
-实现：`src/drumscribe/stage1/transcribe.py`。
+实现：`src/drumscribe/transcribe/transcribe.py`。
 
 1. **Basic Pitch 参数**：onset 0.5→0.7、frame 0.3→0.4、min note 127.7→60 ms。
    - 6 轨 onset F1 0.472→0.655、预测 1606→851、note F1 0.194→0.227。

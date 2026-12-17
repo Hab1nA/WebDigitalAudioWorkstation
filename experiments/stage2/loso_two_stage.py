@@ -34,7 +34,7 @@ for song in json.loads(Path("benchmark/songs.json").read_text()):
 tot = collections.defaultdict(collections.Counter); row = []
 for test in data:
     tr_ = [s for s in data if s != test]
-    # stage 1: family
+    # stage one: family
     X1 = np.vstack([data[s]["A"][data[s]["L"] != None] for s in tr_]); y1 = np.array([FAMILY[l] for s in tr_ for l in data[s]["L"] if l is not None])
     m1 = lr().fit(X1, y1)
     # stage 2: open/closed on hi-hat-family hits, features relative to the song's own hh-family hits

@@ -67,7 +67,7 @@ MVSEP API 可列出 130 个算法。与本目标相关的：
 | **32** | **Ensemble All-In** | vocals / bass / drums / piano / guitar / lead-back vocals / other + 鼓子轨 + strings / wind | **x6** | 一次拿到主 / 和声、鼓子轨、弦乐 / 管乐；model 12（2026-11-20）SDR 13.92 |
 | 48 | MVSep Karaoke | lead / back / instrum-only / back-instrum | x1 | 主 / 和声；All-In 已含可省 |
 | 98 | Lead/Rhythm Guitar | lead-guitar / rhythm-guitar | x1 | 角色拆分（不是多把同音色拆分） |
-| 36 | DrumSep | kick / snare / toms / hh / ride / crash；Stage 1 用 model 1 = MDX23C 6 stems（与子轨分类器训练域一致）；model 9 = BS Roformer 10 stems（见 §12.15 的教训） | x1 | 鼓件级 |
+| 36 | DrumSep | kick / snare / toms / hh / ride / crash；自动扒谱 用 model 1 = MDX23C 6 stems（与子轨分类器训练域一致）；model 9 = BS Roformer 10 stems（见 §12.15 的教训） | x1 | 鼓件级 |
 | 104 | Keys | keys / other | x1 | 键盘组 |
 | 86 | Synth | synth / other | x1 | 合成器 |
 | 57 | Organ | organ / other | x1 | 风琴 |
@@ -398,7 +398,7 @@ Cubase 自己的导出只用 `id / deviceRole / deviceName / deviceID` 四个属
   `.vstpreset` 头用了 raw TUID + 连字符（`58455356-...`），Cubase 缓存是 canonical CID
   `56534558667350736572756D20320000`。现已按 Cubase 16 导出样例改成 canonical CID、`plugins/`、
   `<Parameters/>`、`State external="false"`；四条 MIDI 轨重新挂上 Serum 2 / Groove Agent SE。
-  单轨探针在 `work/stage1/probes/`，若导入仍显示“无 VST 乐器”，再试同目录的 no-state / Cubase-order 变体。
+  单轨探针在 `projects/probes/`，若导入仍显示“无 VST 乐器”，再试同目录的 no-state / Cubase-order 变体。
 - **Cubase 15 是否同样要求 ZIP local header CRC32**：issue #101 是 Cubase 14+，未写 15。
 - **HALion Sonic 的 GM program change**：官方文档说给音色分配 GM Sound 编号后，Program Change 可加载到对应通道的 slot；Slot 10 忽略 PC；工厂内容是否覆盖常用 GM 音色未验证。
 - **Groove Agent SE 的 program change**：官方只写 kit / VST preset 加载；最稳的是在 Cubase 里把 kit 另存为 `.vstpreset`。
@@ -406,7 +406,7 @@ Cubase 自己的导出只用 `id / deviceRole / deviceName / deviceID` 四个属
 
 ### 5.5 兜底
 
-如果 Cubase 的 VST3 state 导入失败（**Stage 1 实测已失败，现按这条走**）：
+如果 Cubase 的 VST3 state 导入失败（**自动扒谱 实测已失败，现按这条走**）：
 
 - 只写音频 + MIDI + tempo + marker；instrument track 留空，附 `preset manifest`（角色、插件名、预设名、路径）。
 - 用户手动加载 HALion / Groove Agent 预设；工程仍然完整可编辑。
@@ -520,9 +520,9 @@ Cubase 自己的导出只用 `id / deviceRole / deviceName / deviceID` 四个属
 - 用 Cubase 15 手动导出一个 2 轨、30 秒的 `.dawproject`，解析它的 XML 当模板。
 - 最小 DAWproject writer + tempo / marker / audio / MIDI；在 Cubase 导入，测 track / clip / tempo / drift。
 - 用真实 FUID 生成一个 Serum `.vstpreset`，在 Cubase 里测 state 是否恢复。
-  **结果：明确失败**——Cubase 15 不实例化该插件轨；Stage 1 走音频 preview 兜底。
+  **结果：明确失败**——Cubase 15 不实例化该插件轨；自动扒谱 走音频 preview 兜底。
 
-### Stage 1（1–2 周）：最低目标 + 鼓 / 贝斯 / 人声 / 和弦
+### 自动扒谱（1–2 周）：最低目标 + 鼓 / 贝斯 / 人声 / 和弦
 
 - 全曲 stems + Beat This tempo map + DAWproject；最低目标必须 100% 交付。
 - 鼓谱：现有；导出 MIDI / MusicXML / PDF。
@@ -622,14 +622,14 @@ Cubase 自己的导出只用 `id / deviceRole / deviceName / deviceID` 四个属
 - Banquet：https://github.com/kwatcharasupat/query-bandit
 - Klangio strumming：https://github.com/Klangio/guitar-strumming-transcription
 
-## 12. Stage 1 实现与验证（2026-12-14）
+## 12. 自动扒谱 实现与验证（2026-12-14）
 
 ### 12.1 运行
 
 ```bash
-uv sync --extra dev --extra stage1       # dev: tests / mir_eval; stage1: SwiftF0 + soxr
-uv run python -m drumscribe.stage1 "C:\Users\XKZ\Music\output\邂逅" --out work/stage1/邂逅
-uv run python -m drumscribe.stage1 "library/01. Star-mine" --out work/stage1/Star-mine
+uv sync --extra dev --extra transcribe       # dev: tests / mir_eval; transcribe: SwiftF0 + soxr
+uv run python -m drumscribe.transcribe "C:\Users\XKZ\Music\output\邂逅" --out projects/邂逅
+uv run python -m drumscribe.transcribe "library/01. Star-mine" --out projects/Star-mine
 ```
 
 常用选项：`--no-drums / --no-bass / --no-vocals / --no-chords / --no-sections / --no-pdf`、
@@ -661,7 +661,7 @@ uv run python -m drumscribe.stage1 "library/01. Star-mine" --out work/stage1/Sta
   `raw` 是不加偏移的 F1。v6 的 onset 回拉 + 相位校准让 offset 从 0.03–0.08 s 降到 0.00–0.01 s，
   raw F1 基本追平 offset F1（Star 0.637→0.731、GO 0.291→0.747、一体 0.188→0.708）。
 - 三首有参考谱的歌，offset 对齐后 **F1 0.713–0.748**；这是加入 Basic Pitch onset 切分 + 逐曲自动
-  选参 + 音频 attack 回拉/相位校准后的 Stage 1 贝斯基线（每首选中的 splitter / 相位见 report）。
+  选参 + 音频 attack 回拉/相位校准后的 自动扒谱 贝斯基线（每首选中的 splitter / 相位见 report）。
   网格落拍/时值指标见 §12.12。
 - 四首现在都完整跑通 drums + bass + vocal + chords + 四个 preview + PDF + DAWproject。16 轨 =
   7 条音频 stem + 4 条 preview + 4 条 MIDI + master；`邂逅` 是 MVSEP 布局，轨数多一条。
@@ -683,7 +683,7 @@ uv run python -m drumscribe.stage1 "library/01. Star-mine" --out work/stage1/Sta
 
 ### 12.5 测试
 
-- 新增 `tests/test_stage1.py` 9 个测试：DAWproject 结构/CRC、MusicXML tab、MusicXML 速度/和弦多音、
+- 新增 `tests/test_transcribe.py` 9 个测试：DAWproject 结构/CRC、MusicXML tab、MusicXML 速度/和弦多音、
   preview 合成与拍点对齐、指法、量化、和弦 Viterbi、MVSEP 分轨。
 - `scripts/check.sh` 全绿：ruff、全部 Python 测试、前端 29 个测试。
 - 顺手修了 `ui/server.py` 的 Windows 路径问题：`modulepreload` 的 href 原来用 `str(Path)`，Windows 下是反斜杠；
@@ -691,7 +691,7 @@ uv run python -m drumscribe.stage1 "library/01. Star-mine" --out work/stage1/Sta
 
 ### 12.6 已知限制（Stage 2 处理）
 
-- 库歌曲的 `tempo_edits.json` 的 `grid` 操作（scale / bar_shift）还没有应用到 Stage 1 的重跟踪；目前只做了
+- 库歌曲的 `tempo_edits.json` 的 `grid` 操作（scale / bar_shift）还没有应用到 自动扒谱 的重跟踪；目前只做了
   origin 平移。Star-mine 的 `bar_shift: 3` 没影响本次评测，但下一阶段应直接复用 `data.song_timeline` 的网格。
 - 和弦默认用 BTC（170 类，MIT），失败回退 chroma；没有本曲参考标签，只能引用公开 WCSR，复杂段落仍需人工修。
 - 主声只有旋律，没有歌词；TIFA/GAME 的日文歌词对齐留在 Stage 2。GAME 1.0.3 large ONNX 已接入（见
@@ -701,10 +701,10 @@ uv run python -m drumscribe.stage1 "library/01. Star-mine" --out work/stage1/Sta
   VST 乐器。但 VST3 只加载插件，不替我们选工厂 preset（Serum 默认是合成器、Groove Agent 无 kit 静音）；
   真实 MIDI 音色走 §12.10 的 SMF / Songwriter.cpr 模板路线，或把乐器槽换成对应采样乐器。
 - 这台机器的 MuseScore 4 渲染打击乐谱/鼓 MIDI 为静音，不能用它做鼓 audio preview；鼓 preview 由
-  FluidSynth 的 GM Standard Kit 渲染（缺失时回退 `stage1/synth.py`）。鼓 PDF 正常。
+  FluidSynth 的 GM Standard Kit 渲染（缺失时回退 `transcribe/synth.py`）。鼓 PDF 正常。
 - 文件较大：24-bit WAV，360–480 MB/首；后续可按需改 16-bit 或 FLAC。
 - `邂逅` 是 tracked tempo（642 个 tempo point）；Cubase 导入后的 tempo 轨道表现未实测，Stage 2 可做合并/平滑。
-- 鼓仍是 ADTOF + 现有量化，没有用新参考谱重评；Stage 1 只验证“能出 MIDI/MusicXML/PDF”。
+- 鼓仍是 ADTOF + 现有量化，没有用新参考谱重评；自动扒谱 只验证“能出 MIDI/MusicXML/PDF”。
 
 ### 12.7 工程入口统一到第 5 小节（2026-12-14）
 
@@ -750,7 +750,7 @@ uv run python -m drumscribe.stage1 "library/01. Star-mine" --out work/stage1/Sta
    `<Vst3Plugin>` 只保留 `id/deviceRole/deviceName/deviceID`，加 `<Parameters/>`、
    `<State path="plugins/..." external="false"/>`，preset 头也改成同一个 canonical CID。
    Bass / Lead Vocal / Chords 挂 Serum 2；Drums 挂 Groove Agent SE。单轨探针在
-   `work/stage1/probes/`（state / no-state / Cubase-order 三个变体）。
+   `projects/probes/`（state / no-state / Cubase-order 三个变体）。
 
 对齐规则不变：preview 的第 0 个采样 = 歌曲第 0 拍，clip 放在工程拍 `-shift`（Star-mine 为 17.0），
 不是 `audio_start`；四个 preview 全部默认不静音。
@@ -813,7 +813,7 @@ uv pip install --python .venv-bp/Scripts/python.exe --no-deps basic-pitch==0.4.0
 
 BTC checkout 在 `work/tools/BTC-ISMIR19`；若不在，chords 自动回退 chroma。FluidSynth 在
 `work/tools/fluidsynth/...`，SoundFont 为 MuseScore 的 `MS Basic.sf3`；两者缺失时 preview 回退到
-`stage1/synth.py` 的合成音（不会静音）。
+`transcribe/synth.py` 的合成音（不会静音）。
 
 
 ### 12.10 MIDI 乐器的现状与真实音色路线（2026-12-15 用户复测后）
@@ -830,7 +830,7 @@ preset**。
 - **HALion Sonic** 的工厂内容同样在 `.vstsound` 里；没有可移植的 `.vstpreset` 时，DawDreamer/DAWproject
   无法可靠选中 Bass/Piano/Vocal 音色。
 
-因此 Stage 1 交付的真实音色是四条 **FluidSynth GM preview**；MIDI 轨上的 Serum/Groove 是可编辑占位。
+因此 自动扒谱 交付的真实音色是四条 **FluidSynth GM preview**；MIDI 轨上的 Serum/Groove 是可编辑占位。
 要 MIDI 轨本身也真实，有两条已经验证可行的路线：
 
 1. **SMF → Instrument Tracks**：每个工程有 `midi/Song_instruments.mid`（Bass ch0 GM33、Vocal ch1 GM53、
@@ -851,7 +851,7 @@ preset**。
 的音符与节拍、时值仍差。对应处理：
 
 - **GAME 接入**：用户提供的 `GAME-1.0.3-large-onnx.zip` 已解压到 `work/tools/game_onnx/GAME-1.0.3-large-onnx`。
-  `stage1/game_notes.py` 用 `.venv-bp` 的 onnxruntime 跑 encoder/segmenter/estimator，20 s 分块 + 1 s
+  `transcribe/game_notes.py` 用 `.venv-bp` 的 onnxruntime 跑 encoder/segmenter/estimator，20 s 分块 + 1 s
   上下文，D3PM 8 步，日语 language=2；`game.py` 把结果转成 `PitchNote`。`--no-game` 回退 SwiftF0+onset。
 - **网格**：Bass/Vocal 强制 16 分音符量化，音符结束不晚于下一 onset；和弦 BTC 后 snap 到半拍并合并；
   不再出现同一句里 1/8、1/3、7/12、5/6 混用。
@@ -927,7 +927,7 @@ chunk 去重（同一事件保留更完整/未截断版本，去除跨 chunk 的
   时值 exact 0.695→0.708、±16 分 0.798→0.803，音符数 731→688（少了 43 个滑音碎片），最终 v7
   运行 F1 **0.850**（P 0.812 / R 0.890，onset 精确落格 0.955）；GAME D3PM 采样带随机性，重复运行
   F1 会在 ~0.84–0.85 间小幅波动。可用环境变量改回 0.2 或更高。
-- `stage1/audit.py` 增加 reference-free 时值审计：对每个音符检查 stem 频带能量在 note end 后是否仍
+- `transcribe/audit.py` 增加 reference-free 时值审计：对每个音符检查 stem 频带能量在 note end 后是否仍
   明显延续（`possible_early_ends`）、空音（`phantom_notes`）、网格/重叠/重复起点、以及 MIDI 文件
   零长度/同 tick 冲突。审计结果写 `analysis/audit.json` 并进入 report warnings。
 - 仍存在的边界：bass/vocal 的 **时值 detection** 受原始模型限制（SwiftF0 的 hold segmentation 与
@@ -957,7 +957,7 @@ chunk 去重（同一事件保留更完整/未截断版本，去除跨 chunk 的
 
 复用了工作区另一代理验证过的 Serum 2 路线（`Oscillator0.MultiSampleOsc0.embedded_sfz` + `files`
 metadata，禁用模板 filter/FX/mod，`amp_veltrack=100`，`serum2_preset_loader.build_processor_state` /
-`build_controller_state` 生成合法 `.vstpreset`），实现在 `src/drumscribe/stage1/serum_patch.py`，并接入
+`build_controller_state` 生成合法 `.vstpreset`），实现在 `src/drumscribe/transcribe/serum_patch.py`，并接入
 pipeline（默认开启，`--no-serum` 关闭）：
 
 - 用 FluidSynth 按每个角色实际的 MIDI 音高渲染 GM multisample：Drums = Standard Kit、Bass = Electric
@@ -971,13 +971,13 @@ pipeline（默认开启，`--no-serum` 关闭）：
   `serum2-preset-loader` 可重新解码。是否在 Cubase 15 里自动应用 DAWproject `<State>` 仍需 GUI 验收；
   若未生效，可在 Serum 2 手工 `Load SFZ` 选择 `serum/<role>.sfz`，四条 preview 仍保证可听。
   注意 embedded SFZ 的 sample 路径是绝对路径：保持 `<out>/serum/` 在当前路径；若移动工程目录，
-  用 `stage1/serum_patch.py` 从 `serum/manifest_<role>.json` 重建 patch（本轮把 v7 目录移到
-  `work/stage1` 后已重建并验证四条轨全部 sample 路径存在）。
+  用 `transcribe/serum_patch.py` 从 `serum/manifest_<role>.json` 重建 patch（本轮把 v7 目录移到
+  `projects` 后已重建并验证四条轨全部 sample 路径存在）。
 
 **5. 主动评估 / 自我修正的落地（回应“只是把工具调好”）**
 
 我们的立场：**可以，也必须把“评估—反事实检查—修正—再评估”做成系统的一部分**，而不是只调一次参数。
-本轮已经落地了第一层（`stage1/audit.py` + pipeline 集成）：
+本轮已经落地了第一层（`transcribe/audit.py` + pipeline 集成）：
 
 - 生成后自动审计：MIDI 事件合法性（本轮就是审计/回归测试首先抓住同 tick `note_on/note_off` 顺序 bug，
   v6 旧 bass.mid 分别有 340 / 207 / 326 / 204 个零长度事件；v7 修复后四首 `audit.midi_clean=True`、
@@ -1017,7 +1017,7 @@ MIDI 轨信号位置不匹配（MIDI 大约提前 3 拍少一点）。
   （`test_busy_sixteenth_groove_with_drift_falls_back`），新增
   `test_syncopated_snare_pattern_is_still_constant`。现在《邂逅》是 `mode=constant`、134.0 BPM、
   740 beats / 186 bars、phase 1；DAWproject 速度轨全部为 134.0（0 与 19 拍两个同值点）；四首
-  `*_preview.mid` 的 `set_tempo` 与工程 tempo map 一致（`verify_stage1.py` 检查）。实测新《邂逅》
+  `*_preview.mid` 的 `set_tempo` 与工程 tempo map 一致（`verify_transcribe.py` 检查）。实测新《邂逅》
   bass preview 第一个强 onset 与 MIDI 第一个音符位置相差约 0.03 s（阈值/attack 定义差），不再有
   “约三拍”错位。
 - 新增 `--reuse-game`：当只需修正 tempo/量化时复用 `analysis/vocals_game.json` 的 GAME 原始秒级音符，
@@ -1053,7 +1053,7 @@ MIDI 轨信号位置不匹配（MIDI 大约提前 3 拍少一点）。
 **1. 鼓 MIDI 轨为什么每个音都在 note-off 被截断**
 
 两个根因叠加：
-- `parts/drums/export.py` 的 `write_midi` 和 `stage1/pipeline.py` 的 `_drum_notes` 把每个鼓点的 MIDI 时值写死为
+- `parts/drums/export.py` 的 `write_midi` 和 `transcribe/pipeline.py` 的 `_drum_notes` 把每个鼓点的 MIDI 时值写死为
   `1/8 beat`（197 BPM 下约 38 ms），所以钢琴卷帘里全是极短音。`drum_export.write_midi` 原先也不区分乐器的
   自然余音长度。
 - Serum 鼓 patch 的 SFZ 是 `ampeg_release=0.03`，`MultiSampleOsc0`/`Env` 的 release 也是 0.03 s；Serum/SFZ
@@ -1064,16 +1064,16 @@ MIDI 轨信号位置不匹配（MIDI 大约提前 3 拍少一点）。
 - `parts/drums/export.py` 新增 `DRUM_RING_BEATS` 与 `drum_hits(bars)`：每个鼓件按自然余音给时值
   （crash 4 拍、splash 3、ride/ride_bell/cymbal/hh_open 1.5、kick/snare/tom 1、closed hat/pedal/ghost/
   cross_stick 0.5 拍），并取 `min(自然余音, 到下一次同鼓件击打的间隔)`、下限 1/32 拍，避免同音高自重叠；
-  `write_midi` 与 `stage1` 的 `_drum_notes`（DAWproject / preview / SMF）都使用它，同 tick 仍保证
+  `write_midi` 与 `transcribe` 的 `_drum_notes`（DAWproject / preview / SMF）都使用它，同 tick 仍保证
   note_off 先于 note_on。
-- `stage1/serum_patch.py` 对 Drums patch 使用 `ampeg_release=2.0`（SFZ group + MultiSampleOsc0 + Env0-3），
+- `transcribe/serum_patch.py` 对 Drums patch 使用 `ampeg_release=2.0`（SFZ group + MultiSampleOsc0 + Env0-3），
   样本 1.6 s，即使 MIDI note 很短，鼓 one-shot 也会自然放完。
 - 结果：四首 DAWproject Drums 轨时值范围 0.25–4.0 拍（GO 有 1/6 拍六连音踩镲），不再全是 0.125；Serum
   鼓 patch 的 release 在 `serum/drums.sfz` 中可查。
 
 **2. ride 被当成 crash：细分标签与 GM 音高调查**
 
-- ADTOF 只有 5 个粗类（kick/snare/tom/hihat/cymbal），`Hit.fine` 字段虽然存在但 stage1 从未调用细分；
+- ADTOF 只有 5 个粗类（kick/snare/tom/hihat/cymbal），`Hit.fine` 字段虽然存在但 transcribe 从未调用细分；
   `GM_NOTE["cymbal"]=49` 是 Crash Cymbal 1，所以《邂逅》382 个 cymbal 事件全部被灌成 GM 49 crash，
   没有任何 ride（GM 51）。这是“大部分 ride 识别成 crash”的直接原因，而不是听感误会。
 - 逐音色核对 GM Standard Kit 映射（与 `parts/drums/events.py`/`export.py` 一致）：
@@ -1082,11 +1082,11 @@ MIDI 轨信号位置不匹配（MIDI 大约提前 3 拍少一点）。
   Closed Hi-Hat、hh_pedal 44 Pedal Hi-Hat、hh_open 46 Open Hi-Hat；ride 51 Ride Cymbal 1、ride_bell 53
   Ride Bell、crash 49 Crash Cymbal 1、crash2 57 Crash Cymbal 2、china 52 Chinese Cymbal、splash 55
   Splash Cymbal。顺带修正 `GM_NOTE["tom_mid"]` 45→47，使其与 MusicXML/参考谱一致。
-- 新增 `stage1/drums_fine.py`：
+- 新增 `transcribe/drums_fine.py`：
   - 曲目源目录有 DrumSep 子轨（library 的 `drumsep/`）时，复用主工程的 `parts/drums/timbre/fine.py`
     逻辑回归 + 嗵鼓音高聚类（`data/cymbal_clf.joblib`）；
   - MVSEP 源没有现成子轨（如《邂逅》）时，**调用用户的 MVSEP CLI DrumSep 生成子轨**：
-    `stage1/mvsep_drumsep.py` 用 `py -3.14` 的 `mvsep_cli` 调 API，`sep_type` = render_id **37**
+    `transcribe/mvsep_drumsep.py` 用 `py -3.14` 的 `mvsep_cli` 调 API，`sep_type` = render_id **37**
     （不是 id 36），`add_opt2=1`（输入已经是鼓分轨），上传 `5 drums.flac`；完成后只并行下载
     fine 分类需要的 toms/hh/ride/crash 四个子轨，缓存到 `<out>/drumsep/{toms,hh,ride,crash}.flac`
     （`task.json` 存 hash + model_type，可断点续取；缓存 model_type 与当前选择不一致会自动失效），
@@ -1131,7 +1131,7 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
 - `chords.align_btc` 改为 1/12 拍格（16 分=3/12、三连音=4/12、8 分=6/12、六连音=2/12），保留
   BTC 标签 + 谐波 chroma Viterbi，切换惩罚按 小节线 < 整拍 < 半拍 < 16分/三连音 < 其他 分级；
   最短和弦 0.5 拍，避免噪声碎片。
-- `audit.py` / `verify_stage1.py` 的网格检查从固定 16 分/半拍改为 1/24 拍（bass/vocal）与 1/12 拍
+- `audit.py` / `verify_transcribe.py` 的网格检查从固定 16 分/半拍改为 1/24 拍（bass/vocal）与 1/12 拍
   （chords）自适应合法性；`short_below_grid` 以 32 分（1/8 拍）为下限。
 
 结果（v9，四首输出重生成）：
@@ -1148,7 +1148,7 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
 - 新增测试：`test_adaptive_grid_preserves_triplets_and_dotted_rhythms`、
   `DrumDurationTest`（ring 时值与 GM 映射、MIDI note-off 顺序/长度）、`DrumFineTest`（回退模型特征）、
   `MvsepDrumsepTest`（MVSEP 子轨文件名匹配与缓存命中）。
-  `verify_stage1.py` 全部通过；XSD 四首 True。
+  `verify_transcribe.py` 全部通过；XSD 四首 True。
 
 
 ### 12.16 第七轮：独立审计修复、合成真值基准、通用速度图、贝斯音色与单文件输入（2026-12-16 凌晨）
@@ -1168,7 +1168,7 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
   新增 `offset_beats` 把整轨移入工程坐标，并在 tick 0 补拍号/速度（避免进入前按默认 120 BPM 计时）；
   `write_musicxml` 新增 `lead_bars=start_bar-1`（前面补空 4/4 小节）与 `lead_rest_beats`（第 5 小节内的起始
   休止，pickup 小节正好补满一小节），属性写在第一小节。新增
-  `test_drum_midi_and_musicxml_shift_into_project_bars`；`verify_stage1.py` 逐音对比 `drums.mid` 与
+  `test_drum_midi_and_musicxml_shift_into_project_bars`；`verify_transcribe.py` 逐音对比 `drums.mid` 与
   `Song_instruments.mid` 的 Drums 轨音位（误差 ≤ 0.01 拍）以及 marker 对齐。
 - **非 4/4 拍号与第 5 小节移位公式冲突**：`target/base_start` 的 `4.0` 改为 `bpb = tempo.beats_per_bar`；
   4/4 下数值不变，3/4、5/4、7/4 也自洽。
@@ -1190,13 +1190,13 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
   `<duration>0</duration>` 的 "16th" 休止（邂逅 bass 26 处、vocal 28 处、chords 44 处 1/12 拍音符）。现在
   `write_musicxml` 按整数 ticks 排版，`_DURATION_TICKS` 覆盖到 64 分三连音（1/24 拍 = 20 ticks），
   小于最小格的浮点余量丢弃；用 2 个新测试遍历“时值必须与 type/dot/time-modification 数学一致、无零时值”。
-- 评分脚本 `verify_stage1.py` 扩展：允许合法 tracked 速度图、检查 chord 不越过末拍、drums.mid 与
+- 评分脚本 `verify_transcribe.py` 扩展：允许合法 tracked 速度图、检查 chord 不越过末拍、drums.mid 与
   Song_instruments Drums 一致、drums.musicxml 前 4 小节无音符且第一小节有 attributes、marker 对齐、
   bass timbre 程序与 bass_preview.mid program 一致。
 
-**2. 准确度评测体系：`stage1.benchmark`**
+**2. 准确度评测体系：`transcribe.benchmark`**
 
-新增 `python -m drumscribe.stage1.benchmark --out work/stage1/benchmark`（`--outputs work/stage1` 额外给真实
+新增 `python -m drumscribe.transcribe.benchmark --out projects/benchmark`（`--outputs projects` 额外给真实
 输出打无参考一致性分）：
 
 - **直接量化器基准**（无音频模型）：音高自适应网格 straight16/triplets/sextuplets/dotted/shuffle ± 0/12 ms
@@ -1226,7 +1226,7 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
   叁日蝴蝶 150.0 BPM 常速（coverage .99）、航行日记 165.0 BPM 常速（原 82.5 半速；与下拍间隔、和弦时长、
   同乐队曲目风格一致）、天海初会 186.0 BPM 常速；四首旧歌仍为 197/180/175/134 不变，`test_grid.py` 14
   项全部通过。
-- 额外：`stage1/tempo.analyze(source=)` 应用 library song 的 `tempo_edits.json` grid ops（x2/half、
+- 额外：`transcribe/tempo.analyze(source=)` 应用 library song 的 `tempo_edits.json` grid ops（x2/half、
   bar_shift、meter），Star-mine 的 bar_shift=3 与 tracker 相位一致（现有仅此一首有 grid op）。
 
 **4. 贝斯准确度与音色**
@@ -1239,7 +1239,7 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
   （候选 q=p-19 / p-24，仅低音区 q<=36，非公共谐波比 ≥ .60/.65，且候选基频峰值 ≥ 观测峰 0.45 倍，避免
   真实混音噪声误触）；仅用于 `fill_active_gaps`（未对 SwiftF0 raw 音符改音高，实验显示 raw 改音高会误伤
   真实混音）。合成基准 low E1 恢复，真实参考谱无回归。
-- **贝斯 GM 音色自动选择** `stage1/timbre.py`：用本曲转录 MIDI 渲染候选 GM 音色（33 finger / 34 pick /
+- **贝斯 GM 音色自动选择** `transcribe/timbre.py`：用本曲转录 MIDI 渲染候选 GM 音色（33 finger / 34 pick /
   35 fretless / 36 slap 1 / 37 slap 2，FluidSynth），对活跃帧 log-mel 谱形计算余弦距离选中与真实 bass stem 最接近者；
   合成 5 音色自识别 5/5；四首真实歌均选 33 finger（默认不变）；选中 program 贯穿 bass MIDI program、
   bass_preview.mid、`Song_instruments.mid`、bass 乐谱 program 与 Serum bass SFZ patch
@@ -1247,17 +1247,17 @@ v8 的 bass `fill_active_gaps` 还固定 8 分格。于是三连音、shuffle/sw
 
 **5. 单音频文件自动生成工程**
 
-`python -m drumscribe.stage1 <audio.flac> --out <dir>` 现在支持单一音频文件：`stage1/mvsep_separate.py` 自动
+`python -m drumscribe.transcribe <audio.flac> --out <dir>` 现在支持单一音频文件：`transcribe/mvsep_separate.py` 自动
 调用 MVSEP CLI 两步分离（BS Roformer SW `sep_type=63` 6 stems → MVSep Karaoke `sep_type=49`,
 `add_opt1=6, add_opt2=0` lead/back），输出 `0 original` + 7 stems 到 `<out>/mvsep/`，缓存 `task.json` 支持
-断点续跑、`source.json` 校验源文件指纹；随后正常 Stage 1 流程（drum fine 会再调 DrumSep 除非已有子轨）。
-已用 35 秒片段实测（`work/stage1/single_file_test_input.flac` → `work/stage1/single_file_test`）：自动分离成功、
+断点续跑、`source.json` 校验源文件指纹；随后正常 自动扒谱 流程（drum fine 会再调 DrumSep 除非已有子轨）。
+已用 35 秒片段实测（`projects/single_file_test_input.flac` → `projects/single_file_test`）：自动分离成功、
 输出 186 BPM 常速、完整 DAWproject/report 生成。对已有 MVSEP 文件夹/library 文件夹行为不变。
 
 
 **6. 鼓组音色：原曲采样鼓组（Serum 鼓 patch）**
 
-新增 `stage1/drum_kit.py`：默认（`do_serum=True`）在制作 Serum 2 Drums patch 时，从本曲鼓轨 /
+新增 `transcribe/drum_kit.py`：默认（`do_serum=True`）在制作 Serum 2 Drums patch 时，从本曲鼓轨 /
 DrumSep 子轨中提取 9 个鼓件的真实 one-shot 采样（kick/snare 从鼓轨取且要求 ±80 ms 内无其他击打，
 hh/ride/crash/toms 从已分离的对应子轨取，可选最佳时长与置信度，裁掉前导静音、fade in/out、峰值归一化
 0.85，PCM16 WAV 写入 `serum/samples/drums_kit_p###.wav`），构建进 `serum/serum_drums.vstpreset` /
@@ -1268,7 +1268,7 @@ Standard Kit 干净音色，便于核对节奏；MIDI 轨的 Serum 鼓 patch 则
 
 **7. 验证状态（本轮结束时）**
 
-- 7 首输出（4 首旧歌 + 3 首新歌）全部通过扩展后的 `work/experiments/verify_stage1.py`（含新增的
+- 7 首输出（4 首旧歌 + 3 首新歌）全部通过扩展后的 `work/experiments/verify_transcribe.py`（含新增的
   drums.mid 工程坐标对齐、Song_instruments Drums 逐音一致、drums.musicxml 前 4 小节为空、chord 不越末拍、
   bass timbre 与 preview program 一致、鼓事件 cell-level 对照（同 key 同槽物理合并允许，跨 key 丢失报错））；
   XSD 校验见验证记录；7 首输出均由单一管线自动生成报告/DAWproject。
@@ -1295,7 +1295,7 @@ Standard Kit 干净音色，便于核对节奏；MIDI 轨的 Serum 鼓 patch 则
   跨小节事件的边界舍入成非 1/24 拍网格，`_split_ticks` 丢弃 <20 tick 余量后小节总时值变 1900/1910 ticks，
   MuseScore 直接拒绝加载 PDF（叁日蝴蝶 bass/vocal 等 PDF 因此缺失）。修复：`write_musicxml` 在分小节前
   把全部音符/和弦符号边界全局吸附到记谱网格（普通 1/24 拍；和弦 1/8 拍），保证每小节严格等于 1920 ticks、
-  事件无缝、和弦标签落在正确小节；`notation.render_pdf` 渲染失败前删除旧 PDF 避免陈旧文件；`verify_stage1.py`
+  事件无缝、和弦标签落在正确小节；`notation.render_pdf` 渲染失败前删除旧 PDF 避免陈旧文件；`verify_transcribe.py`
   增加所有 4 份 PDF 存在性、小节时值总和、和弦谱无三连音/有和弦符号的检查。
 
 **9. MuseScore 4 混合连音崩溃与二进制兜底（2026-12-16 04:00）**
@@ -1308,7 +1308,7 @@ Standard Kit 干净音色，便于核对节奏；MIDI 轨的 Serum 鼓 patch 则
   （仅影响乐谱/PDF；MIDI 与 DAWproject 保持精确自适应网格），重试渲染并在结果中记录 `score_grid =
   binary-fallback`（正常自适应为 adaptive，和弦固定 binary）。新增
   `rebuild_scores.py` 可从 `analysis/*.json` 重建成品乐谱，便于修复旧输出；最终 7 首输出全部重建乐谱并通过
-  `verify_stage1.py` 的 PDF 存在性、小节时值 1920、和弦符号/无三连音等检查。
+  `verify_transcribe.py` 的 PDF 存在性、小节时值 1920、和弦符号/无三连音等检查。
 
 **10. 无参考一致性结果示例（`benchmark --outputs`，已加静止音 spectral-change 门的版本）**
 
@@ -1358,7 +1358,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
    - **MVSEP 单文件缓存**：`_valid_audio` 魔数校验（flac/wav/ogg/mp3/m4a/aiff），`_meta_matches` 强制
      source/size/mtime 存在且相等，`_cache_complete` 校验 sep_type/karaoke/opts，`run_step` 只有完整匹配才
      复用旧 stems、清理旧文件、下载校验魔数、not_found 180s 宽限，`_run` 最终清理旧 final 并拒绝无效 stem；
-     单文件端到端回归（`work/stage1/single_file_test`，2m30s，复用分离缓存）通过 verify。
+     单文件端到端回归（`projects/single_file_test`，2m30s，复用分离缓存）通过 verify。
    - **基准 fidelity**：保留 band log-flux prominence（真实区分度好），增加 pre/post 90ms 平均 log-mel 谱变化
      `l1≥0.01` 门；静止正弦 30/110/220 Hz 任意幅度均得 0，真实 bass/vocal 支持率 .78-.87/随机基线 .30-.52。
    - **音色/文档**：GM 0-based 贝斯候选修正为 33 finger / 34 pick / 35 fretless / 36 slap 1 / 37 slap 2
@@ -1367,7 +1367,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 
 **13. 最终测试与基准（2026-12-16 05:45）**
 
-- 合成基准最终（`work/stage1/benchmark`）：pitched quantizer 除 dotted16@12ms .875 外全 1.0；drum quantizer
+- 合成基准最终（`projects/benchmark`）：pitched quantizer 除 dotted16@12ms .875 外全 1.0；drum quantizer
   除 shuffle@8ms .917 外全 1.0；ADTOF macro .987，同时击打 28/29，量化 coarse .983；和弦 root/full 1.0，
   边界 MAE 0；合成 bass **F1 .911**（P .903 / R .918，grid exact .911，dur exact .911，唯一 low E1/3 连音
   等场景）；vocal SwiftF0 回退 **F1 .971**（P 1.0 / R .944，dur exact .971）。
@@ -1392,13 +1392,13 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   重写 bass/vocal 乐谱，`rebuild_scores.py` 同步；verify 检查 bass/vocal/chords 三份谱都含和弦符号。
   8 个输出（7 首 + single_file_test）全部重建乐谱后再次全部通过 verify。
 - 7 首输出（Star-mine / GO-MY-WAY / ittai / 邂逅 / 叁日蝴蝶 / 天海初会 / 航行日记）与 single_file_test
-  全部重新生成并通过扩展后的 `verify_stage1.py`（独立重算鼓量化逐音对比 DAWproject/drums.mid/SMF、
+  全部重新生成并通过扩展后的 `verify_transcribe.py`（独立重算鼓量化逐音对比 DAWproject/drums.mid/SMF、
   standalone MIDI 文件存在/program/channel、MusicXML 小节号与小节时值、PDF 魔数、bass 覆盖率 ≥.97 等）。
 
 **14. 泛化验证（另 3 首 library 歌曲）、评测/制谱修正与调号拼写（2026-12-16 06:00–06:30）**
 
 - 额外通用性验证：对 library 中未参与开发的 3 首歌全程运行默认管线（含 GAME 原始运行），全部生成
-  `Song.dawproject` 并通过扩展 `verify_stage1.py`（`work/stage1_extra/{sunfaded,itsudatte,nee}`）：
+  `Song.dawproject` 并通过扩展 `verify_transcribe.py`（`projects_extra/{sunfaded,itsudatte,nee}`）：
   - `sunfaded`：205.0 BPM 常速、182 bars、1249 鼓 hits、bass 667 / vocal 310 / chords 136；bass 参考 F1
     **.707**（P .750 / R .668）；和弦代理 guitar cos .692 / root .797 / chord tones .602 / bass-root .796
     （从 full-band 参考选 Rhythm Guitar 4980 notes）。
@@ -1424,11 +1424,11 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
     chords 谱；`_write_score(do_pdf=False)` 不返回/不保留旧 PDF，`result.tracks` 重写时删除失效键；
     chords 报告 `pdf` 仅在 `opts.pdf` 且文件存在时记录。
   - 全部 11 个输出（7 首 + single_file_test + 3 extra）重建乐谱后通过 verify（`final_verify.log` 与
-    `work/stage1_extra/extra_verify.log`）；`scripts/check.sh` 261 Python tests + 29 frontend + ruff 通过。
-  - `--start-bar 3` 泛化回归：用单文件输入（复用 MVSEP 缓存）生成 `work/stage1_startbar3_test`，`tempo.json`
-    记录 `start_bar=3`，所有谱首音从第 3 小节开始，`verify_stage1.py` 与 `rebuild_scores.py` 均按记录的
+    `projects_extra/extra_verify.log`）；`scripts/check.sh` 261 Python tests + 29 frontend + ruff 通过。
+  - `--start-bar 3` 泛化回归：用单文件输入（复用 MVSEP 缓存）生成 `projects_startbar3_test`，`tempo.json`
+    记录 `start_bar=3`，所有谱首音从第 3 小节开始，`verify_transcribe.py` 与 `rebuild_scores.py` 均按记录的
     start_bar 重建/校验通过；另以 `--start-bar 1 --no-game --no-pdf --no-sections` 生成
-    `work/stage1_startbar1_test`，四份谱从第 1 小节起编号 1..N、drums 首音不被 lead_rest 吞掉，verify 通过。
+    `projects_startbar1_test`，四份谱从第 1 小节起编号 1..N、drums 首音不被 lead_rest 吞掉，verify 通过。
   - 第六轮复查收尾：`eval_chord_reference` 按参考谱 `parts` 选音符最多的 guitar/bass 声部（修正 full-band
     参考谱盲取 P1 导致 ittai/nee/sunfaded 取到人声/lead 片段的问题，更新全部 chord proxy 结果）；
     `--no-pdf` 时 drums 也删除旧 PDF 且报告 pdf=None；verify 支持 `constant-beats` 速度模式、缺失 key 报错、
@@ -1446,15 +1446,15 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
     `eval_chord_reference` 对非对象 meta、不可哈希 part id、非 list notes、inf anchor/OverflowError 安全
     返回 `([], 0)`；verify 对 `run_options.json` 非对象回退默认严格检查；`Transcription.save/load` 显式
     UTF-8；`_reference_notes` 捕获 OverflowError；参考谱说明修正为 7 首吉他参考（主声部 2127–4980 notes）。
-    `--start-bar 1 --no-game --no-pdf --no-sections` 生成 `work/stage1_startbar1_test` 验证通过；`--no-pdf
-    --no-sections` 的 `work/stage1_nopdf_test` 也通过 verify（run_options 记录 pdf/sections=false）。
+    `--start-bar 1 --no-game --no-pdf --no-sections` 生成 `projects_startbar1_test` 验证通过；`--no-pdf
+    --no-sections` 的 `projects_nopdf_test` 也通过 verify（run_options 记录 pdf/sections=false）。
   - 第九轮复查收尾：`rebuild_scores` 逐字段校验 Chord（有限数值、root 0..11、end>start、symbol/quality，
     非法条目跳过但保留合法条目，忽略额外字段）、校验 bass/vocal 内层字段（有限数值/音高 0..127，损坏清理
     该声部输出）、common_key 只取有效声部、读取 run_options.pdf、损坏的旧 MusicXML/越界 sections 安全
     跳过；`_reference_notes` 忽略不可哈希/非字符串 part id；eval 脚本 `_pick_part` 直接调用也安全；
     `Transcription.save/load` 显式 UTF-8。最终 14 个输出/测试变体（7 主 + single_file + 3 extra + startbar3
     + startbar1 + nopdf）verify 全部通过；`scripts/check.sh` 261 Python tests + 29 frontend + ruff 通过。
-  - `work/stage1/README.md` 修正参考来源说明（library 7 首均有参考源；6 个输出——主 3 首 + extra 3 首——已评测）。
+  - `projects/README.md` 修正参考来源说明（library 7 首均有参考源；6 个输出——主 3 首 + extra 3 首——已评测）。
 
 ### 12.17 第十轮：三连音乐谱真正自适应记谱、鼓组相对电平与音色匹配量化（2026-12-16 下午）
 
@@ -1489,8 +1489,8 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
      dawproject `<State>` 不需要重建，manifest 帧数一致性已核对）。鼓组重合成匹配度在 9/11 首提升（此项后来被审计发现受近静音子轨采样影响，已由 §12.18 的校准/过滤修复并重新评测）
      （Star-mine .892→.944、GO .913→.951、天海初会 .883→.938 等）。
 
-3. **新增音色匹配量化评测 `work/experiments/eval_timbre.py`**（`work/stage1/timbre_eval.log` +
-   `work/stage1_extra/timbre_eval.log`）
+3. **新增音色匹配量化评测 `work/experiments/eval_timbre.py`**（`projects/timbre_eval.log` +
+   `projects_extra/timbre_eval.log`）
    - **Bass**：所选 GM program 渲染与原始 bass stem 的活跃帧 log-mel 谱形余弦相似度（1 - median distance，与
      `timbre.select_program` 同定义）、相对次优 margin、chosen_is_best、最终 preview 对 stem 的匹配度。11 首
      全部 `chosen_is_best=true`、程序 33，match 范围 .759–.964（主 7 曲均值 .853，extra 均值 .90），preview 匹配
@@ -1505,13 +1505,13 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
      2.8× 过响导致看似更差），并记录在 metric 注释中。
 
 4. **验证**：`scripts/check.sh`（ruff + Python tests + frontend）通过（264 Python tests + 29 frontend，
-   `work/stage1/final_check.log`）；`final_verify.log`（7 主 + single）、`extra_verify.log`（3 extra）全部
+   `projects/final_check.log`）；`final_verify.log`（7 主 + single）、`extra_verify.log`（3 extra）全部
    `ALL CHECKS PASSED`；全部 bass/vocal 谱为自适应网格并带合法 `<tuplet>` start/stop 配对。
 
 ### 12.18 第十一轮：按用户要求全面复查与修复（2026-12-16 下午）
 
 用户指出上一轮未完全遵照目标要求；本轮先落
-[stage1-remediation-2026-12-16.md](stage1-remediation-2026-12-16.md) 计划，再派独立
+[transcribe-remediation-2026-12-16.md](transcribe-remediation-2026-12-16.md) 计划，再派独立
 `adversarial-reviewer` 审计上一轮改动、派独立 `general-purpose` 逐曲审计 11 个输出、派
 `research-scout` 调研贝斯音色改进，并加载 systematic-debugging / verification-before-completion 技能。
 查出并修复的主要真实缺陷：
@@ -1519,7 +1519,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 1. **phase=0 歌曲整体偏离小节线（根因）**：`pickup = max(0, p-beat0)` 在音频起点略晚于第一条小节线
    （`beat0 > phase`）的 phase=0 歌曲（叁日蝴蝶/天海初会/航行日记/single_file_test/sunfaded/nee）坍缩为 0，
    `shift` 变成分数（`beat0-16`），所有小节线/音符比工程小节提前 10–20 ms（例如天海初会首音 project beat
-   15.992 < 第 5 小节线 16）。改为 `pickup = (p - beat0) % bpb`（pipeline / rebuild_scores / verify_stage1 /
+   15.992 < 第 5 小节线 16）。改为 `pickup = (p - beat0) % bpb`（pipeline / rebuild_scores / verify_transcribe /
    rebuild_chord_score / build_synth_project），shift 对所有歌为整数；歌曲小节线与工程小节线精确重合，
    音频在第 5 小节内部进入。结果：nee bass 64 分三连音 2046→72、vocal 1537→0、chords 1907→3；
    sunfaded bass 64 分三连音 1830→31；single 全部清理；天海/叁日/航行首音全部 ≥ bar5 线。
@@ -1559,17 +1559,17 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
    - 元数据：pipeline 写 `analysis/key.json`、start_bar、run_options；rebuild_scores 优先读 key.json/
      report 调号，清理无效部件时同步删除 report 陈旧 score_grid 行；verify 修复带引号 SFZ 路径解析并
      增加拨弦声部不得早于 start_bar 的检查；pyin fallback confidence `float(list)` 崩溃修复。
-8. **逐曲审计报告**：`work/stage1/PER_SONG_AUDIT.md`（11 首逐曲 tempo/drums/bass/vocal/chords/audit/timbre
+8. **逐曲审计报告**：`projects/PER_SONG_AUDIT.md`（11 首逐曲 tempo/drums/bass/vocal/chords/audit/timbre
    指标）。
 9. **泛化与验证**：全新歌曲 `深淵`（单个 `0 original.flac` 输入，自动 MVSEP+全默认管线）重新生成并通过
    verify，bass kit .953 vs .877（+.076）、drums kit .886 vs .816（+.070）shared、全帧 .973 vs .810；
-   `work/stage1_startbar3_test`（`--start-bar 3`）、`--start-bar 1`、`--no-pdf` 变体均用最新代码重生成
-   并 verify；11 个主/额外输出全部重新生成并通过 `verify_stage1.py`（`final_verify.log`、
-   `extra_verify.log`、`work/stage1_new/shenyuan_verify.log`、`work/stage1_startbar*_verify.log`、
-   `work/stage1_nopdf_verify.log` 等）；`scripts/check.sh`：ruff 通过、274 Python tests 通过、29 frontend
-   tests 通过（`work/stage1/final_check.log`）。
+   `projects_startbar3_test`（`--start-bar 3`）、`--start-bar 1`、`--no-pdf` 变体均用最新代码重生成
+   并 verify；11 个主/额外输出全部重新生成并通过 `verify_transcribe.py`（`final_verify.log`、
+   `extra_verify.log`、`projects_new/shenyuan_verify.log`、`projects_startbar*_verify.log`、
+   `projects_nopdf_verify.log` 等）；`scripts/check.sh`：ruff 通过、274 Python tests 通过、29 frontend
+   tests 通过（`projects/final_check.log`）。
 10. **Cubase 电脑控制验证**：通过 Computer Use 的 accessibility/菜单/对话框操作成功在 Cubase 15 中导入
-    `work/stage1/single_file_test/Song.dawproject`（新建验证工程 `drumscribe_verify_import`）：可见 12 条
+    `projects/single_file_test/Song.dawproject`（新建验证工程 `drumscribe_verify_import`）：可见 12 条
     音频/preview 轨 + 4 条 MIDI 轨，音符/clip 从第 5 小节开始，4/4；Cubase 提取了
     `Preset/serum_{drums,bass,vocal,chords}.vstpreset`。物理点击工程窗口被 CUA
     `independent_surface_requires_association` 限制，Serum 界面/试听仍需用户最终确认；零字节
@@ -1590,9 +1590,9 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   均值 .6401→.6414（kick 召回提高、精度基本不变），合成 GM 鼓基准不变（macro F1 .987，89 hits）。
   新增 `DrumKickThresholdTest` 回归测试（0.15 的弱 kick 被检出，0.15 的 hihat 不被放宽）。
 - **重生成/验证**：全部输出（11 个主/额外输出 + `深淵` + 3 个 `--start-bar/--no-pdf` 变体）用新阈值
-  重新生成并 verify，全部 `ALL CHECKS PASSED`（`work/stage1/final_verify.log`、
-  `work/stage1_extra/extra_verify.log`、`work/stage1_new/shenyuan_verify.log`、`work/stage1_startbar3_verify.log`、
-  `work/stage1_startbar1_verify.log`、`work/stage1_nopdf_verify.log`）。`叁日蝴蝶` 鼓 hits 1506→1525；
+  重新生成并 verify，全部 `ALL CHECKS PASSED`（`projects/final_verify.log`、
+  `projects_extra/extra_verify.log`、`projects_new/shenyuan_verify.log`、`projects_startbar3_verify.log`、
+  `projects_startbar1_verify.log`、`projects_nopdf_verify.log`）。`叁日蝴蝶` 鼓 hits 1506→1525；
   `drums_raw.json`、`midi/drums.mid`、`Song.dawproject` 的 Drums lane（总计 1525 个 Note）均包含
   **project beat 66.5（第17小节第3拍后半拍，kick vel 0.45）与 67.0（第4拍，kick vel 0.39）**；
   `audio/drums_preview.wav` 在 20.23 s / 20.43 s 出现对应低频瞬态。tempo 仍为 150 BPM constant、phase 0。
@@ -1600,7 +1600,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   kit vs GM 8/11 正增益，均值 .909 vs .887（+.022）；all-active-frame .906 vs .861（9/11）；
   `深淵` bass .953 vs .877、drums shared .887 vs .819、all .973 vs .811。
   `scripts/check.sh`：ruff 通过、**275 Python tests** 通过、29 frontend tests 通过
-  （`work/stage1/final_check.log`）；`work/stage1/PER_SONG_AUDIT.md` 已用重生成后的全部输出更新。
+  （`projects/final_check.log`）；`projects/PER_SONG_AUDIT.md` 已用重生成后的全部输出更新。
 
 ### 12.20 鼓镲 crash/ride 误判与 crash 余音密集误检修复（2026-12-16 晚）
 
@@ -1611,19 +1611,19 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   2. 复核评测对齐时还发现：以前部分参考歌曲的参考 MIDI 只按镲片泛事件在 ±1 s 搜索时间偏移，`いつだって僕らは` 的实际偏移是 **−2.12 s**（之前用了 +0.53 s，等于错开约 2 小节），`ittai` 是 +0.27 s；现在改为用全部鼓类（kick/snare/tom/hh/cymbal）在 ±5 s 内找唯一最优偏移，避免周期性自相似造成假对齐。
 - **修复**：
   - `fine.py` 新增 `crash_ride_features(hits, stems, full)`：先把 hh/ride/crash 子轨用最小二乘投影校准到整条鼓轨的尺度；子轨电平改为相对全曲统一 p90；用起音后 0–50 ms 减起音前 −60…−15 ms 得到 onset rise，扣除 `pre = EB - R` 中已存在的余音（`max(0, pre + 16)`），再送入二分类模型。返回 `force_crash` 用于强 crash 新起音（`R_crash >= 3 dB` 且 `EB_crash >= -10 dB`）强制保留为 crash。
-  - 新增 `data/cymbal_crash_ride_clf.joblib`（二分类逻辑回归，8 维特征：校准+去余音后的 3 个子轨 onset 电平、3 个 decay、ADTOF 粗类/置信度），只用于 coarse `cymbal` 的 crash/ride 判定；原 `data/cymbal_clf.joblib` 继续负责 `hh_closed/hh_open`（不改动）。训练脚本 `work/experiments/train_cymbal_crash_ride.py` 用 4 首 `imports/*/score.mid` + `GO MY WAY` / `nee` 的 `drums.revised.mid`，对 6 首做 LOSO 评估；结论日志 `work/stage1/cymbal_crash_ride_eval.log`。
+  - 新增 `data/cymbal_crash_ride_clf.joblib`（二分类逻辑回归，8 维特征：校准+去余音后的 3 个子轨 onset 电平、3 个 decay、ADTOF 粗类/置信度），只用于 coarse `cymbal` 的 crash/ride 判定；原 `data/cymbal_clf.joblib` 继续负责 `hh_closed/hh_open`（不改动）。训练脚本 `work/experiments/train_cymbal_crash_ride.py` 用 4 首 `imports/*/score.mid` + `GO MY WAY` / `nee` 的 `drums.revised.mid`，对 6 首做 LOSO 评估；结论日志 `projects/cymbal_crash_ride_eval.log`。
 - **评估结果（6 首参考曲，留一歌验证；修正参考对齐后）**：
   - 新的 crash/ride 模型：matched cymbal hits 平均标签准确率 **0.928**；crash 事件 **P .817 / R .797 / F1 .807**；ride 事件 **P .600 / R .736 / F1 .661**。
   - 旧模型同一数据：标签准确率 .933；crash **P .729 / R .798 / F1 .762**；ride **P .661 / R .728 / F1 .693**。也就是新模型把 crash 精确率/事件 F1 提升约 4.5 个点（主要消除 crash 余音导致的假 crash），标签准确率与 ride F1 略有下降（−0.5 / −3.2 个点，`nee` 参考修订文件影响最大）；强起音 crash 保留约束在 `叁日蝴蝶` 上 38/38 命中全保留。
   - `叁日蝴蝶`（不参与训练，仅 sanity check）：crash 标签 **166→104**，200–220 s 密集段 crash **57→29**（该段 cymbal hits 74；旧模型 57/74 为 crash 明显偏密）；ride 由 120→182。仍保留全部强 crash 起音（38/38）。阈值 `CRASH_RIDE_THRESHOLD = 0.45` 由 LOSO 决定。
-- **测试**：新增 `CymbalCrashRideFeatureTest`（合成 crash 余音期间第二击不触发 `force_crash`，并校验子轨尺度校准增益）。全部重新生成/验证完成：11 个主/额外输出 + `深淵` + 3 个变体 verify 全部 `ALL CHECKS PASSED`（`final_verify.log`、`extra_verify.log`、`shenyuan_verify.log`、`startbar3_verify.log`、`startbar1_verify.log`、`nopdf_verify.log`）；`叁日蝴蝶` 的 `midi/drums.mid` 与 `Song.dawproject` Drums lane 中 GM49 crash=104、GM51 ride=182（共 1525 音符，气泡底鼓 bar17 beat 66.5/67.0 仍保留），200–220 s crash 29/74；`audio/drums_preview.wav` 由新 MIDI 重建。重跑 timbre：bass kit vs preview 仍 11/11 正增益平均 .966 vs .881（+.085）；drums shared-frame kit vs GM 8/11 正增益平均 .909 vs .887（+.023），全帧 .906 vs .859（9/11）；`深淵` bass .953 vs .877、drums shared .887 vs .819、all .973 vs .814。`work/stage1/PER_SONG_AUDIT.md` 已更新；`scripts/check.sh`：ruff 通过、**276 Python tests** 通过、29 frontend tests 通过（`work/stage1/final_check.log`）。
+- **测试**：新增 `CymbalCrashRideFeatureTest`（合成 crash 余音期间第二击不触发 `force_crash`，并校验子轨尺度校准增益）。全部重新生成/验证完成：11 个主/额外输出 + `深淵` + 3 个变体 verify 全部 `ALL CHECKS PASSED`（`final_verify.log`、`extra_verify.log`、`shenyuan_verify.log`、`startbar3_verify.log`、`startbar1_verify.log`、`nopdf_verify.log`）；`叁日蝴蝶` 的 `midi/drums.mid` 与 `Song.dawproject` Drums lane 中 GM49 crash=104、GM51 ride=182（共 1525 音符，气泡底鼓 bar17 beat 66.5/67.0 仍保留），200–220 s crash 29/74；`audio/drums_preview.wav` 由新 MIDI 重建。重跑 timbre：bass kit vs preview 仍 11/11 正增益平均 .966 vs .881（+.085）；drums shared-frame kit vs GM 8/11 正增益平均 .909 vs .887（+.023），全帧 .906 vs .859（9/11）；`深淵` bass .953 vs .877、drums shared .887 vs .819、all .973 vs .814。`projects/PER_SONG_AUDIT.md` 已更新；`scripts/check.sh`：ruff 通过、**276 Python tests** 通过、29 frontend tests 通过（`projects/final_check.log`）。
 
 ### 12.21 主动理解声音、反事实检查与局部修正层（2026-12-16 晚）
 
 用户要求把“主动参与扒谱评估并调整”做成系统能力，而不是只调检测器参数；主要包含反事实检查、
 多模型分歧定位、以 bar/beat 为单位的离散局部搜索，以及人类乐手编排先验（不可演奏的鼓组合、
-突然变密的音群、反复小节中略有差异的节奏型）。本轮新增 `src/drumscribe/stage1/active.py`，
-默认接入 Stage 1 管线（`--no-active` 可关闭），所有修改有音频证据、目标函数增量和日志支撑。
+突然变密的音群、反复小节中略有差异的节奏型）。本轮新增 `src/drumscribe/transcribe/active.py`，
+默认接入 自动扒谱 管线（`--no-active` 可关闭），所有修改有音频证据、目标函数增量和日志支撑。
 
 **1. 音频证据与目标函数（单音轨：bass / vocal）**
 
@@ -1709,7 +1709,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 - Bass 5 升 1 平，无下降；主要收益来自音频谐波证据纠错音高、时值修正和仅在静音处删除极弱幻影音
   （`rest_cost=2.5` 把 bass 有声区覆盖约束内建到目标函数后，6 首输出 bass `active_audio_covered`
   保持 .981–.999，均 ≥ verify 的 .97；Star-mine .999、GO .997、ittai .992、邂逅 .997、叁日 .990、
-  天海 .997、航行 .981）。6 首上 op 计数与参考后验见 `work/stage1/active_saved_reference.log`。
+  天海 .997、航行 .981）。6 首上 op 计数与参考后验见 `projects/active_saved_reference.log`。
 - Drums 增量很小（+0.0007 细类：4 首微升、2 首微降 ±.001–.002，在参考谱噪声范围内），可演奏性
   修复与极弱多击清理有效；所有输出中 0–8 个超 2 手击打的 slot 全部修复。
 - 人声无参考谱：以 Star-mine 为例最终接受 28 pitch、18 duration、8 split、3 move、3 delete；人声
@@ -1723,18 +1723,18 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 
 **6. 集成与验证**
 
-- `stage1/pipeline.py`：创建 `active.Session`，在鼓量化后、bass `fill_active_gaps` 后、vocal `quantize`
+- `transcribe/pipeline.py`：创建 `active.Session`，在鼓量化后、bass `fill_active_gaps` 后、vocal `quantize`
   后、chords 对齐/检测后分别调用 active 修正；报告新增 `## Active critic (counterfactual / review)` 段；
   `Options.do_active` 默认 True，CLI `--no-active` 关闭；`analysis/run_options.json` 记录 `active`。
-- `work/experiments/verify_stage1.py` 的鼓独立校验同步按 `run_options["active"]` 对重新量化的原始
+- `work/experiments/verify_transcribe.py` 的鼓独立校验同步按 `run_options["active"]` 对重新量化的原始
   `drums_raw.json` 运行 `active.adjust_drums`（同一确定性算法），再逐音符比对 DAWproject Drums lane、
   `midi/drums.mid` 和 `Song_instruments.mid`。
 - 新增 `ActiveCriticTest` 5 个测试：PitchSalience 低音分离与静音门控；bass 反事实 pitch/delete/duration
   与会话文件；鼓可演奏性修复；鼓反复小节一致性（占位骨架添加/删除）；和弦弱段反事实重标与强置信
   标签保留 + 复核项。`scripts/check.sh`：ruff 通过、**281 Python tests** 通过、29 frontend tests 通过
-  （最终日志 `work/stage1/final_check.log`）。
+  （最终日志 `projects/final_check.log`）。
 - 评测工具：`work/experiments/eval_active_reference.py`（before/after bass/chords/drums/vocal，写
-  `work/stage1/active_reference*.log`）、`work/experiments/eval_drums_reference.py --saved`（直接评估
+  `projects/active_reference*.log`）、`work/experiments/eval_drums_reference.py --saved`（直接评估
   DAWproject 保存的鼓音符）、`work/experiments/check_active_outputs.py`（所有输出 active 文件与
   叁日蝴蝶 bar17 66.5/67.0 底鼓检查）。
 
@@ -1748,14 +1748,14 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   shared-frame kit vs GM 8/11 正增益均值 **.909 vs .886（+.023）**、all-frame .906 vs .859（9/11）；
   `深淵` bass .964 vs .885、drums shared .887 vs .819、all .973 vs .814。`PER_SONG_AUDIT.md` 已更新
   （含 active edits/review 行）；`scripts/check.sh`：ruff 通过、**281 Python tests** 通过、29 frontend
-  tests 通过（`work/stage1/final_check.log`）。
+  tests 通过（`projects/final_check.log`）。
 
 ### 12.22 DrumSep 六分轨辅助军鼓/嗵鼓重判与漏检补全（2026-12-17）
 
 用户指出《航行日记》鼓轨军鼓识别准确率低：许多军鼓漏检，或被识别成嗵鼓；并建议使用 MVSEP
 详细鼓分轨模型分出每个鼓/镲片独立音轨辅助判断漏检。诊断发现两个明确的系统缺口：
 
-1. **已有 DrumSep 6 分轨模型一直只下载了 4 条**：`stage1/mvsep_drumsep.py` 调用 MVSEP DrumSep
+1. **已有 DrumSep 6 分轨模型一直只下载了 4 条**：`transcribe/mvsep_drumsep.py` 调用 MVSEP DrumSep
    （render_id 37, model_type 1）时只下载 `toms/hh/ride/crash`（用于 hi-hat/cymbals/toms 细分类），
    把模型实际返回的 **kick / snare** 子轨丢弃了；只有 library 源文件夹里遗留的 `drumsep/` 六条齐全。
 2. **`drums_fine.py` 从未用 snare 子轨复核 ADTOF 的 tom 命中，也没有从 snare 子轨找回漏检军鼓**：
@@ -1773,7 +1773,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 
 - `mvsep_drumsep.py`：`NEEDED = ("kick","snare","toms","hh","ride","crash")`，下载/校验全部六条；
   已有 4 条缓存的旧任务通过 `task.json` 里 hash 直接向 MVSEP 补下载 kick/snare（服务器结果不存在时
-  才重新分离）；已为所有 MVSEP 输出补齐六条缓存（`work/stage1/prefetch_drumsep_six.log`）。
+  才重新分离）；已为所有 MVSEP 输出补齐六条缓存（`projects/prefetch_drumsep_six.log`）。
 - `drums_fine.substem_paths(..., include_all=True)` 返回可用的全部六条；`label_fine` 在完成原有
   hi-hat/cymbal/tom 细分类后调用 `refine_with_substems(hits, paths, drums_wav)`（需要 kick/snare/toms；
   缺任一条则跳过并在 `drums.json.fine_labels.substem_refine` 记录 skipped）：
@@ -1802,11 +1802,11 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 
 - 6 首参考歌曲（canonical 细类事件 F1 / coarse / snare 事件 F1 / tom 事件 F1；原始命中级消融）：
   改前 **.813 / .865 / .897 / .680** → 改后 **.819 / .870 / .908 / .710**（fine +0.006，snare +0.011，
-  tom +0.030）；保存输出后验见 `work/stage1/active_saved_reference.log`（`最终保存输出 6 首参考曲 drum 细类 F1 **.8137 → .8178（+.0042）**、coarse **.8647 → .8685（+.0038）**；Star .751→.757、GO .883→.890、ittai .704→.715、sunfaded .738→.741、itsudatte .853→.857、nee .953→.947（−.006，规则在 nee 上有少量误改，参考谱本身也有噪声）`）。
+  tom +0.030）；保存输出后验见 `projects/active_saved_reference.log`（`最终保存输出 6 首参考曲 drum 细类 F1 **.8137 → .8178（+.0042）**、coarse **.8647 → .8685（+.0038）**；Star .751→.757、GO .883→.890、ittai .704→.715、sunfaded .738→.741、itsudatte .853→.857、nee .953→.947（−.006，规则在 nee 上有少量误改，参考谱本身也有噪声）`）。
 - 《航行日记》重生成：命中 1277→1274（24 tom→snare、15 重复 tom 移除、12 snare 新增 = 5 ADTOF + 7
   spectral）；snare **233→269**、tom **205→166**（tom_high 22→11、tom_mid 56→48、tom_low 127→107），
-  `midi/drums.mid` GM38 snare=269、toms GM43/47/48=107/48/10；`verify_stage1.py` 通过（ALL CHECKS PASSED）。
-- 全部 15 个输出重新生成；verify/active_outputs/timbre/check.sh 结果：`全部 15 个输出重生成后并做最终门禁：6 份 verify 日志均 `ALL CHECKS PASSED`；`check_active_outputs.log` 为 `ALL ACTIVE CHECKS PASSED`（叁日蝴蝶 bar17 66.5/67.0 底鼓保留）；timbre bass 11/11 正增益均值 .969 vs .887（+.082）、覆盖 92–100%，drums shared-frame 6/11 正增益均值 .905 vs .889（+.016），all-frame .902 vs .860（9/11 正），深淵 bass .964 vs .885、drums shared .886 vs .817、all .973 vs .814；`PER_SONG_AUDIT.md` 重新生成并列出每首 substem refine 行；`scripts/check.sh`：ruff 通过、**283 Python tests** 通过、29 frontend tests 通过 （`work/stage1/final_check.log`）`。
+  `midi/drums.mid` GM38 snare=269、toms GM43/47/48=107/48/10；`verify_transcribe.py` 通过（ALL CHECKS PASSED）。
+- 全部 15 个输出重新生成；verify/active_outputs/timbre/check.sh 结果：`全部 15 个输出重生成后并做最终门禁：6 份 verify 日志均 `ALL CHECKS PASSED`；`check_active_outputs.log` 为 `ALL ACTIVE CHECKS PASSED`（叁日蝴蝶 bar17 66.5/67.0 底鼓保留）；timbre bass 11/11 正增益均值 .969 vs .887（+.082）、覆盖 92–100%，drums shared-frame 6/11 正增益均值 .905 vs .889（+.016），all-frame .902 vs .860（9/11 正），深淵 bass .964 vs .885、drums shared .886 vs .817、all .973 vs .814；`PER_SONG_AUDIT.md` 重新生成并列出每首 substem refine 行；`scripts/check.sh`：ruff 通过、**283 Python tests** 通过、29 frontend tests 通过 （`projects/final_check.log`）`。
 - 测试：`MvsepDrumsepTest` 更新为六分轨缓存与 `substem_paths(include_all=True)`；新增
   `SubstemRefineTest` 2 个测试（合成 snare/tom 子轨：tom→snare、重复 tom 移除、snare 子轨新增、
   真实 tom 保留并重新标 tom fine、缺 kick/snare 时安全跳过）；Python tests 总数 **283**。
@@ -1838,7 +1838,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   - `serum_patch.build_role_patch(..., sample_rate=44100)` 新增 `_ensure_rate(path, rate)`：把任何不是项目
     采样率的 zone 样本（GM 渲染/ kit 采样）在计算 loop 之前重采样到项目率；默认 44.1k 下现有样本无需重采样。
   - `pipeline` 生成 DAWproject 前做 `sample_rate_check`（汇总 `audio/*.wav` 与当前 `manifest_*.json` 引用
-    的 Serum 样本采样率），若出现多种采样率写入 `warnings` 并进入 report；`verify_stage1.py` 增加硬门禁：
+    的 Serum 样本采样率），若出现多种采样率写入 `warnings` 并进入 report；`verify_transcribe.py` 增加硬门禁：
     解析 ZIP 内 `audio/*.wav` 与 `serum/samples/*.wav` 的 `fmt` 块，采样率超出一种即报错。
   - 测试：`StemsTest.test_mixed_rates_normalized_to_canonical_44100`（48k mix + 44.1k drums →
     均为 44100；`sample_rate=None` 保持原生）；`SerumPatchTest.test_ensure_rate_resamples_sample_to_project_rate`。
@@ -1853,7 +1853,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
     loop_mode/loop_start/loop_end` 全部失效），所有 zone 被当成根音 C4、无 key range、无 loop。
   - 修复：`serum_patch.build_from_manifest` 与 `synthparts.write_sfz` 把 `sample=` 放最后
     （`<region> pitch_keycenter=.. lokey=.. hikey=.. [loop_mode=.. loop_start=.. loop_end=..] sample="..."`）；
-    `verify_stage1.py` 硬门禁要求每个 region 的 `pitch_keycenter=` 在 `sample=` 之前；
+    `verify_transcribe.py` 硬门禁要求每个 region 的 `pitch_keycenter=` 在 `sample=` 之前；
     `SerumPatchTest.test_role_patch_embeds_sfz_with_samples` 增加顺序断言。15 个 `Song.dawproject` ZIP 内的
     `plugins/serum_*.vstpreset` 与所在 `serum/` 全部重建（`work/experiments/rebuild_serum_sfz.py`）。
   - **贝斯短采样延音**：修好音高后实测长于 `bass_kit` 单次采样（0.16–0.5 s）的 MIDI 低音在 0.21 s 后静音。
@@ -1864,12 +1864,12 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
     Mix 440.16 Hz、Preview 660.18 Hz、Chords C4 262.09 Hz、Bass E2 10.3–11.8 s 持续 82.78 Hz、滑音双音
     16.0–17 s C2 65.56 Hz → 17.0–19 s E2 82.88 Hz（均持续）、Drums GM38/37/36/38 质心 168/2256/75/168
     与原始采样（p38 166、p37 2410、p36 前 0.15 s 75）一致，鼓速正常无截断。**真实工程**
-    `work/stage1/single_file_test/Song.dawproject` 导入 Cubase 15 导出 44.1 kHz Mixdown 正常（4.0–44 s 有声），
+    `projects/single_file_test/Song.dawproject` 导入 Cubase 15 导出 44.1 kHz Mixdown 正常（4.0–44 s 有声），
     单通道导出 Lead Vocal 乐器轨在 25.8–40 s 发声，YIN 音高与 MIDI 音符比值 1.001–1.019（无八度/低音错误）。
 
 **2. 贝斯滑音（slide / glissando）**
 
-- 新增 `src/drumscribe/stage1/articulation.py`：
+- 新增 `src/drumscribe/transcribe/articulation.py`：
   - `find_glides(audio)`：SwiftF0 帧级 F0（`pitch.f0_frames`）+ 起止稳定（滑音前后 5 帧中位音高接近起止值
     ±0.5 半音），单调段总跨度 ≥ 0.8 半音、时长 0.04–0.50 s、平均速度 ≥ 8 半音/秒、单帧步长 ≤ 2.2 半音
     （拒绝八度错误），且滑音内部 onset 包络峰值不超过起点攻击的 0.8 倍或全曲 75 分位的 0.8 倍（排除
@@ -1917,43 +1917,43 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
     `drums.json.fine_labels.counts` 含 `cross_stick`。
 - 结果：保存输出（`Song.dawproject` Drums lane）在 6 首参考曲上：边击精度 **1.000**、召回 **0.438**
   （14/32，全部来自 GO-MY-WAY；Star-mine 17 个参考边击在 intro，原始 ADTOF/补全根本没有 snare 命中、
-  无法贴标；GO 15 个参考边击中 14 个命中），F1 0.609（`work/stage1/cross_stick_reference.log`）。
+  无法贴标；GO 15 个参考边击中 14 个命中），F1 0.609（`projects/cross_stick_reference.log`）。
   参考鼓谱 6 首中只有 Star-mine/GO-MY-WAY 有 GM37；中文曲无参考谱，边击数只能作为证据侧结果。
 - 测试：`SlideArticulationTest.test_cross_stick_rule`（干短 click/borderline 通过，普通 snare、亮但长衰减、
   踩镲串音拒绝）。
 
 **4. WebDAW → Agent 友好自动化曲目拆解平台**
 
-- 调查与计划：`docs/stage1-web-platform-plan.md`。WebDAW 原本只管理 `work/<song>/` 练习库；Stage 1 产物在
-  `work/stage1*/<song>/`（`Song.dawproject`、`audio/`、`midi/`、`scores/`、`analysis/`、`serum/`、`report.md`），
+- 调查与计划：`docs/transcribe-web-platform-plan.md`。WebDAW 原本只管理 `work/<song>/` 练习库；自动扒谱 产物在
+  `projects*/<song>/`（`Song.dawproject`、`audio/`、`midi/`、`scores/`、`analysis/`、`serum/`、`report.md`），
   此前只能在文件系统里看。
-- 后端 `src/drumscribe/ui/stage1_api.py`（挂到 `ui/server.py` 的 FastAPI 应用）：
-  - `GET /api/stage1/guide`（机器可读工作流/字段说明）、`GET /api/stage1/config`；
-  - `GET /api/stage1/projects` 项目摘要（BPM/调/小节/四轨音符数/active 修改数/review 数/边击/audit flags）；
-  - `GET /api/stage1/projects/{pid}` 详情（tempo/sections/audio 列表+每轨“是什么、听什么”说明/音符统计/
+- 后端 `src/drumscribe/ui/transcribe_api.py`（挂到 `ui/server.py` 的 FastAPI 应用）：
+  - `GET /api/transcribe/guide`（机器可读工作流/字段说明）、`GET /api/transcribe/config`；
+  - `GET /api/transcribe/projects` 项目摘要（BPM/调/小节/四轨音符数/active 修改数/review 数/边击/audit flags）；
+  - `GET /api/transcribe/projects/{pid}` 详情（tempo/sections/audio 列表+每轨“是什么、听什么”说明/音符统计/
     slides/cross-stick/audit/active/sample_rate_check/文件链接）；
-  - `GET /api/stage1/projects/{pid}/review?part=&kind=&severity=`（复核队列过滤）；
+  - `GET /api/transcribe/projects/{pid}/review?part=&kind=&severity=`（复核队列过滤）；
     `GET .../analysis/{name}`（白名单 JSON/MD）；`GET .../file/{kind}/{name}`（audio/midi/scores/serum/report/
     dawproject/analysis；仅白名单文件名 + 目录内校验，防路径穿越）；
-  - `POST /api/stage1/jobs`（本地音频/MVSEP 文件夹路径 + 选项）、`POST /api/stage1/upload?filename=`
-    （原始音频字节，≤400 MB）；任务单并发子进程 `python -m drumscribe.stage1`，流式日志写入
-    `<out>/_stage1_run.log`，解析 `[n/7]` 阶段和 tqdm 百分比，持久化 `<root>/_stage1_jobs.json`，`GET
-    /api/stage1/jobs[/{id}]` 查看状态/日志；受现有 `_RemoteReadOnly`/`--read-only` 写保护约束，写接口
+  - `POST /api/transcribe/jobs`（本地音频/MVSEP 文件夹路径 + 选项）、`POST /api/transcribe/upload?filename=`
+    （原始音频字节，≤400 MB）；任务单并发子进程 `python -m drumscribe.transcribe`，流式日志写入
+    `<out>/_transcribe_run.log`，解析 `[n/7]` 阶段和 tqdm 百分比，持久化 `<root>/_transcribe_jobs.json`，`GET
+    /api/transcribe/jobs[/{id}]` 查看状态/日志；受现有 `_RemoteReadOnly`/`--read-only` 写保护约束，写接口
     在只读模式被拒绝。
-- 前端：`ui/static/core/stage1.js` + `#stage1` 面板 + 曲目库页「Stage 1 拆解台」按钮 + `#stage1[/<pid>]`
+- 前端：`ui/static/core/transcribe.js` + `#transcribe` 面板 + 曲目库页「自动扒谱 拆解台」按钮 + `#transcribe[/<pid>]`
   路由（`core/app.js`、`core/library.js`、`index.html`、`style.css`）：项目卡片列表、概览、音轨（12 条
   `<audio>` 试听+下载、MIDI/乐谱/Serum 链接、slides/边击/子轨修正统计）、待复核（声部/类型/优先级筛选，
   348 行点击从对应分轨时间点试听）、分析数据 JSON 查看、运行/任务（本地路径/上传表单 + 任务队列进度日志）。
   Headless Edge（CDP）实测：列表 17 张卡片、详情 5 个标签页、音轨 12 个播放器、复核 348 行、分析 JSON
-  加载、表单渲染，控制台 0 个 JS 错误（`work/experiments/stage1_list.png`、`stage1_detail.png`）。
-- Agent CLI：`scripts/stage1_agent.py`（纯标准库）：`list / show / review / analysis / download / run / jobs /
+  加载、表单渲染，控制台 0 个 JS 错误（`work/experiments/transcribe_list.png`、`transcribe_detail.png`）。
+- Agent CLI：`scripts/transcribe_agent.py`（纯标准库）：`list / show / review / analysis / download / run / jobs /
   job`，默认 `http://127.0.0.1:8765`（`--server` 或 `DRUMSCRIBE_UI_URL`）；对运行中的 viewer 实测
   list/show/review/download/校验失败返回均正常。
-- 测试：`tests/test_stage1_platform.py` 7 项（guide/config、列表/详情、review 过滤、analysis/文件/路径穿越、
-  job 校验与上传、子进程任务 runner 日志/阶段/失败、任务列表持久化）；`tests/frontend/stage1.test.cjs` 2 项。
-- 环境变量：`DRUMSCRIBE_STAGE1_ROOTS`（工程根目录列表，`;` 分隔）、`DRUMSCRIBE_STAGE1_OUT`（新任务输出目录）。
+- 测试：`tests/test_transcribe_platform.py` 7 项（guide/config、列表/详情、review 过滤、analysis/文件/路径穿越、
+  job 校验与上传、子进程任务 runner 日志/阶段/失败、任务列表持久化）；`tests/frontend/transcribe.test.cjs` 2 项。
+- 环境变量：`DRUMSCRIBE_PROJECTS`（工程根目录列表，`;` 分隔）、`DRUMSCRIBE_PROJECTS`（新任务输出目录）。
   注意：启动 viewer 时若默认曲库（`~/.config/drumscribe/config.json` 指向 `library/`）里有未完成的库处理
-  任务，`ui/jobs.py` 会继续执行它们；仅测试 Stage 1 平台时建议 `--library <临时空目录>` 启动。
+  任务，`ui/jobs.py` 会继续执行它们；仅测试 自动扒谱 平台时建议 `--library <临时空目录>` 启动。
 
 **5. 限制**
 
@@ -1970,6 +1970,6 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   原始 ADTOF + 漏检补全在那里没有任何 snare 命中可贴标（需另做基于 snare 子轨 click 峰的边击新增，当前
   原型精度不足未采用）；收紧 decay ≤ −26 dB 后其它参考曲与中文曲不再误报，但更短促的边击若 decay 较慢
   会被漏掉；shenyuan 剩下 2 个边击无法用参考谱核对。
-- WebDAW 的 Stage 1 任务按钮依赖本机 `sys.executable` 里可运行 `drumscribe.stage1`（torch/MVSEP/FluidSynth/
+- WebDAW 的 自动扒谱 任务按钮依赖本机 `sys.executable` 里可运行 `drumscribe.transcribe`（torch/MVSEP/FluidSynth/
   MuseScore）；轻量 `export_server.py` 无 torch 的部署只能浏览已有工程，提交任务会失败并在日志显示原因；
   任务单并发（同一时间只跑一首歌），没有取消/重启端点的界面。

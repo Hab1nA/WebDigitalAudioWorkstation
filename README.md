@@ -8,7 +8,7 @@
 ## 快速开始
 
 需要 Python 3.11+、[uv](https://docs.astral.sh/uv/) 和 ffmpeg；完整扒谱还需要本机 MVSEP CLI、FluidSynth、
-MuseScore 和 Serum 2 的可选依赖（见 `docs/install-linux.md` / `pyproject.toml`）。
+MuseScore 和 Serum 2（依赖见 `pyproject.toml`）。
 
 ```bash
 uv sync                     # 依赖

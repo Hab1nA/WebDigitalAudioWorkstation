@@ -84,7 +84,7 @@ x(t) = Σ_k a_k(t) · sin(2π k f0 t + φ_k(t)) + n(t)
 
 ## 4. 本实现
 
-代码：`src/drumscribe/stage1/synthparts.py`（+ `bp_notes.py`）。
+代码：`src/drumscribe/transcribe/synthparts.py`（+ `bp_notes.py`）。
 
 ```
 synth stem
@@ -184,7 +184,7 @@ synth stem
 - `work/synthsep/<song>/`：MVSEP synth stem。
 - `work/synth_run_full/`：分层、残差、采样器近似、`result.json`。
 - `work/synth_project/<song>/`：`Song.dawproject`、`sfz/`、`audio/`、`analysis/`、`report.md`。
-- `src/drumscribe/stage1/synthparts.py`：算法与 SFZ 导出。
+- `src/drumscribe/transcribe/synthparts.py`：算法与 SFZ 导出。
 - `docs/audio-to-daw-project.md`：整条 audio → DAW 的更大计划（本文是其 synth 章节的深化）。
 
 依赖：`py -m pip install --user serum2-preset-loader`（构建 Serum 内嵌 SFZ 的 `.vstpreset`）。
