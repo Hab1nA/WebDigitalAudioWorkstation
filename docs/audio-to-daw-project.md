@@ -2,6 +2,12 @@
 
 > 2026-12-14。范围：一首现代流行 / 摇滚 / ACG 歌，从原曲到「每件乐器可编辑的 MIDI / 乐谱 + 一个能在 Cubase 里打开、继续编辑的工程」。
 > 本文只记录已经实测过的事实、外部调研的结论，以及明确标出的未验证项；不把「理论上有管线」当成「能做好」。
+>
+> **历史文档说明（2026-12-17）**：本文是 2026-12-14 的研发与实验记录，仍然保留扒谱精度、分轨、鼓/贝斯/人声/和弦、
+> 音色与制谱的实测数据。软件在 2026-12-17 已重构为**统一工作台**（`drumscribe.ui` + `drumscribe.transcribe` +
+> `src/drumscribe/workbench/`）；旧的曲目库、旧 viewer、Stage 1 拆解台与相关脚本/接口均已删除。
+> 当前产品结构、使用方式与接口以 [README.md](../README.md) 和 [workbench.md](workbench.md) 为准；
+> 下文中出现的旧平台名称、旧路径与旧端口仅作历史记录。
 
 ## 0. 结论
 
@@ -628,8 +634,8 @@ Cubase 自己的导出只用 `id / deviceRole / deviceName / deviceID` 四个属
 
 ```bash
 uv sync --extra dev --extra transcribe       # dev: tests / mir_eval; transcribe: SwiftF0 + soxr
-uv run python -m drumscribe.transcribe "C:\Users\XKZ\Music\output\邂逅" --out projects/邂逅
-uv run python -m drumscribe.transcribe "library/01. Star-mine" --out projects/Star-mine
+uv run python -m drumscribe.transcribe "/path/to/MVSEP输出目录/邂逅" --out projects/邂逅
+uv run python -m drumscribe.transcribe "/path/to/MVSEP输出目录/Star-mine" --out projects/Star-mine
 ```
 
 常用选项：`--no-drums / --no-bass / --no-vocals / --no-chords / --no-sections / --no-pdf`、
@@ -686,8 +692,7 @@ uv run python -m drumscribe.transcribe "library/01. Star-mine" --out projects/St
 - 新增 `tests/test_transcribe.py` 9 个测试：DAWproject 结构/CRC、MusicXML tab、MusicXML 速度/和弦多音、
   preview 合成与拍点对齐、指法、量化、和弦 Viterbi、MVSEP 分轨。
 - `scripts/check.sh` 全绿：ruff、全部 Python 测试、前端 29 个测试。
-- 顺手修了 `ui/server.py` 的 Windows 路径问题：`modulepreload` 的 href 原来用 `str(Path)`，Windows 下是反斜杠；
-  改为 `as_posix()`，`tests/test_public.py` 恢复通过。
+- 顺手修了 Windows 路径问题（旧 viewer 的 `ui/server.py` `modulepreload` 反斜杠）；该旧 viewer 已在统一工作台重构中删除。
 
 ### 12.6 已知限制（Stage 2 处理）
 
@@ -1511,7 +1516,7 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 ### 12.18 第十一轮：按用户要求全面复查与修复（2026-12-16 下午）
 
 用户指出上一轮未完全遵照目标要求；本轮先落
-[transcribe-remediation-2026-12-16.md](transcribe-remediation-2026-12-16.md) 计划，再派独立
+[transcription-remediation-2026-12-16.md](archive/transcription-remediation-2026-12-16.md) 计划，再派独立
 `adversarial-reviewer` 审计上一轮改动、派独立 `general-purpose` 逐曲审计 11 个输出、派
 `research-scout` 调研贝斯音色改进，并加载 systematic-debugging / verification-before-completion 技能。
 查出并修复的主要真实缺陷：
@@ -1922,38 +1927,17 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
 - 测试：`SlideArticulationTest.test_cross_stick_rule`（干短 click/borderline 通过，普通 snare、亮但长衰减、
   踩镲串音拒绝）。
 
-**4. WebDAW → Agent 友好自动化曲目拆解平台**
+**4. 统一工作台（取代旧 WebDAW / 拆解台）**
 
-- 调查与计划：`docs/transcribe-web-platform-plan.md`。WebDAW 原本只管理 `work/<song>/` 练习库；自动扒谱 产物在
-  `projects*/<song>/`（`Song.dawproject`、`audio/`、`midi/`、`scores/`、`analysis/`、`serum/`、`report.md`），
-  此前只能在文件系统里看。
-- 后端 `src/drumscribe/ui/transcribe_api.py`（挂到 `ui/server.py` 的 FastAPI 应用）：
-  - `GET /api/transcribe/guide`（机器可读工作流/字段说明）、`GET /api/transcribe/config`；
-  - `GET /api/transcribe/projects` 项目摘要（BPM/调/小节/四轨音符数/active 修改数/review 数/边击/audit flags）；
-  - `GET /api/transcribe/projects/{pid}` 详情（tempo/sections/audio 列表+每轨“是什么、听什么”说明/音符统计/
-    slides/cross-stick/audit/active/sample_rate_check/文件链接）；
-  - `GET /api/transcribe/projects/{pid}/review?part=&kind=&severity=`（复核队列过滤）；
-    `GET .../analysis/{name}`（白名单 JSON/MD）；`GET .../file/{kind}/{name}`（audio/midi/scores/serum/report/
-    dawproject/analysis；仅白名单文件名 + 目录内校验，防路径穿越）；
-  - `POST /api/transcribe/jobs`（本地音频/MVSEP 文件夹路径 + 选项）、`POST /api/transcribe/upload?filename=`
-    （原始音频字节，≤400 MB）；任务单并发子进程 `python -m drumscribe.transcribe`，流式日志写入
-    `<out>/_transcribe_run.log`，解析 `[n/7]` 阶段和 tqdm 百分比，持久化 `<root>/_transcribe_jobs.json`，`GET
-    /api/transcribe/jobs[/{id}]` 查看状态/日志；受现有 `_RemoteReadOnly`/`--read-only` 写保护约束，写接口
-    在只读模式被拒绝。
-- 前端：`ui/static/core/transcribe.js` + `#transcribe` 面板 + 曲目库页「自动扒谱 拆解台」按钮 + `#transcribe[/<pid>]`
-  路由（`core/app.js`、`core/library.js`、`index.html`、`style.css`）：项目卡片列表、概览、音轨（12 条
-  `<audio>` 试听+下载、MIDI/乐谱/Serum 链接、slides/边击/子轨修正统计）、待复核（声部/类型/优先级筛选，
-  348 行点击从对应分轨时间点试听）、分析数据 JSON 查看、运行/任务（本地路径/上传表单 + 任务队列进度日志）。
-  Headless Edge（CDP）实测：列表 17 张卡片、详情 5 个标签页、音轨 12 个播放器、复核 348 行、分析 JSON
-  加载、表单渲染，控制台 0 个 JS 错误（`work/experiments/transcribe_list.png`、`transcribe_detail.png`）。
-- Agent CLI：`scripts/transcribe_agent.py`（纯标准库）：`list / show / review / analysis / download / run / jobs /
-  job`，默认 `http://127.0.0.1:8765`（`--server` 或 `DRUMSCRIBE_UI_URL`）；对运行中的 viewer 实测
-  list/show/review/download/校验失败返回均正常。
-- 测试：`tests/test_transcribe_platform.py` 7 项（guide/config、列表/详情、review 过滤、analysis/文件/路径穿越、
-  job 校验与上传、子进程任务 runner 日志/阶段/失败、任务列表持久化）；`tests/frontend/transcribe.test.cjs` 2 项。
-- 环境变量：`DRUMSCRIBE_PROJECTS`（工程根目录列表，`;` 分隔）、`DRUMSCRIBE_PROJECTS`（新任务输出目录）。
-  注意：启动 viewer 时若默认曲库（`~/.config/drumscribe/config.json` 指向 `library/`）里有未完成的库处理
-  任务，`ui/jobs.py` 会继续执行它们；仅测试 自动扒谱 平台时建议 `--library <临时空目录>` 启动。
+- 2026-12-17 起产品统一为 `drumscribe.ui` 工作台：同一套界面完成项目浏览/创建/导入/重命名/删除、DAWproject 播放、
+  编排时间轴、钢琴卷帘与检查器编辑、复核标记、交付产物、分析视图、任务日志与 Agent API；应用代码位于
+  `src/drumscribe/ui/` 与 `src/drumscribe/workbench/`，旧的 `ui/transcribe_api.py`、`ui/static/core/*`、
+  `scripts/transcribe_agent.py`、旧 viewer 与曲目库数据全部删除。
+- 原拆解台的功能已迁移并扩展为：REST `/api/projects*`、`/api/jobs*`、`/api/guide` 与 `/openapi.json`；
+  Python 客户端 `WorkbenchClient` 与 `python -m drumscribe.workbench` CLI；前端项目生命周期操作、编辑叠加层 `edits.json`、
+  局部/完整渲染、复核决定、文件白名单/只读保护、上传/导入限额与任务取消子进程树。
+- 详细模块、界面交互、数据模型、接口与安全语义见 [workbench.md](workbench.md) 与 [README.md](../README.md)；
+  本文此前的旧平台实现细节已不再维护。
 
 **5. 限制**
 
@@ -1970,6 +1954,5 @@ Star-mine bass F1 **.741**（P .742 / R .740）、GO-MY-WAY **.747**（P .723 / 
   原始 ADTOF + 漏检补全在那里没有任何 snare 命中可贴标（需另做基于 snare 子轨 click 峰的边击新增，当前
   原型精度不足未采用）；收紧 decay ≤ −26 dB 后其它参考曲与中文曲不再误报，但更短促的边击若 decay 较慢
   会被漏掉；shenyuan 剩下 2 个边击无法用参考谱核对。
-- WebDAW 的 自动扒谱 任务按钮依赖本机 `sys.executable` 里可运行 `drumscribe.transcribe`（torch/MVSEP/FluidSynth/
-  MuseScore）；轻量 `export_server.py` 无 torch 的部署只能浏览已有工程，提交任务会失败并在日志显示原因；
-  任务单并发（同一时间只跑一首歌），没有取消/重启端点的界面。
+- 当前统一工作台的已知限制（复核仅记录、鼓谱重建跳过、Serum/audit/report 不重建、非均匀 Warps 不还原、
+  浏览器内存解码等）见 [README.md](../README.md) 与 [workbench.md](workbench.md)。

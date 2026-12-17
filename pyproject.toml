@@ -1,7 +1,7 @@
 [project]
 name = "drumscribe"
 version = "0.1.0"
-description = "Automatic drum transcription: audio -> MIDI / drum score"
+description = "Audio-to-DAW transcription workbench: audio -> DAWproject / MIDI / scores / previews"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -26,6 +26,7 @@ dependencies = [
 # the development tools (src/drumscribe/dev/: benchmark, evaluation against reference scores) and experiments/;
 # the program itself does not need them: uv sync --extra dev (pip install -e ".[dev]")
 dev = ["mir-eval>=0.8.2"]
+# optional accuracy extras for complete transcription (vocal/pitch extraction) and resampling
 transcribe = [
     "soxr>=0.5",
     "swift-f0>=0.3.0",
