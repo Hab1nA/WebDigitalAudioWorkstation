@@ -9,8 +9,10 @@ and the `.dawproject` archive through `/api/projects/{id}/render`.
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import time
+from urllib.parse import quote
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -149,7 +151,7 @@ GUIDE = {
     "state_model": {
         "canonical": "the .dawproject archive; edits are stored in edits.json as a revisioned overlay and applied on read",
         "revision": "integer; increments on every track/note edit; render records the revision it rebuilt",
-        "needs_render": "true when revision > render_state.revision; call POST /render to rebuild derived files",
+        "needs_render": "true when revision > render_state.revision or the last render was partial; call POST /render (default targets, or an explicit full target list) to rebuild derived files",
         "stale": "artifacts that are behind the current revision or could not be rebuilt",
     },
     "pipeline_options": PIPELINE_OPTIONS,
@@ -198,7 +200,7 @@ GUIDE = {
         {"method": "GET", "path": "/api/projects/{project_id}/artifacts", "description": "recursive listing of project files with kind/size/url"},
         {"method": "GET", "path": "/api/projects/{project_id}/file/{rel}", "description": "download a project file (artifact, audio, report, logs, meta)"},
         {"method": "POST", "path": "/api/projects/{project_id}/retranscribe", "body": "RetranscribeRequest (optional)",
-         "description": "re-run the full transcription pipeline from the recorded source audio"},
+         "description": "re-run the full transcription pipeline from the recorded source audio; replaces generated outputs, manual edits (edits.json) and review decisions"},
         {"method": "GET", "path": "/api/jobs", "description": "all transcription jobs"},
         {"method": "GET", "path": "/api/jobs/{job_id}", "description": "job status, progress, error, log_tail, log_url"},
         {"method": "GET", "path": "/api/jobs/{job_id}/log", "description": "full job log (text/plain)"},
@@ -430,11 +432,19 @@ def project_artifacts(project_id: str):
 
 
 @app.get("/api/projects/{project_id}/file/{rel:path}")
-def project_file(project_id: str, rel: str):
+def project_file(project_id: str, rel: str, inline: bool = False):
     try:
         p = _store().sidecar_file(project_id, rel)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc) from exc
+    if inline:
+        ext = p.suffix.lower()
+        media = {"md": "text/markdown; charset=utf-8", "txt": "text/plain; charset=utf-8",
+                 "json": "application/json; charset=utf-8", "pdf": "application/pdf",
+                 "musicxml": "application/vnd.recordare.musicxml+xml"}.get(ext.lstrip("."))
+        media = media or mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        headers = {"Content-Disposition": f"inline; filename*=UTF-8''{quote(p.name)}"}
+        return FileResponse(p, media_type=media, headers=headers)
     return FileResponse(p, filename=p.name)
 
 

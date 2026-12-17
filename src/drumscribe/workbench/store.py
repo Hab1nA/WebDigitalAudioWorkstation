@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -158,11 +159,14 @@ class JobManager:
         self._loaded = False
         self._started = False
         self._stopping = False
+        self.read_only = os.environ.get("DRUMSCRIBE_READ_ONLY") == "1"
 
     def _file(self) -> Path:
         return self.root / "_jobs.json"
 
     def _save(self) -> None:
+        if self.read_only:
+            return
         self.root.mkdir(parents=True, exist_ok=True)
         _atomic_json(self._file(), self._jobs)
 
@@ -181,6 +185,8 @@ class JobManager:
 
     def start(self) -> None:
         self.load()
+        if self.read_only:
+            return
         with self._lock:
             if self._started:
                 return
@@ -426,7 +432,9 @@ class ProjectStore(EditMixin):
     def __init__(self, root: Path | None = None):
         self.root = Path(root or os.environ.get("DRUMSCRIBE_PROJECTS")
                          or (core_paths.CHECKOUT / "projects")).expanduser().resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.read_only = os.environ.get("DRUMSCRIBE_READ_ONLY") == "1"
+        if not self.read_only:
+            self.root.mkdir(parents=True, exist_ok=True)
         self.jobs = JobManager(self.root)
         self._cache: dict[tuple[str, int, int], dict] = {}
         self._lock = threading.RLock()
@@ -513,8 +521,13 @@ class ProjectStore(EditMixin):
 
     def _apply_edits(self, project_id: str, model: dict, edits: dict) -> dict:
         model = copy.deepcopy(model)
-        _role_names = {"drums": "drums", "bass": "bass", "lead vocal": "vocal", "vocal": "vocal",
-                       "vocals": "vocal", "chords": "chords"}
+        _role_names = {
+            "drums": "drums", "drum": "drums", "drum kit": "drums", "鼓": "drums",
+            "bass": "bass", "贝斯": "bass", "bass guitar": "bass",
+            "lead vocal": "vocal", "lead vocals": "vocal", "vocal": "vocal", "vocals": "vocal",
+            "人声": "vocal", "主唱": "vocal",
+            "chords": "chords", "chord": "chords", "piano": "chords", "keys": "chords", "和弦": "chords",
+        }
         for tr in model.get("tracks") or []:
             tid = tr.get("id")
             if tr.get("kind") == "notes":
@@ -524,6 +537,8 @@ class ProjectStore(EditMixin):
                 for key in ("name", "volume", "pan", "mute", "color"):
                     if key in ov:
                         tr[key] = ov[key]
+                if tr.get("kind") == "notes" and ov.get("role") in ("drums", "bass", "vocal", "chords"):
+                    tr["role"] = ov["role"]
             if tid in (edits.get("notes") or {}):
                 notes = copy.deepcopy(edits["notes"][tid])
                 tr["notes"] = notes
@@ -549,9 +564,13 @@ class ProjectStore(EditMixin):
         rendered_rev = int(rs.get("revision") or 0)
         model["revision"] = rev
         model["edited"] = bool(edits.get("tracks") or edits.get("notes"))
-        model["needs_render"] = bool(model["edited"] and rev > rendered_rev)
+        partial = bool(rs.get("partial"))
+        model["needs_render"] = bool(model["edited"] and (rev > rendered_rev or partial))
         model["render_state"] = rs
-        model["stale"] = (rs.get("stale") or []) if rev <= rendered_rev else ["dawproject", "preview", "midi", "musicxml", "pdf"]
+        if rev <= rendered_rev or (partial and rs.get("stale")):
+            model["stale"] = list(rs.get("stale") or [])
+        else:
+            model["stale"] = ["dawproject", "preview", "midi", "musicxml", "pdf"]
         return model
 
     def load(self, project_id: str, *, fresh: bool = False) -> dict:
@@ -749,7 +768,10 @@ class ProjectStore(EditMixin):
             if zf.getinfo(rel).file_size > 1024 * 1024 * 1024:
                 raise ValueError("audio entry too large")
             st = path.stat()
-            cache_dir = path.parent / ".cache" / "audio"
+            if self.read_only:
+                cache_dir = Path(tempfile.gettempdir()) / "drumscribe-readonly-cache" / project_id / "audio"
+            else:
+                cache_dir = path.parent / ".cache" / "audio"
             cache_dir.mkdir(parents=True, exist_ok=True)
             h = uuid.uuid5(uuid.NAMESPACE_URL, f"{path}:{st.st_mtime_ns}:{rel}").hex[:10]
             out = cache_dir / f"{h}_{Path(rel).name}"
@@ -879,7 +901,7 @@ class ProjectStore(EditMixin):
                 kind = "preview" if low.endswith("_preview.wav") else "audio"
             elif low.startswith(("mvsep/", "drumsep/")):
                 kind = "stem"
-            elif parts[-1] in ("original.flac", "original.wav"):
+            elif parts[-1].lower().startswith("original.") and p.suffix.lower() in AUDIO_EXT:
                 kind = "source"
             elif low.startswith("source."):
                 continue
@@ -889,9 +911,10 @@ class ProjectStore(EditMixin):
                 continue
             else:
                 kind = "file"
+            url = (f"/api/projects/{project_id}/dawproject" if kind == "dawproject"
+                   else f"/api/projects/{project_id}/file/{rel}")
             out.append({"kind": kind, "name": p.name, "path": rel, "size": p.stat().st_size,
-                        "mtime": p.stat().st_mtime,
-                        "url": f"/api/projects/{project_id}/file/{rel}"})
+                        "mtime": p.stat().st_mtime, "url": url})
         return out
 
     def sidecar_file(self, project_id: str, rel: str) -> Path:
@@ -901,7 +924,8 @@ class ProjectStore(EditMixin):
         if not rel or ".." in parts or parts[0] in (".cache",) or parts[0].startswith("_"):
             raise KeyError(rel)
         allowed_dirs = {"analysis", "midi", "scores", "serum", "audio", "mvsep", "drumsep", "logs"}
-        if parts[0] not in allowed_dirs and rel not in {"report.md", "job.log", "original.flac"}:
+        is_source = parts[-1].lower().startswith("original.") and Path(rel).suffix.lower() in AUDIO_EXT
+        if parts[0] not in allowed_dirs and rel not in {"report.md", "job.log"} and not is_source:
             raise KeyError(rel)
         p = (d / rel).resolve()
         if d.resolve() not in p.parents or not p.is_file():

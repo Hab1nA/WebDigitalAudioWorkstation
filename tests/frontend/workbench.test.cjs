@@ -54,5 +54,38 @@ test('barBeatInfo follows time signature and filterReviewItems combines filters'
   assert.equal(context.filterReviewItems(items, {}).length, 3);
   assert.deepEqual(context.filterReviewItems(items, { part: 'bass' }).map((x) => x.kind), ['weak-hit', 'model-absent']);
   assert.equal(context.filterReviewItems(items, { part: 'bass', severity: 'high' }).length, 1);
+  assert.equal(context.filterReviewItems([{ part: 'bass', decision: 'accepted' }, { part: 'bass', decision: 'open' }], { part: 'bass', decision: 'accepted' }).length, 1);
   assert.equal(context.filterReviewItems(null, {}).length, 0);
+});
+
+test('barBeatInfo handles a time-signature change at a bar boundary', () => {
+  const sigs = [{ beat: 0, numerator: 4, denominator: 4 }, { beat: 8, numerator: 3, denominator: 4 }];
+  const check = (beat, bar, beatInBar, bpb) => {
+    const info = context.barBeatInfo([], sigs, beat);
+    assert.equal(info.bar, bar);
+    assert.equal(info.beatInBar, beatInBar);
+    assert.equal(info.bpb, bpb);
+  };
+  check(0, 1, 1, 4);
+  check(8, 3, 1, 3);
+  check(9.2, 3, 2, 3);
+  check(11, 4, 1, 3);
+});
+
+test('snapBeat, midiNoteName and pianoRollRange are stable helpers', () => {
+  assert.equal(context.snapBeat(1.13, 0.25), 1.25);
+  assert.equal(context.snapBeat(-0.4, 0.25), 0);
+  assert.equal(context.snapBeat(1.2345, 0), 1.235);
+  assert.equal(context.midiNoteName(60), 'C4');
+  assert.equal(context.midiNoteName(38), 'D2');
+  const r = context.pianoRollRange([{ pitch: 36 }, { pitch: 48 }], 20);
+  assert.ok(r.lo <= 34 && r.hi >= 50);
+  assert.ok(r.hi - r.lo >= 19);
+  assert.ok(r.lo >= 0 && r.hi <= 127);
+  const clampR = context.pianoRollRange([{ pitch: 125 }], 24);
+  assert.equal(clampR.hi, 127);
+  const low = context.pianoRollRange([{ pitch: 1 }], 24);
+  assert.equal(low.lo, 0);
+  const empty = context.pianoRollRange([], 20);
+  assert.equal(empty.hi - empty.lo, 19);
 });

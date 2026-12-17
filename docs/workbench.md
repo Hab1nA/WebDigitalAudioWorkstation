@@ -15,8 +15,10 @@
   `audio/*_preview.wav` 并更新 ZIP 中的预览音频。
 - `src/drumscribe/ui/workbench_server.py` — FastAPI 应用：`/api/projects`、`/api/jobs`、`/api/guide`、Pydantic
   请求模型（驱动 `/openapi.json`）与只读保护。
-- `src/drumscribe/ui/static/workbench/` — 工作台前端（无构建步骤的 ES module）：项目列表、DAW 时间轴、
-  Web Audio 播放器、轨道编辑、文件产物、分析 JSON、复核队列、新建扒谱与导入。
+- `src/drumscribe/ui/static/workbench/` — 工作台前端（无构建步骤的 ES module）：项目浏览器、常驻走带条、
+  编排时间轴、钢琴卷帘与力度轨、检查器、复核、分类交付、分析文档视图、任务抽屉、新建扒谱与 API 对话框。
+  视觉方向为现代平板工作站：哑光石墨表面、1px 细线分区、单一铜色信号强调、暖白播放头、等宽数字读数；
+  交互与结构约定参考了 `ouestlabs/audio-ui`（MIT）的公开设计规则，但无第三方前端依赖。
 - `src/drumscribe/workbench/client.py` + `__main__.py` — Python 客户端与 CLI；`/api/guide` 给出机器可读能力清单。
 - `src/drumscribe/transcribe/` — 自动扒谱管线；输出直接写入 `projects/<id>/`。
 
@@ -33,8 +35,9 @@ python -m drumscribe.ui [--host 127.0.0.1] [--port 8768] [--projects FOLDER] [--
 
 安全边界：默认只监听本机；上传音频上限 512 MB，导入 DAWproject 上限 2 GB（并限制解压后总大小与单文件大小，拒绝空轨道/
 无法解析的 XML）；`/file/{rel}` 仅允许分析、MIDI、乐谱、Serum、音频、分轨、日志、报告等产物，不暴露 `meta.json`、
-`edits.json`、原始上传文件或 `.dawproject`（工程文件走 `/dawproject`）；`/audio/{path}` 只提供 ZIP 内 `audio/`
-下音频扩展名的条目。
+`edits.json` 或 `.dawproject`（工程文件走 `/dawproject`）；`/audio/{path}` 只提供 ZIP 内 `audio/`
+下音频扩展名的条目。`/file/{rel}?inline=1` 以 `inline` 方式返回 PDF/Markdown/JSON 供「打开」预览，默认仍为附件下载。
+`--read-only` 下任务队列不写 `_jobs.json`、不启动 worker，音频/波形缓存写入系统临时目录而非项目目录。
 
 ## 项目模型
 
@@ -73,18 +76,29 @@ python -m drumscribe.ui [--host 127.0.0.1] [--port 8768] [--projects FOLDER] [--
 - `GET /api/projects/{id}/audio/{audio_path}` 按需从 `.dawproject` ZIP 解出音频到 `.cache/audio/` 并返回（支持
   HEAD/Range、正确 MIME 类型）；`/peaks/{audio_path}?columns=N` 计算 min/max 波形 peaks 并缓存（sndfile 失败的
   格式回退 librosa）。
-- 前端用 Web Audio：每个可听通道一个 `GainNode -> StereoPanner -> master`；播放从当前位置给每个 clip
-  调度 `AudioBufferSource`，使用 tempo 积分（hold 与 linear 均正确）和 clip 的 `Warps` 计算开始时间与音频偏移；
-  单个音频文件加载失败只跳过该 clip 并提示，不会中断整曲播放；支持 mute、solo、音量、监听分组（参考 Mix / 分轨 /
-  扒谱 MIDI / 全部）、定位、整曲循环。
-- 限制：浏览器把音频完整解码进内存（默认只加载「参考 Mix」1 条；切到分轨/MIDI 才会继续加载对应文件）；clip 的
-  非均匀 `Warps` 变速暂不通过 playbackRate 还原。
+- 前端用 Web Audio：每个可听通道一个 `GainNode -> StereoPanner -> master`，master 经 `AnalyserNode` 驱动主电平表；
+  播放从当前位置给每个 clip 调度 `AudioBufferSource`，使用 tempo 积分（hold 与 linear 均正确）和 clip 的 `Warps`
+  计算开始时间、音频偏移与播放长度；单个音频文件加载失败只跳过该 clip 并提示，不会中断整曲播放。
+- 监听来源为三选一：`原曲`（参考 Mix）、`分轨`（其余音频轨）、`MIDI`（扒谱 MIDI 轨，使用预览音频或内置合成器），
+  避免分轨与预览叠播；轨道 `M` 直接写入工程静音状态（单一真源），`S` 为会话独奏。主音量滑杆控制 master。
+- 编排默认按 MIDI 轨在前、音频轨在后排列，同名声部共用颜色；打开项目时按窗口宽度自动适应全曲（手动缩放后不再自动
+  改变，可点「适应窗口」重置）。播放头定位读取 CSS 变量 `--head-w`，即使时间轴在隐藏视图期间重渲染也保持对齐。
+- 限制：浏览器把音频完整解码进内存（监听切换时只加载当前可听轨道的文件）；clip 的非均匀 `Warps` 变速暂不通过
+  playbackRate 还原。
 
 ## 轨道 / MIDI 编辑与重渲染
 
 编辑以项目为单位保存在 `projects/<id>/edits.json`（单调递增 `revision`），字节级原始 `.dawproject` 作为基线；
 任何修改后 `needs_render=true`，调用 `POST /api/projects/{id}/render` 将编辑写入派生文件并记录
-`render_state.json`。
+`render_state.json`。默认 `targets` 为空时重建全部默认目标（`dawproject, preview, midi, musicxml, pdf`）；
+显式只传部分 `targets`（或空列表）时仅重建所选目标，未请求的默认目标列入 `stale`，`render_state.partial=true`
+且保持之前的完整渲染修订号，因此 `needs_render` 仍为 true，直到一次覆盖全部默认目标的渲染完成。
+界面中：点击轨道头选中轨道，在右侧检查器修改名称/颜色/音量（dB）/声像（L/C/R），
+`M` 写入工程静音；选中 MIDI 轨后在底部钢琴卷帘中点击选音符、双击空白添加、拖动移动（吸附网格）、拖动右缘改时值、
+拖动底部力度条改力度、方向键微调、Delete 删除；所选音符也可在检查器精确修改起始/时值/音高/力度。
+MIDI 轨改名时 `render` 会同步重命名对应的 `<Track> (preview)` 轨并在编辑叠加层保留 `role`，重新加载后预览关联与
+声部角色不丢失。顶部撤销/重做按钮与 `Ctrl+Z` / `Ctrl+Shift+Z`（或 `Ctrl+Y`）基于编辑历史栈恢复修改前的轨道属性或
+整轨音符（最多 60 步，切换项目时清空）；撤销/重做通过同一 REST 编辑接口写入并递增修订号。
 
 | 接口 | 请求体 | 说明 |
 |---|---|---|
@@ -111,6 +125,9 @@ python -m drumscribe.ui [--host 127.0.0.1] [--port 8768] [--projects FOLDER] [--
   bars，当前跳过并标记 `scores/drums.musicxml` 为 stale（warning 明确提示）。
 - `serum` / `audit` / `report`：当前 render 不重建，返回 warnings 并标记 stale；Serum 音色在轨道编辑后可继续使用
   原 patch。
+- 安全边界：预览音频只允许写回项目内 `audio/` 相对路径；导入工程中带 `..`、绝对路径或非音频扩展名的 clip 路径在
+  render 时被忽略并标记 stale（`warnings` 提示），不会写出项目目录。外部导入的 `metadata.xml` 超过 1 MiB 会被忽略。
+  并发编辑（追加/修改/删除音符、复核标记）在存储锁内完成读改写，不会丢失更新。
 
 任务队列把每次 `drumscribe.transcribe` 运行写入 `_staging/<job_id>/`，成功后才清空旧输出并合并到项目目录；失败/
 取消不会留下半成品或污染已有工程。取消任务会终止整个子进程树（Windows `taskkill /T /F`；POSIX 进程组 SIGTERM）。
@@ -122,7 +139,7 @@ python -m drumscribe.ui [--host 127.0.0.1] [--port 8768] [--projects FOLDER] [--
 | `GET /api/health`、`/api/guide`、`/openapi.json`、`/docs` | 健康检查（含 `projects_root`/`read_only`）、机器可读指南、OpenAPI |
 | `GET /api/projects` / `POST /api/projects` / `/upload` / `/import` | 项目列表 / 本地路径扒谱 / 原始音频上传 / DAWproject 导入 |
 | `GET /api/projects/{id}`、`/tracks`、`/dawproject`、`/audio/{path}`、`/peaks/{path}` | 模型、轨道、工程下载、音频与波形 |
-| `GET /api/projects/{id}/analysis[/name]`、`/artifacts`、`/file/{rel}` | 分析 JSON/Markdown（Markdown 以 `text/markdown` 返回）、递归文件产物、文件下载 |
+| `GET /api/projects/{id}/analysis[/name]`、`/artifacts`、`/file/{rel}` | 分析 JSON/Markdown（Markdown 以 `text/markdown` 返回）、递归文件产物（`.dawproject` 产物的 `url` 指向 `/dawproject`，原始音频 `original.*` 可经 `/file` 下载）、文件下载 |
 | `GET /api/projects/{id}/review`、`POST .../review/decisions` | 复核队列（带 id/decision/project_time_s）与决定保存 |
 | `PATCH .../tracks/{tid}`、`PUT/POST/PATCH/DELETE .../tracks/{tid}/notes...`、`POST .../render` | 编辑与重渲染 |
 | `POST /api/projects/{id}/retranscribe` | 重新运行完整扒谱（支持与创建相同的 `options`） |
@@ -143,7 +160,11 @@ python -m drumscribe.ui [--host 127.0.0.1] [--port 8768] [--projects FOLDER] [--
   edit→render 回读 DAWproject/MIDI/preview）、复核决定、选项校验与 CLI 参数映射、任务队列（成功/失败/日志/持久化、
   取消杀子进程树、staging 原子提交）、REST API（guide/import/analysis/artifacts/review/编辑/render/上传校验/
   malformed XML 400/只读 403）。
-- `tests/frontend/workbench.test.cjs`：hold/linear tempo 积分与反算、拍号/小节、复核过滤、音频扩展名等纯函数。
-- 浏览器端到端（无头 Edge CDP）：打开项目、时间轴/采样/播放 Mix 与 MIDI 预览、滚动层级与 marker/小节号
-  不重叠、分析 Markdown 与文件产物标签页、复核中文本地化/接受决定/点击行列定位播放、编辑标签页改音量+改音符+加音符+
-  点击「重新渲染」完成并清除 `needs_render`、1024px 分析双栏可见、0 JS 错误。
+- `tests/frontend/workbench.test.cjs`：hold/linear tempo 积分与反算、多拍号变化下的小节/拍计算、复核过滤、
+  `snapBeat`、`midiNoteName`、`pianoRollRange`。
+- 浏览器端到端（无头 Edge CDP + 临时项目副本）：项目浏览器、模态/API/任务抽屉、1440px 编排适配与播放头对齐、
+  原曲与 MIDI 监听播放、空格/L 快捷键、钢琴卷帘点击选中/检查器改音高/双击添加/Delete 删除/拖拽移动、
+  检查器音量 dB/声像/改名保留鼓组角色/颜色/静音、音频轨片段面板、复核中文本地化/核对标记落盘/候选位置对齐/行点击跳转播放、
+  并发追加音符与复核标记不丢失、预览路径穿越被拒绝、角色别名改名保留、部分渲染保持待渲染状态、
+  交付分类与共享试听器/产物 URL 200、分析摘要与 Markdown/JSON 渲染、在非编排视图渲染后返回播放头仍可见且对齐、
+  1024px 编排与分析双栏、390px 无页面横向溢出、0 JS 错误。

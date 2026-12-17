@@ -40,6 +40,19 @@ ROLE_ALIASES = {"lead_vocal": "vocal", "vocals": "vocal", "vocal": "vocal",
                 "drums": "drums", "bass": "bass", "chords": "chords"}
 
 
+def _safe_asset_rel(arc: str | None) -> str | None:
+    """Only relative audio/ paths inside the project are valid preview sidecars."""
+    s = str(arc or "").replace("\\", "/").strip()
+    if not s or s.startswith("/") or (len(s) > 1 and s[1] == ":"):
+        return None
+    parts = s.split("/")
+    if len(parts) < 2 or any(p in ("", ".", "..") for p in parts) or parts[0].lower() != "audio":
+        return None
+    if not s.lower().endswith((".wav", ".flac", ".mp3", ".ogg", ".opus", ".aiff", ".aif")):
+        return None
+    return s
+
+
 def role_for_track(track: dict) -> str | None:
     if track.get("kind") != "notes":
         return None
@@ -115,6 +128,8 @@ def _patch_xml(root: ET.Element, model: dict, edits: dict, preview_updates: dict
             if tr.get("id"):
                 track_els[tr.get("id")] = tr
     track_overrides = edits.get("tracks") or {}
+    preview_by_note = {tr["preview_for"]: tr["id"] for tr in model.get("tracks") or []
+                       if tr.get("kind") == "audio" and tr.get("is_preview") and tr.get("preview_for")}
     for tr in model.get("tracks") or []:
         tid = tr["id"]
         el = track_els.get(tid)
@@ -122,7 +137,12 @@ def _patch_xml(root: ET.Element, model: dict, edits: dict, preview_updates: dict
             continue
         ov = track_overrides.get(tid) or {}
         if "name" in ov:
-            el.set("name", str(ov["name"]))
+            new_name = str(ov["name"])
+            el.set("name", new_name)
+            pv_id = preview_by_note.get(tid)
+            pv_el = track_els.get(pv_id) if pv_id else None
+            if pv_el is not None:
+                pv_el.set("name", f"{new_name} (preview)")
         if "color" in ov and ov["color"] is not None:
             el.set("color", str(ov["color"]))
         ch = _child(el, "Channel")
@@ -286,7 +306,7 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
     if "preview" in targets or "midi" in targets or "musicxml" in targets or "pdf" in targets:
         for tr in note_tracks:
             role = role_for_track(tr)
-            nm = role if role else re.sub(r"[^a-z0-9_]+", "_", str(tr.get("name") or tr["id"]).lower()).strip("_") or tr["id"]
+            nm = role if role else re.sub(r"[^a-z0-9_]+", "_", str(tr.get("name") or tr["id"]).lower()).strip("_") or "track"
             spec = ROLES.get(role, {"title": tr["name"], "midi": f"{nm}.mid", "preview_midi": f"{nm}_preview.mid",
                                      "preview_audio": f"{nm}_preview.wav", "score": f"{nm}.musicxml",
                                      "program": 0, "channel": 0, "tab": False, "clef": "treble",
@@ -350,11 +370,20 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
                         data = rendered.read_bytes()
                         import soundfile as sf
                         info = sf.info(str(rendered))
-                        arc = str(clip.get("audio") or f"audio/{spec['preview_audio']}").replace("\\", "/")
+                        arc = _safe_asset_rel(clip.get("audio") or f"audio/{spec['preview_audio']}")
+                        if arc is None:
+                            warnings.append(f"{tr['name']}: unsafe preview audio path ignored")
+                            stale.append(f"preview:{nm}")
+                            continue
+                        root = project_dir.resolve()
+                        sidecar = (root / arc).resolve()
+                        if root not in sidecar.parents:
+                            warnings.append(f"{tr['name']}: preview audio path escapes project ignored")
+                            stale.append(f"preview:{nm}")
+                            continue
                         replace[arc] = data
                         preview_updates[arc] = {"duration": float(info.duration), "channels": int(info.channels),
                                                 "sample_rate": int(info.samplerate)}
-                        sidecar = project_dir / arc
                         sidecar.parent.mkdir(parents=True, exist_ok=True)
                         wt = sidecar.with_name(sidecar.name + ".tmp")
                         wt.write_bytes(data)
@@ -418,6 +447,10 @@ def rebuild(project_dir: Path, dawproject: Path, model: dict, edits: dict,
         # without dawproject target preview WAV bytes stay only in sidecars; report stale archive
         warnings.append("preview audio was rebuilt but the .dawproject archive was not patched")
         stale.append(dawproject.name)
+    for target in DEFAULT_TARGETS:
+        if target not in targets:
+            stale.append(target)
+    stale = list(dict.fromkeys(stale))
     return {"rebuilt": rebuilt, "warnings": warnings, "stale": stale, "targets": targets}
 
 

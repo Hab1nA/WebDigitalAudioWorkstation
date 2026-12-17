@@ -3,253 +3,461 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>drumscribe 工作台</title>
+  <title>drumscribe</title>
   <link rel="stylesheet" href="/static/workbench.css">
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="#/" id="brand-home" title="返回项目列表" aria-label="返回项目列表">
-    <span class="logo" aria-hidden="true">♪</span>
+<svg class="icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h4v16H7zM14 4h4v16h-4z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-skip-back" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M19 5 9 12l10 7z"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m6 7-7-7 7-7"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 21V9m0 0 4 4m-4-4-4 4M4 5h16"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4ZM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M8 12h8"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+</svg>
+
+<header class="appbar">
+  <a class="brand" href="#/" id="brand-home" title="返回项目列表" aria-label="drumscribe 项目列表">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 20 20"><path d="M4 12V8M7 16V4M10 13V7M13 17V3M16 12V8"/></svg>
+    </span>
     <span class="brand-name">drumscribe</span>
-    <span class="brand-sub">工作台</span>
   </a>
-  <nav class="crumbs" aria-label="当前位置">
-    <button class="crumb-btn" id="home-btn" type="button">项目</button>
-    <span id="crumb-sep" class="crumb-sep" hidden>/</span>
-    <span id="crumb-title" class="crumb-title"></span>
-  </nav>
-  <div class="top-right">
-    <span class="pill" id="root-pill"></span>
-    <span class="pill accent" id="engine-pill">Web Audio</span>
+
+  <div id="project-bar" class="project-bar" hidden>
+    <span class="appbar-divider" aria-hidden="true"></span>
+    <div class="proj-id">
+      <button class="icon-btn" id="back-btn" type="button" title="返回项目列表" aria-label="返回项目列表">
+        <svg class="icon"><use href="#i-arrow-left"/></svg>
+      </button>
+      <div class="proj-name-wrap">
+        <span id="project-title" class="proj-title">—</span>
+        <span id="project-artist" class="proj-artist"></span>
+      </div>
+    </div>
+    <nav class="view-tabs" role="tablist" aria-label="项目视图">
+      <button class="view-tab active" role="tab" type="button" data-view="arrange" aria-selected="true" aria-controls="arrange-view">编排</button>
+      <button class="view-tab" role="tab" type="button" data-view="review" aria-selected="false" aria-controls="review-view">复核<span class="tab-count" id="review-count" hidden></span></button>
+      <button class="view-tab" role="tab" type="button" data-view="deliver" aria-selected="false" aria-controls="deliver-view">交付</button>
+      <button class="view-tab" role="tab" type="button" data-view="analysis" aria-selected="false" aria-controls="analysis-view">分析</button>
+    </nav>
+    <div class="appbar-spacer"></div>
+    <div class="project-actions">
+      <button class="icon-btn" id="undo-btn" type="button" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled>
+        <svg class="icon"><use href="#i-undo"/></svg>
+      </button>
+      <button class="icon-btn" id="redo-btn" type="button" title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled>
+        <svg class="icon"><use href="#i-redo"/></svg>
+      </button>
+      <span class="save-state" id="save-state" hidden></span>
+      <button class="btn ghost" id="download-dawproject" type="button" title="下载 .dawproject">
+        <svg class="icon"><use href="#i-download"/></svg><span>导出工程</span>
+      </button>
+      <button class="btn primary" id="render-btn" type="button" title="把修改写入 DAWproject、MIDI、乐谱和预览音频">
+        <svg class="icon"><use href="#i-refresh"/></svg><span id="render-btn-label">渲染</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="appbar-spacer" id="home-spacer"></div>
+  <div class="appbar-right">
+    <button class="btn ghost" id="api-btn" type="button" title="Agent API">API</button>
+    <button class="btn ghost" id="jobs-btn" type="button" aria-haspopup="dialog" aria-controls="jobs-drawer" title="后台任务">
+      <svg class="icon"><use href="#i-activity"/></svg><span>任务</span><span class="count-badge" id="jobs-badge" hidden></span>
+    </button>
   </div>
 </header>
 
 <main>
-  <section id="home-view">
-    <div class="hero">
+  <section id="home-view" class="home-view">
+    <div class="home-head">
       <div>
-        <h1>把音频变成可播放、可检查的 DAWproject</h1>
-        <p class="muted">上传歌曲自动扒谱，或导入已有的 <code>.dawproject</code>。所有轨道、音符、速度、片段都直接来自工程文件；分析数据、复核队列与分轨自动挂到同一个项目上。</p>
+        <h1>项目</h1>
+        <p class="home-sub" id="project-summary"></p>
       </div>
-      <div class="hero-stats" id="hero-stats"></div>
+      <div class="home-actions">
+        <button class="btn" id="import-btn" type="button">
+          <svg class="icon"><use href="#i-upload"/></svg><span>导入 .dawproject</span>
+        </button>
+        <input type="file" id="import-file" accept=".dawproject" hidden>
+        <button class="btn primary" id="new-project-btn" type="button">
+          <svg class="icon"><use href="#i-plus"/></svg><span>新建扒谱</span>
+        </button>
+      </div>
     </div>
-
-    <div class="home-layout">
-      <section class="panel">
-        <div class="panel-head">
-          <h2>项目</h2>
-          <span class="muted small" id="project-count"></span>
-        </div>
-        <div id="project-list" class="project-grid"></div>
-      </section>
-
-      <aside class="side-stack">
-        <section class="panel">
-          <div class="panel-head"><h2>新建自动扒谱</h2></div>
-          <form id="transcribe-form" class="stack">
-            <label class="field">
-              <span>上传音频文件</span>
-              <input type="file" id="audio-file" accept="audio/*,.flac,.wav,.mp3,.m4a,.ogg,.opus">
-            </label>
-            <label class="field">
-              <span>或者本机路径（文件/分轨文件夹）</span>
-              <input type="text" id="audio-path" placeholder="C:\Music\song.flac">
-            </label>
-            <label class="field">
-              <span>标题（可选）</span>
-              <input type="text" id="audio-title" placeholder="默认取文件名">
-            </label>
-            <details class="opts">
-              <summary>扒谱选项</summary>
-              <div class="opt-grid">
-                <label><input type="checkbox" data-opt="drums" checked> 鼓</label>
-                <label><input type="checkbox" data-opt="bass" checked> 贝斯</label>
-                <label><input type="checkbox" data-opt="vocals" checked> 人声</label>
-                <label><input type="checkbox" data-opt="chords" checked> 和弦</label>
-                <label><input type="checkbox" data-opt="serum" checked> Serum 音色</label>
-                <label><input type="checkbox" data-opt="active" checked> 主动评估修正</label>
-                <label><input type="checkbox" data-opt="pdf" checked> PDF 乐谱</label>
-                <label><input type="checkbox" data-opt="sections" checked> 段落</label>
-                <label><input type="checkbox" data-opt="game" checked> GAME 人声模型</label>
-                <label><input type="checkbox" data-opt="mvsep_drumsep" checked> MVSEP DrumSep</label>
-                <label><input type="checkbox" data-opt="btc" checked> BTC 和弦模型</label>
-                <label><input type="checkbox" data-opt="reuse_game"> 复用已有 GAME 结果</label>
-              </div>
-              <div class="opt-grid adv">
-                <label>起始小节 <input type="number" id="opt-start-bar" value="5" min="1" max="64"></label>
-                <label>采样率 <input type="number" id="opt-sample-rate" value="44100" min="0" max="192000" step="1000"></label>
-              </div>
-            </details>
-            <button type="submit" class="btn primary" id="transcribe-submit">开始扒谱</button>
-            <div class="form-msg" id="transcribe-msg"></div>
-          </form>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head"><h2>导入 DAWproject</h2></div>
-          <div class="stack">
-            <label class="field">
-              <span>选择 <code>.dawproject</code> 文件</span>
-              <input type="file" id="import-file" accept=".dawproject">
-            </label>
-            <button type="button" class="btn" id="import-submit">导入并打开</button>
-            <div class="form-msg" id="import-msg"></div>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head"><h2>后台任务</h2><button class="btn tiny" id="refresh-jobs" type="button">刷新</button></div>
-          <div id="job-list" class="job-list"></div>
-        </section>
-      </aside>
+    <div class="project-browser" id="project-browser">
+      <div class="project-browser-head" aria-hidden="true">
+        <span>名称</span><span>时长</span><span>速度</span><span>轨道</span><span>音符</span><span>状态</span><span></span>
+      </div>
+      <div id="project-list" class="project-list"></div>
+    </div>
+    <div id="home-empty" class="empty-state" hidden>
+      <p>还没有项目</p>
+      <span>上传音频开始自动扒谱，或导入已有的 .dawproject</span>
     </div>
   </section>
 
-  <section id="project-view" hidden>
-    <div class="project-header">
-      <div class="project-title-wrap">
-        <button class="btn ghost" id="back-btn" type="button">← 项目</button>
-        <div>
-          <h1 id="project-title">—</h1>
-          <div class="project-meta" id="project-meta"></div>
+  <section id="project-view" class="project-view" hidden>
+    <div class="transport" role="region" aria-label="播放控制">
+      <div class="transport-controls">
+        <button class="icon-btn" id="skip-start-btn" type="button" title="回到开头" aria-label="回到开头">
+          <svg class="icon solid"><use href="#i-skip-back"/></svg>
+        </button>
+        <button class="play-btn" id="play-btn" type="button" title="播放 / 暂停 (Space)" aria-label="播放">
+          <svg class="icon solid"><use href="#i-play"/></svg>
+        </button>
+        <button class="icon-btn" id="stop-btn" type="button" title="停止" aria-label="停止">
+          <svg class="icon solid"><use href="#i-stop"/></svg>
+        </button>
+        <button class="icon-btn toggle-btn" id="loop-btn" type="button" title="循环播放 (L)" aria-label="循环播放" aria-pressed="false">
+          <svg class="icon"><use href="#i-repeat"/></svg>
+        </button>
+      </div>
+      <div class="position-lcd" title="小节 . 拍 / 播放时间">
+        <span id="position-bar" class="position-bar">001.1</span>
+        <span class="position-divider"></span>
+        <span id="position-time" class="position-time">00:00.0</span>
+      </div>
+      <div class="transport-meta">
+        <span class="meta-pair"><span class="meta-k">速度</span><span id="meta-tempo" class="meta-v">—</span></span>
+        <span class="meta-pair"><span class="meta-k">拍号</span><span id="meta-meter" class="meta-v">—</span></span>
+      </div>
+      <div class="transport-spacer"></div>
+      <div class="monitor-group">
+        <span class="control-label">监听</span>
+        <div class="segmented" id="group-btns" role="group" aria-label="监听内容">
+          <button type="button" data-group="mix" aria-pressed="false" title="仅播放参考混音">原曲</button>
+          <button type="button" data-group="stems" aria-pressed="false" title="播放分离后的音频分轨">分轨</button>
+          <button type="button" data-group="midi" aria-pressed="false" title="播放扒谱 MIDI 与预览音频">MIDI</button>
         </div>
       </div>
-      <div class="project-actions">
-        <button class="btn accent" id="render-btn" type="button" title="把当前轨道/音符修改写入 .dawproject、MIDI、乐谱和预览音频">重新渲染</button>
-        <a class="btn" id="download-dawproject" href="#" download>下载 DAWproject</a>
-        <button class="btn" id="retranscribe-btn" type="button" title="使用原始音频重新运行自动扒谱">重新扒谱</button>
-      </div>
+      <label class="volume-control" title="主输出音量">
+        <svg class="icon"><use href="#i-volume"/></svg>
+        <input type="range" id="master-vol" min="0" max="1" step="0.01" value="0.9" aria-label="主输出音量">
+        <span class="master-meter" aria-hidden="true"><i id="master-meter-bar"></i></span>
+      </label>
+      <label class="zoom-control" title="时间轴缩放">
+        <span class="control-label">缩放</span>
+        <input type="range" id="zoom" min="2" max="32" step="0.25" value="8" aria-label="时间轴缩放">
+        <button class="icon-btn small" id="zoom-fit" type="button" title="适应窗口宽度" aria-label="适应窗口宽度">
+          <svg class="icon"><use href="#i-fit"/></svg>
+        </button>
+      </label>
     </div>
 
-    <div class="project-tabs" role="tablist" aria-label="项目视图">
-      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="workspace">工作台</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="edit">轨道编辑</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="files">文件产物</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="analysis">分析数据</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="review">复核队列 <span class="badge" id="review-badge" hidden></span></button>
-    </div>
-
-    <section id="workspace-view" role="tabpanel">
-      <div class="transport">
-        <button class="btn primary round" id="play-btn" type="button" aria-label="播放" title="播放 / 暂停">▶</button>
-        <button class="btn round" id="stop-btn" type="button" aria-label="停止" title="停止">■</button>
-        <div class="time-display"><span id="time-main">00:00.0</span><span id="time-sub" class="muted">小节 1 · 拍 1</span></div>
-        <input type="range" id="scrub" class="scrub" min="0" max="1" step="0.01" value="0" aria-label="播放位置">
-        <label class="check"><input type="checkbox" id="loop-check"> 循环</label>
-        <label class="zoom">缩放 <input type="range" id="zoom" min="3" max="28" step="1" value="8" aria-label="时间轴缩放"></label>
-      </div>
-      <div class="monitor-bar">
-        <span class="monitor-label">监听：</span>
-        <div class="monitor-btns" id="group-btns" role="group" aria-label="监听分组">
-          <button class="btn tiny" type="button" data-group="mix">参考 Mix</button>
-          <button class="btn tiny" type="button" data-group="stems">分轨</button>
-          <button class="btn tiny" type="button" data-group="midi">扒谱 MIDI</button>
-          <button class="btn tiny" type="button" data-group="all">全部</button>
-        </div>
-        <span class="muted small" id="play-status" role="status"></span>
-        <span class="workspace-hint muted small" id="workspace-hint"></span>
-      </div>
-      <div class="timeline-wrap" id="timeline-wrap">
-        <div class="timeline-inner" id="timeline-inner">
-          <div class="ruler-row">
-            <div class="ruler-corner">轨道</div>
-            <div class="ruler" id="ruler"></div>
+    <section id="arrange-view" class="view-panel arrange-view" role="tabpanel" aria-label="编排">
+      <div class="arrange-main">
+        <div class="timeline-wrap" id="timeline-wrap">
+          <div class="timeline-inner" id="timeline-inner">
+            <div class="ruler-row">
+              <div class="ruler-corner"><span>轨道</span><span class="ruler-count" id="track-count-label"></span></div>
+              <div class="ruler" id="ruler"></div>
+            </div>
+            <div id="track-rows" class="track-rows"></div>
+            <div id="playhead" class="playhead" hidden></div>
           </div>
-          <div id="track-rows" class="track-rows"></div>
-          <div id="playhead" class="playhead" hidden></div>
         </div>
+
+        <section class="editor-dock" id="editor-dock" aria-label="编辑器">
+          <div class="dock-head">
+            <div class="dock-title-group">
+              <span class="dock-title" id="editor-title">音符编辑器</span>
+              <select id="editor-track-select" class="compact-select" aria-label="选择轨道"></select>
+              <span class="dock-meta" id="editor-meta"></span>
+            </div>
+            <div class="dock-tools" id="midi-tools">
+              <label class="tool-field">网格
+                <select id="snap-select">
+                  <option value="1">1/4</option>
+                  <option value="0.5">1/8</option>
+                  <option value="0.25" selected>1/16</option>
+                  <option value="0.125">1/32</option>
+                </select>
+              </label>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button class="icon-btn small" id="pr-zoom-out" type="button" title="缩小钢琴卷帘" aria-label="缩小钢琴卷帘">
+                <svg class="icon"><use href="#i-minus"/></svg>
+              </button>
+              <button class="icon-btn small" id="pr-zoom-in" type="button" title="放大钢琴卷帘" aria-label="放大钢琴卷帘">
+                <svg class="icon"><use href="#i-plus"/></svg>
+              </button>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button class="icon-btn small danger" id="note-delete-btn" type="button" title="删除选中音符 (Delete)" aria-label="删除选中音符" disabled>
+                <svg class="icon"><use href="#i-trash"/></svg>
+              </button>
+            </div>
+            <button class="icon-btn small" id="dock-toggle" type="button" title="收起编辑器" aria-label="收起编辑器" aria-expanded="true">
+              <svg class="icon"><use href="#i-chevron-down"/></svg>
+            </button>
+          </div>
+          <div class="dock-body" id="dock-body">
+            <div class="piano-roll" id="piano-roll"></div>
+            <div class="audio-clip-panel" id="audio-clip-panel" hidden></div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="inspector" id="inspector" aria-label="检查器">
+        <div class="inspector-head">检查器</div>
+        <section class="insp-section" id="insp-track">
+          <div class="insp-title-row">
+            <span class="insp-title">轨道</span>
+            <span class="insp-type" id="insp-track-type"></span>
+          </div>
+          <div class="insp-track-name">
+            <span class="color-dot" id="insp-color-dot"></span>
+            <input type="text" id="insp-name" maxlength="200" aria-label="轨道名称" autocomplete="off">
+          </div>
+          <div class="insp-sub" id="insp-track-sub"></div>
+          <div class="fader-row">
+            <label for="insp-volume">音量</label>
+            <input type="range" id="insp-volume" min="-60" max="6" step="0.1" aria-label="轨道音量 (dB)">
+            <span class="num-box" id="insp-volume-val">0.0 dB</span>
+          </div>
+          <div class="fader-row">
+            <label for="insp-pan">声像</label>
+            <input type="range" id="insp-pan" min="-50" max="50" step="1" aria-label="轨道声像">
+            <span class="num-box" id="insp-pan-val">C</span>
+          </div>
+          <div class="color-row">
+            <span>颜色</span>
+            <div id="color-swatches" class="swatches" role="group" aria-label="轨道颜色"></div>
+          </div>
+        </section>
+
+        <section class="insp-section" id="insp-note" hidden>
+          <div class="insp-title-row">
+            <span class="insp-title">音符</span>
+            <button class="icon-btn tiny" id="insp-note-delete" type="button" title="删除音符 (Delete)" aria-label="删除音符">
+              <svg class="icon"><use href="#i-trash"/></svg>
+            </button>
+          </div>
+          <div class="note-grid">
+            <label>起始拍<input type="number" id="note-time" step="0.0625" min="0" inputmode="decimal"></label>
+            <label>时值拍<input type="number" id="note-duration" step="0.0625" min="0.015625" inputmode="decimal"></label>
+            <label>音高<input type="number" id="note-pitch" min="0" max="127" step="1" inputmode="numeric"></label>
+            <label>力度<input type="number" id="note-velocity" min="0" max="127" step="1" inputmode="numeric"></label>
+          </div>
+          <div class="note-foot"><span id="note-pitch-name" class="note-pitch-name"></span><span id="note-pos-name" class="note-pitch-name"></span></div>
+        </section>
+
+        <section class="insp-section" id="insp-project">
+          <div class="insp-title-row">
+            <span class="insp-title">工程</span>
+            <span class="insp-type" id="insp-render-state"></span>
+          </div>
+          <dl class="proj-facts">
+            <div><dt>时长</dt><dd id="fact-duration">—</dd></div>
+            <div><dt>小节</dt><dd id="fact-bars">—</dd></div>
+            <div><dt>轨道</dt><dd id="fact-tracks">—</dd></div>
+            <div><dt>音符</dt><dd id="fact-notes">—</dd></div>
+            <div><dt>修订</dt><dd id="fact-revision">—</dd></div>
+            <div><dt>来源</dt><dd id="fact-source">—</dd></div>
+          </dl>
+          <div class="insp-render-info" id="insp-render-info" hidden></div>
+          <button class="btn subtle danger-text" id="retranscribe-btn" type="button">重新扒谱…</button>
+        </section>
+      </aside>
+    </section>
+
+    <section id="review-view" class="view-panel" role="tabpanel" aria-label="复核" hidden>
+      <div class="view-head">
+        <div class="view-heading">
+          <h2>复核</h2>
+          <p class="view-sub" id="review-summary"></p>
+        </div>
+        <div class="filter-row">
+          <select id="review-part" aria-label="按声部筛选"><option value="">全部声部</option></select>
+          <select id="review-kind" aria-label="按类型筛选"><option value="">全部类型</option></select>
+          <select id="review-severity" aria-label="按严重程度筛选">
+            <option value="">全部严重度</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-panel">
+        <table class="review-table">
+          <thead><tr><th>声部</th><th>类型</th><th>位置</th><th>当前</th><th>候选</th><th>原因</th><th>严重度</th><th>复核标记</th></tr></thead>
+          <tbody id="review-body"></tbody>
+        </table>
       </div>
     </section>
 
-    <section id="edit-view" role="tabpanel" hidden>
-      <div class="edit-layout">
-        <aside class="panel">
-          <div class="panel-head"><h2>轨道参数</h2></div>
-          <div class="stack">
-            <label class="field"><span>MIDI 轨道</span><select id="edit-track" aria-label="选择要编辑的 MIDI 轨道"></select></label>
-            <label class="field"><span>名称</span><input type="text" id="edit-name" maxlength="200"></label>
-            <div class="edit-row">
-              <label class="field"><span>音量</span><input type="number" id="edit-volume" min="0" max="2" step="0.05"></label>
-              <label class="field"><span>声像</span><input type="number" id="edit-pan" min="0" max="1" step="0.05"></label>
-            </div>
-            <label class="check"><input type="checkbox" id="edit-mute"> 静音</label>
-            <button class="btn" id="edit-track-save" type="button">保存轨道参数</button>
-            <div class="form-msg" id="edit-track-msg"></div>
+    <section id="deliver-view" class="view-panel" role="tabpanel" aria-label="交付" hidden>
+      <div class="view-head">
+        <div class="view-heading"><h2>交付</h2><p class="view-sub" id="deliver-summary"></p></div>
+      </div>
+      <div class="deliver-layout">
+        <aside class="category-list" id="deliver-cats" aria-label="文件分类"></aside>
+        <section class="file-panel">
+          <div class="file-panel-head">
+            <h3 id="deliver-cat-title">—</h3>
+            <span class="view-sub" id="deliver-cat-meta"></span>
           </div>
-        </aside>
-        <section class="panel">
-          <div class="panel-head">
-            <h2>MIDI 音符 <span class="muted small" id="edit-note-count"></span></h2>
-            <span class="muted small">修改后可点上方「重新渲染」生成 MIDI / 乐谱 / 预览音频 / DAWproject</span>
-          </div>
-          <div class="edit-note-layout">
-            <div class="table-wrap edit-notes-wrap">
-              <table class="review-table edit-notes-table">
-                <thead><tr><th>#</th><th>拍点</th><th>时值</th><th>音高</th><th>力度</th><th></th></tr></thead>
-                <tbody id="edit-note-rows"></tbody>
-              </table>
-            </div>
-            <div class="note-form">
-              <h3 id="note-form-title">添加音符</h3>
-              <div class="edit-row">
-                <label class="field"><span>拍点</span><input type="number" id="note-time" step="0.0625" min="0"></label>
-                <label class="field"><span>时值（拍）</span><input type="number" id="note-duration" step="0.0625" min="0.015625" value="0.5"></label>
-              </div>
-              <div class="edit-row">
-                <label class="field"><span>音高 (MIDI)</span><input type="number" id="note-pitch" min="0" max="127" step="1" value="60"></label>
-                <label class="field"><span>力度 0–127</span><input type="number" id="note-velocity" min="0" max="127" step="1" value="90"></label>
-              </div>
-              <div class="edit-row">
-                <label class="field"><span>通道</span><input type="number" id="note-channel" min="0" max="15" step="1" value="0"></label>
-              </div>
-              <div class="edit-buttons">
-                <button class="btn primary" id="note-save" type="button">添加音符</button>
-                <button class="btn" id="note-delete" type="button" disabled>删除选中</button>
-                <button class="btn" id="note-clear" type="button">取消选中</button>
-              </div>
-              <div class="form-msg" id="note-msg"></div>
-            </div>
+          <div id="files-list" class="files-list"></div>
+          <div id="deliver-player" class="deliver-player" hidden>
+            <span id="deliver-player-name"></span>
+            <audio id="deliver-audio" controls preload="metadata"></audio>
           </div>
         </section>
       </div>
     </section>
 
-    <section id="files-view" role="tabpanel" hidden>
-      <div class="panel">
-        <div class="panel-head"><h2>文件产物</h2><span class="muted small" id="files-count"></span></div>
-        <div id="files-list" class="files-list"></div>
+    <section id="analysis-view" class="view-panel" role="tabpanel" aria-label="分析" hidden>
+      <div class="view-head">
+        <div class="view-heading"><h2>分析</h2><p class="view-sub" id="analysis-summary"></p></div>
       </div>
-    </section>
-
-    <section id="analysis-view" role="tabpanel" hidden>
+      <div class="fact-strip" id="analysis-facts"></div>
       <div class="analysis-layout">
-        <aside class="panel analysis-files"><div class="panel-head"><h2>分析文件</h2></div><div id="analysis-list" class="list"></div></aside>
-        <div class="panel analysis-body"><div class="panel-head"><h2 id="analysis-name">—</h2><span class="muted small" id="analysis-desc"></span></div><pre id="analysis-text" class="code"></pre></div>
-      </div>
-    </section>
-
-    <section id="review-view" role="tabpanel" hidden>
-      <div class="panel">
-        <div class="panel-head">
-          <h2>复核队列</h2>
-          <div class="filters">
-            <select id="review-part" aria-label="按声部筛选"><option value="">全部声部</option></select>
-            <select id="review-kind" aria-label="按类型筛选"><option value="">全部类型</option></select>
-            <select id="review-severity" aria-label="按严重程度筛选"><option value="">全部严重度</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select>
-            <span class="muted small" id="review-summary"></span>
+        <aside class="analysis-files" id="analysis-list" aria-label="分析文件"></aside>
+        <section class="analysis-body">
+          <div class="analysis-body-head">
+            <h3 id="analysis-name">—</h3>
+            <span id="analysis-desc" class="view-sub"></span>
           </div>
-        </div>
-        <p class="muted small">点击任意行可回到工作台定位并试听；接受/拒绝会保存为复核决定，不会自动改动音符。</p>
-        <div class="table-wrap">
-          <table class="review-table">
-            <thead><tr><th>声部</th><th>类型</th><th>小节/拍</th><th>时间</th><th>当前</th><th>候选</th><th>原因</th><th>严重度</th><th>处理</th></tr></thead>
-            <tbody id="review-body"></tbody>
-          </table>
-        </div>
+          <div id="analysis-text" class="doc-view"></div>
+        </section>
       </div>
     </section>
   </section>
 </main>
+
+<footer class="statusbar">
+  <span id="status-left" role="status" aria-live="polite"></span>
+  <span id="status-hints"></span>
+  <span id="engine-status" class="engine-status"></span>
+</footer>
+
+<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+<aside id="jobs-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="jobs-drawer-title" hidden>
+  <div class="drawer-head">
+    <h2 id="jobs-drawer-title">任务</h2>
+    <button class="icon-btn" id="jobs-close" type="button" aria-label="关闭任务面板">
+      <svg class="icon"><use href="#i-x"/></svg>
+    </button>
+  </div>
+  <div id="job-list" class="job-list"></div>
+</aside>
+
+<dialog id="new-project-dialog" class="modal">
+  <div class="modal-head">
+    <h2>新建扒谱</h2>
+    <button class="icon-btn" id="np-close" type="button" aria-label="关闭">
+      <svg class="icon"><use href="#i-x"/></svg>
+    </button>
+  </div>
+  <form id="transcribe-form" class="modal-body" novalidate>
+    <div class="source-tabs" role="tablist" aria-label="音频来源">
+      <button type="button" class="source-tab active" role="tab" data-source="upload" aria-selected="true">上传音频</button>
+      <button type="button" class="source-tab" role="tab" data-source="path" aria-selected="false">本机路径</button>
+    </div>
+    <div id="source-upload">
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="audio-file" class="sr-only" accept="audio/*,.flac,.wav,.mp3,.m4a,.ogg,.opus">
+        <svg class="icon"><use href="#i-upload"/></svg>
+        <span id="dropzone-label">拖入音频文件，或点击选择</span>
+        <small>FLAC · WAV · MP3 · M4A · OGG · OPUS</small>
+      </label>
+    </div>
+    <div id="source-path" hidden>
+      <label class="field">
+        <span>音频文件或分轨文件夹</span>
+        <input type="text" id="audio-path" placeholder="C:\Music\song.flac" autocomplete="off">
+      </label>
+    </div>
+    <div class="field-grid">
+      <label class="field"><span>标题</span><input type="text" id="audio-title" placeholder="默认使用文件名" autocomplete="off"></label>
+      <label class="field"><span>艺人</span><input type="text" id="audio-artist" placeholder="可选" autocomplete="off"></label>
+    </div>
+    <fieldset class="field-group">
+      <legend>扒谱声部</legend>
+      <div class="check-pills">
+        <label><input type="checkbox" data-opt="drums" checked><span>鼓</span></label>
+        <label><input type="checkbox" data-opt="bass" checked><span>贝斯</span></label>
+        <label><input type="checkbox" data-opt="vocals" checked><span>人声</span></label>
+        <label><input type="checkbox" data-opt="chords" checked><span>和弦</span></label>
+      </div>
+    </fieldset>
+    <fieldset class="field-group">
+      <legend>生成</legend>
+      <div class="check-row">
+        <label title="生成并嵌入 Serum 2 音色"><input type="checkbox" data-opt="serum" checked> Serum 音色</label>
+        <label title="用 MuseScore 导出 PDF 乐谱"><input type="checkbox" data-opt="pdf" checked> PDF 乐谱</label>
+        <label title="运行主动评估层，检查并校正扒谱结果"><input type="checkbox" data-opt="active" checked> 主动校正</label>
+      </div>
+    </fieldset>
+    <details class="advanced-details">
+      <summary>高级设置</summary>
+      <div class="advanced-grid">
+        <label title="检测并写入段落标记"><input type="checkbox" data-opt="sections" checked> 段落标记</label>
+        <label title="使用 GAME 模型提取人声旋律"><input type="checkbox" data-opt="game" checked> GAME 人声模型</label>
+        <label title="使用 MVSEP DrumSep 细分鼓组音色"><input type="checkbox" data-opt="mvsep_drumsep" checked> MVSEP 鼓组细分</label>
+        <label title="使用 BTC 模型辅助和弦识别"><input type="checkbox" data-opt="btc" checked> BTC 和弦识别</label>
+        <label title="复用项目中已有的 GAME 输出，跳过人声模型推理"><input type="checkbox" data-opt="reuse_game"> 复用已有 GAME 结果</label>
+        <label class="num-field" title="歌曲从第几小节开始（默认第 5 小节）">起始小节 <input type="number" id="opt-start-bar" value="5" min="1" max="64"></label>
+        <label class="num-field" title="输出工程采样率（默认 44100 Hz）">采样率 <input type="number" id="opt-sample-rate" value="44100" min="0" max="192000" step="1000"></label>
+      </div>
+    </details>
+    <div class="form-msg" id="transcribe-msg" role="alert"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="np-cancel">取消</button>
+      <button type="submit" class="btn primary" id="transcribe-submit">开始扒谱</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog" class="modal small-modal">
+  <div class="modal-head">
+    <h2 id="confirm-title">确认</h2>
+    <button class="icon-btn" id="confirm-x" type="button" aria-label="关闭">
+      <svg class="icon"><use href="#i-x"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <p id="confirm-message" class="confirm-message"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="confirm-cancel">取消</button>
+      <button type="button" class="btn primary" id="confirm-ok">确认</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="api-dialog" class="modal small-modal">
+  <div class="modal-head">
+    <h2>Agent API</h2>
+    <button class="icon-btn" id="api-close" type="button" aria-label="关闭">
+      <svg class="icon"><use href="#i-x"/></svg>
+    </button>
+  </div>
+  <div class="modal-body api-body">
+    <p class="api-status" id="api-status"></p>
+    <div class="api-links">
+      <a href="/api/guide" target="_blank" rel="noopener">/api/guide</a>
+      <a href="/docs" target="_blank" rel="noopener">/docs</a>
+      <a href="/openapi.json" target="_blank" rel="noopener">/openapi.json</a>
+    </div>
+    <div class="field"><span>Python</span><pre class="api-code" id="api-python"></pre></div>
+    <div class="field"><span>CLI</span><pre class="api-code" id="api-cli"></pre></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="api-copy">复制示例</button>
+    </div>
+  </div>
+</dialog>
+
 <div id="toast" class="toast" hidden role="status"></div>
 <script type="module" src="/static/workbench.js"></script>
 </body>

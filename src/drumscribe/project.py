@@ -253,7 +253,8 @@ def parse_dawproject(path: Path, *, project_id: str | None = None) -> dict:
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         project_xml = z.read("project.xml")
-        meta_xml = z.read("metadata.xml") if "metadata.xml" in names else b""
+        meta_info = z.getinfo("metadata.xml") if "metadata.xml" in names else None
+        meta_xml = z.read("metadata.xml") if (meta_info is not None and meta_info.file_size <= 1024 * 1024) else b""
         root = ET.fromstring(project_xml)
         meta = ET.fromstring(meta_xml) if meta_xml else None
         title = ""

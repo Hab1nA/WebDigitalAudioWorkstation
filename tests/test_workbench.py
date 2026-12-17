@@ -119,6 +119,16 @@ def make_dawproject(path: Path, *, wav: Path, with_sidecar: bool = False) -> Pat
     return path
 
 
+def rewrite_dawproject_xml(src: Path, dst: Path, transform) -> Path:
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "project.xml":
+                data = transform(data.decode("utf-8")).encode("utf-8")
+            zout.writestr(item, data)
+    return dst
+
+
 class ProjectParserTest(unittest.TestCase):
     def test_parse_tracks_clips_notes_and_preview_link(self):
         with tempfile.TemporaryDirectory() as d:
@@ -227,6 +237,14 @@ class ProjectStoreTest(unittest.TestCase):
         self.assertEqual(paths["analysis/audit.json"]["kind"], "analysis")
         self.assertNotIn("meta.json", paths)
         self.assertTrue(self.store.sidecar_file(pid, "report.md").exists())
+        # artifact URLs resolve for the archive and original audio, including non-flac sources
+        self.assertTrue(paths["Song.dawproject"]["url"].endswith(f"/api/projects/{pid}/dawproject"))
+        self.assertEqual(paths["Song.dawproject"]["kind"], "dawproject")
+        (sd / "original.wav").write_bytes(b"RIFF0000")
+        paths2 = {a["path"]: a for a in self.store.artifacts(pid)}
+        self.assertEqual(paths2["original.wav"]["kind"], "source")
+        self.assertTrue(self.store.sidecar_file(pid, "original.wav").exists())
+
 
     def test_rejects_traversal_and_bad_archives(self):
         self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
@@ -318,7 +336,11 @@ class ProjectStoreTest(unittest.TestCase):
         old_xml = zf_old.read("project.xml")
         zf_old.close()
         out = self.store.render(pid, targets=["dawproject", "preview", "midi"])
-        self.assertFalse(out["project"]["needs_render"])
+        # a partial render must not mark the project as fully synced
+        self.assertTrue(out["project"]["needs_render"])
+        self.assertIn("musicxml", out["stale"])
+        self.assertIn("pdf", out["stale"])
+        self.assertNotIn("dawproject", out["stale"])
         self.assertIn("audio/bass_preview.wav", out["rebuilt"])
         self.assertIn("midi/bass.mid", out["rebuilt"])
         self.assertTrue(out["project"]["edited"])
@@ -329,9 +351,103 @@ class ProjectStoreTest(unittest.TestCase):
         with zipfile.ZipFile(old_zip) as zf:
             self.assertNotEqual(zf.read("audio/bass_preview.wav"), old_prev)
             self.assertNotEqual(zf.read("project.xml"), old_xml)
-        # re-render without edits is idempotent on model notes
-        out2 = self.store.render(pid, targets=["dawproject"])
+        # a full render clears needs_render and rebuilds the remaining targets
+        out2 = self.store.render(pid)
         self.assertFalse(out2["project"]["needs_render"])
+        self.assertIn("scores/bass.musicxml", out2["rebuilt"])
+        # empty target selection must not mark anything as synced
+        out3 = self.store.render(pid, targets=[])
+        self.assertEqual(out3["rebuilt"], [])
+        self.assertIn("dawproject", out3["stale"])
+        self.assertIn("midi", out3["stale"])
+
+    def test_render_rejects_unsafe_preview_paths_from_imported_archive(self):
+        from drumscribe.workbench import rebuild as rebuild_mod
+        bad = rewrite_dawproject_xml(
+            self.dp, self.root / "Bad.dawproject",
+            lambda xml: xml.replace("audio/bass_preview.wav", "../../escaped_preview.wav"))
+        model = self.store.import_dawproject("Bad.dawproject", bad.read_bytes())
+        pid = model["id"]
+
+        def fake_preview(_pm, pw, _dur, sample_rate=44100):
+            sf.write(str(pw), np.zeros(4410, dtype="float32"), int(sample_rate))
+            return pw
+
+        with mock.patch.object(rebuild_mod.preview_mod, "render", side_effect=fake_preview):
+            out = self.store.render(pid, targets=["preview"])
+        escaped = self.root / "escaped_preview.wav"
+        self.assertFalse(escaped.exists(), "render wrote preview audio outside the project directory")
+        self.assertFalse(any(".." in x or x.startswith("/") for x in out["rebuilt"]))
+        self.assertTrue(any("unsafe preview" in w or "escapes" in w for w in out["warnings"]))
+
+    def test_rename_alias_track_preserves_role(self):
+        alias = rewrite_dawproject_xml(
+            self.dp, self.root / "Alias.dawproject",
+            lambda xml: xml.replace('name="Bass (preview)"', 'name="Drum Kit (preview)"')
+                            .replace('name="Bass"', 'name="Drum Kit"'))
+        model = self.store.import_dawproject("Alias.dawproject", alias.read_bytes())
+        pid = model["id"]
+        bass = next(t for t in model["tracks"] if t["id"] == "tBass")
+        self.assertEqual(bass["role"], "drums")
+        res = self.store.update_track(pid, "tBass", {"name": "Renamed Kit"})
+        renamed = next(t for t in res["project"]["tracks"] if t["id"] == "tBass")
+        self.assertEqual(renamed["role"], "drums")
+        fresh = self.store.load(pid, fresh=True)
+        fresh_track = next(t for t in fresh["tracks"] if t["id"] == "tBass")
+        self.assertEqual(fresh_track["role"], "drums")
+
+    def test_concurrent_note_and_review_mutations_do_not_lose_updates(self):
+        from concurrent.futures import ThreadPoolExecutor
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        write_sidecar(self.store.root / pid)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(self.store.add_note, pid, "tBass", {"time": 8.0, "duration": 0.5, "pitch": 47})
+            f2 = pool.submit(self.store.add_note, pid, "tBass", {"time": 9.0, "duration": 0.5, "pitch": 48})
+            f1.result(timeout=20)
+            f2.result(timeout=20)
+        loaded = self.store.load(pid, fresh=True)
+        bass = next(t for t in loaded["tracks"] if t["id"] == "tBass")
+        self.assertEqual([n["pitch"] for n in bass["notes"]], [40, 43, 47, 48])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            g1 = pool.submit(self.store.review_decide, pid, [{"id": "r0", "decision": "accepted"}])
+            g2 = pool.submit(self.store.review_decide, pid, [{"id": "r1", "decision": "rejected"}])
+            g1.result(timeout=20)
+            g2.result(timeout=20)
+        decisions = {i["id"]: i["decision"] for i in self.store.review(pid)["items"]}
+        self.assertEqual(decisions, {"r0": "accepted", "r1": "rejected"})
+
+    def test_rename_midi_track_preserves_preview_link_and_role_after_render(self):
+        model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
+        pid = model["id"]
+        write_sidecar(self.store.root / pid)
+        model = self.store.update_track(pid, "tBass", {"name": "My Bass", "color": "#c17c8e"})["project"]
+        self.assertEqual(next(t for t in model["tracks"] if t["id"] == "tBass")["role"], "bass")
+        out = self.store.render(pid, targets=["dawproject", "preview", "midi"])
+        self.assertIn("audio/bass_preview.wav", out["rebuilt"])
+        self.assertIn("midi/bass.mid", out["rebuilt"])
+        fresh = parse_dawproject(self.store.root / pid / "Song.dawproject", project_id=pid)
+        bass = next(t for t in fresh["tracks"] if t["id"] == "tBass")
+        prev = next(t for t in fresh["tracks"] if t["id"] == "tPrev")
+        self.assertEqual(bass["name"], "My Bass")
+        self.assertEqual(prev["name"], "My Bass (preview)")
+        self.assertEqual(bass["preview_audio_track"], "tPrev")
+        self.assertTrue(prev["is_preview"])
+        self.assertEqual(prev["preview_for"], "tBass")
+        loaded = self.store.load(pid, fresh=True)
+        lb = next(t for t in loaded["tracks"] if t["id"] == "tBass")
+        lp = next(t for t in loaded["tracks"] if t["id"] == "tPrev")
+        self.assertEqual(lb["role"], "bass")
+        self.assertEqual(lb["preview_audio_track"], "tPrev")
+        self.assertTrue(lp["is_preview"])
+        self.assertEqual(lp["preview_for"], "tBass")
+        # a second rename after reload still preserves the role and preview link
+        self.store.update_track(pid, "tBass", {"name": "Bass Again"})
+        self.store.render(pid, targets=["dawproject"])
+        loaded2 = self.store.load(pid, fresh=True)
+        lb2 = next(t for t in loaded2["tracks"] if t["id"] == "tBass")
+        self.assertEqual(lb2["role"], "bass")
+        self.assertEqual(lb2["preview_audio_track"], "tPrev")
 
     def test_review_decisions_persist(self):
         model = self.store.import_dawproject("Song.dawproject", self.dp.read_bytes())
@@ -464,7 +580,7 @@ class WorkbenchApiTest(unittest.TestCase):
         self.assertEqual(len(peaks["peaks"]), 80)
         self.assertEqual(self.c.get("/api/projects/nope").status_code, 404)
         self.assertEqual(self.c.get("/index.html").status_code, 200)
-        self.assertIn("drumscribe 工作台", self.c.get("/").text)
+        self.assertIn("drumscribe", self.c.get("/").text)
 
     def test_edit_render_and_review_decision_api(self):
         r = self.c.post("/api/projects/import?filename=Song.dawproject", content=self.dp.read_bytes())
@@ -510,8 +626,15 @@ class WorkbenchApiTest(unittest.TestCase):
         r = self.c.post(f"/api/projects/{pid}/render", json={"targets": ["dawproject", "preview", "midi"]})
         self.assertEqual(r.status_code, 200, r.text)
         out = r.json()
+        self.assertTrue(out["project"]["needs_render"])
+        self.assertIn("Song.dawproject", out["rebuilt"])
+        self.assertIn("musicxml", out["stale"])
+        r = self.c.post(f"/api/projects/{pid}/render", json={})
+        self.assertEqual(r.status_code, 200, r.text)
+        out = r.json()
         self.assertFalse(out["project"]["needs_render"])
         self.assertIn("Song.dawproject", out["rebuilt"])
+        self.assertIn("scores/bass.musicxml", out["rebuilt"])
         # full project model after render still reflects the edits
         proj = self.c.get(f"/api/projects/{pid}").json()
         self.assertEqual(proj["revision"], 5)
@@ -527,6 +650,10 @@ class WorkbenchApiTest(unittest.TestCase):
         self.assertTrue(any(a["path"] == "midi/bass.mid" for a in files))
         self.assertTrue(any(a["path"] == "report.md" for a in files))
         self.assertEqual(self.c.get(f"/api/projects/{pid}/file/report.md").status_code, 200)
+        inline = self.c.get(f"/api/projects/{pid}/file/analysis/notes.md?inline=1")
+        self.assertEqual(inline.status_code, 200)
+        self.assertIn("text/markdown", inline.headers["content-type"])
+        self.assertIn("inline", inline.headers.get("content-disposition", ""))
         self.assertEqual(self.c.get(f"/api/projects/{pid}/file/meta.json").status_code, 404)
         self.assertEqual(self.c.get(f"/api/projects/{pid}/file/Song.dawproject").status_code, 404)
         # malformed archive rejected as 400, empty project rejected

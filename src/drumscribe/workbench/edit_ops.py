@@ -100,16 +100,25 @@ class EditMixin:
             if patch["color"] is not None and (not isinstance(patch["color"], str) or len(patch["color"]) > 32):
                 raise ValueError("track.color must be a short string or null")
             clean["color"] = patch["color"]
-        model = self.load(project_id)
-        if not any(t["id"] == track_id for t in model["tracks"]):
-            raise KeyError(track_id)
+        with self._lock:
+            model = self.load(project_id)
+            track_before = next((t for t in model["tracks"] if t["id"] == track_id), None)
+            if track_before is None:
+                raise KeyError(track_id)
+            if "name" in clean and track_before.get("kind") == "notes":
+                role = track_before.get("role")
+                if not role:
+                    from .rebuild import role_for_track
+                    role = role_for_track(track_before)
+                if role:
+                    clean["role"] = role
 
-        def mutate(e):
-            e.setdefault("tracks", {}).setdefault(track_id, {}).update(clean)
+            def mutate(e):
+                e.setdefault("tracks", {}).setdefault(track_id, {}).update(clean)
 
-        out = self._mutate_edits(project_id, mutate)
-        track = next(t for t in out["tracks"] if t["id"] == track_id)
-        return {"project": out, "track": track, "revision": out["revision"]}
+            out = self._mutate_edits(project_id, mutate)
+            track = next(t for t in out["tracks"] if t["id"] == track_id)
+            return {"project": out, "track": track, "revision": out["revision"]}
 
     def set_notes(self, project_id: str, track_id: str, notes: list) -> dict:
         if not isinstance(notes, list):
@@ -117,29 +126,31 @@ class EditMixin:
         if len(notes) > 5000:
             raise ValueError("too many notes (max 5000)")
         cleaned = self._sorted_notes([self._clean_note(n, i) for i, n in enumerate(notes)])
-        self._note_track(project_id, track_id)
+        with self._lock:
+            self._note_track(project_id, track_id)
 
-        def mutate(e):
-            e.setdefault("notes", {})[track_id] = cleaned
+            def mutate(e):
+                e.setdefault("notes", {})[track_id] = cleaned
 
-        out = self._mutate_edits(project_id, mutate)
-        track = next(t for t in out["tracks"] if t["id"] == track_id)
-        return {"project": out, "track": track, "revision": out["revision"]}
+            out = self._mutate_edits(project_id, mutate)
+            track = next(t for t in out["tracks"] if t["id"] == track_id)
+            return {"project": out, "track": track, "revision": out["revision"]}
 
     def add_note(self, project_id: str, track_id: str, note: dict) -> dict:
         clean = self._clean_note(note)
-        _model, tr = self._note_track(project_id, track_id)
-        current = [self._clean_note(n) for n in (tr.get("notes") or [])]
-        current.append(clean)
-        current = self._sorted_notes(current)
+        with self._lock:
+            _model, tr = self._note_track(project_id, track_id)
+            current = [self._clean_note(n) for n in (tr.get("notes") or [])]
+            current.append(clean)
+            current = self._sorted_notes(current)
 
-        def mutate(e):
-            e.setdefault("notes", {})[track_id] = current
+            def mutate(e):
+                e.setdefault("notes", {})[track_id] = current
 
-        out = self._mutate_edits(project_id, mutate)
-        track = next(t for t in out["tracks"] if t["id"] == track_id)
-        idx = next((i for i, n in enumerate(track["notes"]) if all(n.get(k) == clean[k] for k in clean)), len(track["notes"]) - 1)
-        return {"project": out, "track": track, "note": track["notes"][idx], "index": idx, "revision": out["revision"]}
+            out = self._mutate_edits(project_id, mutate)
+            track = next(t for t in out["tracks"] if t["id"] == track_id)
+            idx = next((i for i, n in enumerate(track["notes"]) if all(n.get(k) == clean[k] for k in clean)), len(track["notes"]) - 1)
+            return {"project": out, "track": track, "note": track["notes"][idx], "index": idx, "revision": out["revision"]}
 
     def update_note(self, project_id: str, track_id: str, index: int, patch: dict) -> dict:
         if not isinstance(patch, dict) or not patch:
@@ -147,39 +158,41 @@ class EditMixin:
         unknown = sorted(set(patch) - {"time", "duration", "pitch", "velocity", "channel"})
         if unknown:
             raise ValueError(f"unknown note field(s): {', '.join(unknown)}")
-        _model, tr = self._note_track(project_id, track_id)
-        notes = tr.get("notes") or []
-        if not (0 <= index < len(notes)):
-            raise KeyError(f"note index {index} out of range (0..{len(notes) - 1})")
-        merged = {k: notes[index][k] for k in ("time", "duration", "pitch", "velocity", "channel") if k in notes[index]}
-        merged.update(patch)
-        clean = self._clean_note(merged)
-        current = [self._clean_note(n) for i, n in enumerate(notes) if i != index]
-        current.append(clean)
-        current = self._sorted_notes(current)
+        with self._lock:
+            _model, tr = self._note_track(project_id, track_id)
+            notes = tr.get("notes") or []
+            if not (0 <= index < len(notes)):
+                raise KeyError(f"note index {index} out of range (0..{len(notes) - 1})")
+            merged = {k: notes[index][k] for k in ("time", "duration", "pitch", "velocity", "channel") if k in notes[index]}
+            merged.update(patch)
+            clean = self._clean_note(merged)
+            current = [self._clean_note(n) for i, n in enumerate(notes) if i != index]
+            current.append(clean)
+            current = self._sorted_notes(current)
 
-        def mutate(e):
-            e.setdefault("notes", {})[track_id] = current
+            def mutate(e):
+                e.setdefault("notes", {})[track_id] = current
 
-        out = self._mutate_edits(project_id, mutate)
-        track = next(t for t in out["tracks"] if t["id"] == track_id)
-        idx = next((i for i, n in enumerate(track["notes"]) if all(n.get(k) == clean[k] for k in clean)), len(track["notes"]) - 1)
-        return {"project": out, "track": track, "note": track["notes"][idx], "index": idx, "revision": out["revision"]}
+            out = self._mutate_edits(project_id, mutate)
+            track = next(t for t in out["tracks"] if t["id"] == track_id)
+            idx = next((i for i, n in enumerate(track["notes"]) if all(n.get(k) == clean[k] for k in clean)), len(track["notes"]) - 1)
+            return {"project": out, "track": track, "note": track["notes"][idx], "index": idx, "revision": out["revision"]}
 
     def delete_note(self, project_id: str, track_id: str, index: int) -> dict:
-        _model, tr = self._note_track(project_id, track_id)
-        notes = tr.get("notes") or []
-        if not (0 <= index < len(notes)):
-            raise KeyError(f"note index {index} out of range (0..{len(notes) - 1})")
-        deleted = notes[index]
-        current = self._sorted_notes([self._clean_note(n) for i, n in enumerate(notes) if i != index])
+        with self._lock:
+            _model, tr = self._note_track(project_id, track_id)
+            notes = tr.get("notes") or []
+            if not (0 <= index < len(notes)):
+                raise KeyError(f"note index {index} out of range (0..{len(notes) - 1})")
+            deleted = notes[index]
+            current = self._sorted_notes([self._clean_note(n) for i, n in enumerate(notes) if i != index])
 
-        def mutate(e):
-            e.setdefault("notes", {})[track_id] = current
+            def mutate(e):
+                e.setdefault("notes", {})[track_id] = current
 
-        out = self._mutate_edits(project_id, mutate)
-        track = next(t for t in out["tracks"] if t["id"] == track_id)
-        return {"project": out, "track": track, "deleted": deleted, "revision": out["revision"]}
+            out = self._mutate_edits(project_id, mutate)
+            track = next(t for t in out["tracks"] if t["id"] == track_id)
+            return {"project": out, "track": track, "deleted": deleted, "revision": out["revision"]}
 
     def render(self, project_id: str, targets: list[str] | None = None, track_ids: list[str] | None = None) -> dict:
         from . import rebuild as rebuild_mod
@@ -197,9 +210,13 @@ class EditMixin:
                 raise ValueError("targets must be an array of strings")
             if track_ids is not None and (not isinstance(track_ids, list) or not all(isinstance(x, str) for x in track_ids)):
                 raise ValueError("track_ids must be an array of strings")
+            prev_state = self._render_state(project_id)
             result = rebuild_mod.rebuild(self.project_dir(project_id), daw, model, edits,
                                          targets=targets, track_ids=track_ids)
-            state = {"revision": model["revision"], "rebuilt": result["rebuilt"], "warnings": result["warnings"],
+            complete = set(rebuild_mod.DEFAULT_TARGETS).issubset(set(result["targets"]))
+            state = {"revision": model["revision"] if complete else int(prev_state.get("revision") or 0),
+                     "partial": not complete,
+                     "rebuilt": result["rebuilt"], "warnings": result["warnings"],
                      "stale": result["stale"], "targets": result["targets"], "updated": time.time()}
             _atomic_json_local(self.project_dir(project_id) / "render_state.json", state)
         fresh = self.load(project_id, fresh=True)
@@ -255,31 +272,31 @@ class EditMixin:
 
         if not isinstance(decisions, list) or not decisions:
             raise ValueError("decisions must be a non-empty array")
-        data = _read_json(self.project_dir(project_id) / "analysis" / "review_queue.json", {}) or {}
-        items = data.get("items") or []
-        path = self.project_dir(project_id) / "analysis" / "review_decisions.json"
-        current = _read_json(path, {}) or {}
-        if not isinstance(current, dict):
-            current = {}
-        accepted = rejected = 0
-        for i, d in enumerate(decisions):
-            if not isinstance(d, dict):
-                raise ValueError(f"decisions[{i}] must be a JSON object")
-            rid = d.get("id")
-            decision = d.get("decision")
-            if not isinstance(rid, str) or not rid.startswith("r") or not rid[1:].isdigit():
-                raise ValueError(f"decisions[{i}].id must be like 'r0'")
-            idx = int(rid[1:])
-            if not (0 <= idx < len(items)):
-                raise KeyError(rid)
-            if decision not in ("accepted", "rejected", "open"):
-                raise ValueError(f"decisions[{i}].decision must be accepted|rejected|open")
-            current[rid] = {"decision": decision, "updated": time.time()}
-            if decision == "accepted":
-                accepted += 1
-            elif decision == "rejected":
-                rejected += 1
         with self._lock:
             self._check_editable(project_id)
+            data = _read_json(self.project_dir(project_id) / "analysis" / "review_queue.json", {}) or {}
+            items = data.get("items") or []
+            path = self.project_dir(project_id) / "analysis" / "review_decisions.json"
+            current = _read_json(path, {}) or {}
+            if not isinstance(current, dict):
+                current = {}
+            accepted = rejected = 0
+            for i, d in enumerate(decisions):
+                if not isinstance(d, dict):
+                    raise ValueError(f"decisions[{i}] must be a JSON object")
+                rid = d.get("id")
+                decision = d.get("decision")
+                if not isinstance(rid, str) or not rid.startswith("r") or not rid[1:].isdigit():
+                    raise ValueError(f"decisions[{i}].id must be like 'r0'")
+                idx = int(rid[1:])
+                if not (0 <= idx < len(items)):
+                    raise KeyError(rid)
+                if decision not in ("accepted", "rejected", "open"):
+                    raise ValueError(f"decisions[{i}].decision must be accepted|rejected|open")
+                current[rid] = {"decision": decision, "updated": time.time()}
+                if decision == "accepted":
+                    accepted += 1
+                elif decision == "rejected":
+                    rejected += 1
             _atomic_json_local(path, current)
         return {"accepted": accepted, "rejected": rejected, "decisions": current}
