@@ -10,12 +10,12 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from drumscribe.stage1 import transcribe as tr  # noqa: E402
+from drumscribe.transcribe import transcribe as tr  # noqa: E402
 from metrics import load_notes, match, frame_f1  # noqa: E402
 
 TRACKS = ROOT / "work/bench/tracks"
 BP = ROOT / ".venv-bp/Scripts/python.exe"
-SCRIPT = ROOT / "src/drumscribe/stage1/bp_notes.py"
+SCRIPT = ROOT / "src/drumscribe/transcribe/bp_notes.py"
 
 
 def run_bp(wav: Path, onset=0.5, frame=0.3, min_ms=127.7, melodia=True):

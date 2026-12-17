@@ -10,4 +10,4 @@ known MIDI. See `docs/transcription-quality.md` for the questions, numbers and c
 .venv/Scripts/python.exe experiments/transcription/evaluate.py
 ```
 
-Metric definitions are in `metrics.py`; preprocessing is `src/drumscribe/stage1/transcribe.py`.
+Metric definitions are in `metrics.py`; preprocessing is `src/drumscribe/transcribe/transcribe.py`.
