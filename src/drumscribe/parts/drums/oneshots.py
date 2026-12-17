@@ -595,7 +595,7 @@ def build_song_kit(song_dir: Path, method: str = KIT_METHOD[0], source: str = KI
     np.savez_compressed(out / "env.npz", **{s: e.astype(np.float32) for s, e in audio.env.items()})
     meta = {"version": KIT_VERSION, "method": method, "source": source, "labels": labels, "hat_bank": hat_meta,
             "edits_mtime": _edits_mtime(song_dir), "built": time.time(), "pre": PRE}
-    (out / "kit.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+    (out / "kit.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return meta
 
 
@@ -615,7 +615,7 @@ def load_song_kit(song_dir: Path) -> dict | None:
     p = kit_dir(song_dir) / "kit.json"
     if not p.exists():
         return None
-    meta = json.loads(p.read_text())
+    meta = json.loads(p.read_text(encoding="utf-8"))
     if meta.get("version") != KIT_VERSION:
         return None
     meta["stale"] = _edits_mtime(song_dir) > meta["edits_mtime"] + 1

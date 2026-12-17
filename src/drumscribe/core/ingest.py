@@ -108,10 +108,10 @@ def new_song(upload: Path, original_name: str) -> dict:
         sf.write(flac, y, sr, subtype="PCM_24")
         song = {"id": sid, "original_name": original_name, "created": time.time(), "duration": round(seconds, 3),
                 "source": {k: meta[k] for k in ("codec", "sample_rate", "channels", "format")}}
-        (tmp_dir / SONG_JSON).write_text(json.dumps(song, ensure_ascii=False, indent=1))
-        (tmp_dir / "title.txt").write_text(" ".join(stem.split())[:200] + "\n")
+        (tmp_dir / SONG_JSON).write_text(json.dumps(song, ensure_ascii=False, indent=1), encoding="utf-8")
+        (tmp_dir / "title.txt").write_text(" ".join(stem.split())[:200] + "\n", encoding="utf-8")
         # managed by the task queue from now on (steps.py): nothing done yet, drum transcription on
-        (tmp_dir / "steps.json").write_text(json.dumps({"settings": {"drums": True}, "steps": {}}))
+        (tmp_dir / "steps.json").write_text(json.dumps({"settings": {"drums": True}, "steps": {}}), encoding="utf-8")
         wav.unlink()
         tmp_dir.rename(song_dir)  # the song appears complete or not at all
     except BaseException:
@@ -123,6 +123,6 @@ def new_song(upload: Path, original_name: str) -> dict:
 def load_song_json(song_dir: Path) -> dict | None:
     p = song_dir / SONG_JSON
     try:
-        return json.loads(p.read_text()) if p.exists() else None
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
     except (OSError, ValueError):
         return None

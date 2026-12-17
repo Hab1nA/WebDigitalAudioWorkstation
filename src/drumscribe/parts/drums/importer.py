@@ -240,5 +240,5 @@ def import_file(src: Path, name: str, out: Path, grid_beats: list[float], detect
         res.marks.append({"t": round(float(beat_time(grid, np.array([q * a.ratio + a.offset]))[0]), 4), "name": text})
     Transcription("", hits).save(out / NOTES_JSON)
     (out / IMPORT_JSON).write_text(json.dumps({**asdict(res), "unmapped": {str(k): v for k, v in unmapped.items()}},
-                                              ensure_ascii=False, indent=1))
+                                              ensure_ascii=False, indent=1), encoding="utf-8")
     return res

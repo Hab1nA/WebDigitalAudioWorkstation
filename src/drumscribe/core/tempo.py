@@ -57,7 +57,7 @@ class TempoMap:
 
 
 def save_beats(path: Path, beats: list[float], downbeats: list[float]) -> None:
-    path.write_text(json.dumps({"beats": [round(b, 4) for b in beats], "downbeats": [round(d, 4) for d in downbeats]}))
+    path.write_text(json.dumps({"beats": [round(b, 4) for b in beats], "downbeats": [round(d, 4) for d in downbeats]}), encoding="utf-8")
 
 
 def load_beats(song_dir: Path, tr: Transcription | None = None) -> tuple[list[float], list[float]] | None:
@@ -65,13 +65,13 @@ def load_beats(song_dir: Path, tr: Transcription | None = None) -> tuple[list[fl
     (songs processed before beats.json existed)."""
     p = song_dir / BEATS_JSON
     if p.exists():
-        d = json.loads(p.read_text())
+        d = json.loads(p.read_text(encoding="utf-8"))
         return d["beats"], d["downbeats"]
     if tr is not None:
         return tr.beats, tr.downbeats
     trs = sorted(p for p in song_dir.glob("transcription.*.json") if not p.name.startswith("transcription.revised"))
     if trs:
-        d = json.loads(trs[0].read_text())
+        d = json.loads(trs[0].read_text(encoding="utf-8"))
         return d["beats"], d["downbeats"]
     return None
 

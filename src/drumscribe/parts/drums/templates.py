@@ -56,14 +56,14 @@ def auto_exemplars(tr: Transcription, coarse: str, n: int = AUTO_PER_CLASS) -> l
 def load_state(song_dir: Path, tr: Transcription) -> dict:
     p = state_path(song_dir)
     if p.exists():
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     state = {"templates": [{"name": c, "coarse": c, "exemplars": auto_exemplars(tr, c)} for c in INSTRUMENTS]}
     save_state(song_dir, state)
     return state
 
 
 def save_state(song_dir: Path, state: dict) -> None:
-    state_path(song_dir).write_text(json.dumps(state, ensure_ascii=False, indent=1))
+    state_path(song_dir).write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 # ------------------------------------------------------------------ signal
@@ -194,7 +194,7 @@ def cached_result(song_dir: Path, tr: Transcription) -> tuple[dict | None, bool]
     rp = result_path(song_dir)
     if not rp.exists():
         return None, False
-    old = json.loads(rp.read_text())
+    old = json.loads(rp.read_text(encoding="utf-8"))
     return old, old.get("key") == _key(load_state(song_dir, tr), drum_stem(song_dir))
 
 
@@ -251,7 +251,7 @@ def compute(song_dir: Path, tr: Transcription) -> dict:
                         "peaks": [[round(t, 3), round(s, 3)] for t, s in pk[k]]} for k, n in enumerate(names_all)],
         "checks": _checks(tr, names, coarse, H),
     }
-    rp.write_text(json.dumps(result, ensure_ascii=False))
+    rp.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     return result
 
 

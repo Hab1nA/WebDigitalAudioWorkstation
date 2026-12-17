@@ -658,7 +658,7 @@ MODULE_DIRS = ("core", "drums")
 @app.get("/")
 @app.get("/index.html")
 def index_page():
-    html = (STATIC / "index.html").read_text()
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
     mods = sorted(p.relative_to(STATIC).as_posix() for d in MODULE_DIRS for p in (STATIC / d).glob("*.js"))
     links = "".join(f'  <link rel="modulepreload" href="{m}">\n' for m in mods)
     return Response(html.replace("<!-- modulepreload -->\n", links), media_type="text/html",

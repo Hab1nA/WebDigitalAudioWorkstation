@@ -30,7 +30,7 @@ def _checkout() -> Path:
 
 def read_config() -> dict:
     try:
-        return json.loads(CONFIG.read_text())
+        return json.loads(CONFIG.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -39,7 +39,7 @@ def save_config(**kw) -> None:
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     d = {**read_config(), **kw}
     tmp = CONFIG.with_name(CONFIG.name + ".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(CONFIG)
 
 

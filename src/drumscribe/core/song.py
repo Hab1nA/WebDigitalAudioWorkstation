@@ -19,7 +19,7 @@ def display_title(song_dir: Path) -> str:
     """The name the user gave the song (library rename); the work dir name otherwise. The dir name stays the song's
     id: benchmark entries, reference scores and experiment caches all find songs by it."""
     p = title_path(song_dir)
-    return (p.read_text().strip() if p.exists() else "") or song_dir.name
+    return (p.read_text(encoding="utf-8").strip() if p.exists() else "") or song_dir.name
 
 
 def set_title(song_dir: Path, title: str) -> str:
@@ -31,7 +31,7 @@ def set_title(song_dir: Path, title: str) -> str:
         p.unlink(missing_ok=True)  # back to the dir name
     else:
         tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(title + "\n")
+        tmp.write_text(title + "\n", encoding="utf-8")
         tmp.replace(p)
     return display_title(song_dir)
 
@@ -87,7 +87,7 @@ def mix_path(song_dir: Path, audio: str | None = None) -> Path:
     if src.exists() or audio is None and not has_transcription(song_dir):
         return src
     if audio is None:
-        audio = json.loads(transcription_path(song_dir).read_text())["audio"]
+        audio = json.loads(transcription_path(song_dir).read_text(encoding="utf-8"))["audio"]
     return paths.resolve(audio)
 
 

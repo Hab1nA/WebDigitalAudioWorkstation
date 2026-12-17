@@ -33,7 +33,7 @@ def path(song_dir: Path) -> Path:
 
 def load(song_dir: Path) -> dict | None:
     p = path(song_dir)
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def _bands() -> list[tuple[float, float]]:
@@ -137,7 +137,7 @@ def search(song_dir: Path, hits: list[dict], t: float, family: str) -> dict:
         if len(items) >= TOP:
             break
     result = {"seed": {"t": round(seed["t"], 3), "label": seed["label"], "family": seed["family"]}, "pool": len(pool), "items": items}
-    path(song_dir).write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    path(song_dir).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
 
 

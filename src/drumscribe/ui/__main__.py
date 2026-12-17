@@ -62,7 +62,7 @@ def main() -> None:
     try:
         from .access import parse_login
 
-        lines = [ln.strip() for ln in Path(args.login_file).expanduser().read_text().splitlines()] if args.login_file else []
+        lines = [ln.strip() for ln in Path(args.login_file).expanduser().read_text(encoding="utf-8").splitlines()] if args.login_file else []
         for value in args.login + [ln for ln in lines if ln and not ln.startswith("#") and ":" in ln]:
             logins.append(parse_login(value))
         for t in args.login_token + [ln for ln in lines if ln and not ln.startswith("#") and ":" not in ln]:

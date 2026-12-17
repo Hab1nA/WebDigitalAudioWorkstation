@@ -54,7 +54,7 @@ def _save() -> None:
     paths.WORK.mkdir(parents=True, exist_ok=True)
     f = _tasks_file()
     tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(_tasks, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(_tasks, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(f)
     _publish(status=True)
 
@@ -69,7 +69,7 @@ def _publish(status: bool) -> None:
 def _load() -> None:
     global _tasks
     try:
-        _tasks = json.loads(_tasks_file().read_text()) if _tasks_file().exists() else []
+        _tasks = json.loads(_tasks_file().read_text(encoding="utf-8")) if _tasks_file().exists() else []
     except ValueError:
         _tasks = []
     for t in _tasks:
@@ -113,7 +113,7 @@ def stop() -> None:
 
 def _title(song_id: str) -> str:
     p = paths.WORK / song_id / "title.txt"
-    return (p.read_text().strip() if p.exists() else "") or song_id
+    return (p.read_text(encoding="utf-8").strip() if p.exists() else "") or song_id
 
 
 def _new(song_id: str, step: str, algo: str, reason: str) -> dict:

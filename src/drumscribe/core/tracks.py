@@ -48,7 +48,7 @@ def _path(d: Path) -> Path:
 
 def _stored(d: Path) -> dict:
     try:
-        s = json.loads(_path(d).read_text())
+        s = json.loads(_path(d).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         s = {}
     return {"tracks": s.get("tracks") or [], "hidden": s.get("hidden") or []}
@@ -59,7 +59,7 @@ def _save(d: Path, tracks: list[dict], hidden: list[str]) -> None:
             {"versions": [{k: v[k] for k in ("id", "source", "part")} for v in t["versions"]]}
             for t in tracks if t["id"] != DRUMS]
     tmp = _path(d).with_name(TRACKS_JSON + ".tmp")
-    tmp.write_text(json.dumps({"tracks": keep, "hidden": sorted(set(hidden))}, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps({"tracks": keep, "hidden": sorted(set(hidden))}, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(_path(d))
 
 

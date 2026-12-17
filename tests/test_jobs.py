@@ -66,6 +66,14 @@ class QueueTest(unittest.TestCase):
             jobs.plan(t["song"])
         return t
 
+    def test_utf8_title_is_read_independent_of_windows_locale(self):
+        # a UTF-8 title.txt with CJK text used to crash server startup on a GBK Windows locale
+        (self.song / "title.txt").write_bytes("邂逅\n".encode("utf-8"))
+        self.assertEqual(jobs._title("song-1"), "邂逅")
+        jobs.plan("song-1")
+        self.assertTrue(jobs._tasks)
+        self.assertTrue(all(t["title"] == "邂逅" for t in jobs._tasks))
+
     def test_import_runs_every_step_in_dependency_order(self):
         jobs.plan("song-1")
         self.assertEqual(self.queued(), [(s, "queued") for s in steps.ORDER])

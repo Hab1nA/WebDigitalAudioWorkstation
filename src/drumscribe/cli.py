@@ -110,7 +110,7 @@ def run() -> None:
         print("[warn] 没有识别到鼓或节拍：不生成鼓谱（音频和分轨照常可用）", flush=True)
         return
     title_file = out / "title.txt"
-    title = title_file.read_text().strip() if title_file.exists() else args.audio.stem
+    title = title_file.read_text(encoding="utf-8").strip() if title_file.exists() else args.audio.stem
     from .parts.drums.revision import meter_of
 
     bars = quantize(tr, meter_of(tr.beats, tr.downbeats, {}), grid_mode=args.grid)

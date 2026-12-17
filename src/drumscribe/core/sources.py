@@ -54,12 +54,12 @@ def _roots(d: Path) -> list[Path]:
 
 
 def _meta(f: Path) -> dict:
-    return json.loads((f / META).read_text())
+    return json.loads((f / META).read_text(encoding="utf-8"))
 
 
 def _save_meta(f: Path, meta: dict) -> None:
     tmp = f / (META + ".tmp")
-    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(f / META)
 
 
@@ -255,7 +255,7 @@ def build(f: Path) -> dict:
         steps.append({"step": "drop_chord_symbols", "removed": musicxml.drop_chord_symbols(linear)})
     musicxml.write(linear, f / "linear.musicxml")
     tmp = f / (NOTES + ".tmp")
-    tmp.write_text(json.dumps({p.get("id"): musicxml.notes(p) for p in linear.findall("part")}))
+    tmp.write_text(json.dumps({p.get("id"): musicxml.notes(p) for p in linear.findall("part")}), encoding="utf-8")
     tmp.replace(f / NOTES)
     before = [s for s in old.get("steps", []) if s.get("step") == "convert"]
     return {"build": BUILD, "parts": parts, "measures": [{"length": round(m.length, 4), "time_q": round(m.time_q, 4)} for m in ms],
@@ -368,6 +368,6 @@ def part_notes(d: Path, sid: str, part: str) -> list[list[float]]:
     f = source_dir(d, sid)
     current(f)
     try:
-        return json.loads((f / NOTES).read_text()).get(part, [])
+        return json.loads((f / NOTES).read_text(encoding="utf-8")).get(part, [])
     except (OSError, ValueError):
         return []

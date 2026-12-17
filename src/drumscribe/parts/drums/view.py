@@ -163,7 +163,7 @@ def original_score(song_dir: Path) -> tuple[Path, dict] | None:
     xml, rec = d / "score.musicxml", d / IMPORT_JSON
     if not xml.exists() or not rec.exists():
         return None
-    return xml, json.loads(rec.read_text())
+    return xml, json.loads(rec.read_text(encoding="utf-8"))
 
 
 _score_locks: dict[Path, threading.Lock] = {}
@@ -194,7 +194,7 @@ def score_musicxml(song_dir: Path, source: str = "transcription") -> Path | None
     stamp = json.dumps([[str(p), p.stat().st_mtime_ns if p.exists() else 0] for p in inputs])
     made = out.with_name(out.name + ".from")
     with _score_lock(out):
-        if out.exists() and made.exists() and made.read_text() == stamp:
+        if out.exists() and made.exists() and made.read_text(encoding="utf-8") == stamp:
             return out
         bars = revised_bars(song_dir)
         vs = revision.versions(song_dir)
@@ -203,7 +203,7 @@ def score_musicxml(song_dir: Path, source: str = "transcription") -> Path | None
         tmp = out.with_name(out.name + ".tmp")
         export.write_musicxml(bars, tmp, f"{song.display_title(song_dir)}（{name}）", bar_marks(song_dir, bars), first=first)
         tmp.replace(out)
-        made.write_text(stamp)
+        made.write_text(stamp, encoding="utf-8")
     return out
 
 

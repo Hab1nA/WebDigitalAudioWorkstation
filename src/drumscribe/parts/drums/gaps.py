@@ -46,7 +46,7 @@ def path(song_dir: Path) -> Path:
 
 def load(song_dir: Path) -> dict | None:
     p = path(song_dir)
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def clear(song_dir: Path) -> None:
@@ -55,7 +55,7 @@ def clear(song_dir: Path) -> None:
 
 def start(song_dir: Path, t: float, label: str, family: str) -> dict:
     seed = {"t": round(t, 3), "label": label, "family": family}
-    path(song_dir).write_text(json.dumps(seed, ensure_ascii=False))
+    path(song_dir).write_text(json.dumps(seed, ensure_ascii=False), encoding="utf-8")
     return seed
 
 

@@ -66,7 +66,7 @@ def versions(song_dir: Path) -> dict:
     """{"active": id, "versions": [{"id", "name", "created", "from"}]}; a song without versions.json has the main one."""
     p = song_dir / VERSIONS_JSON
     try:
-        d = json.loads(p.read_text()) if p.exists() else None
+        d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
     except ValueError:
         d = None
     if not d or not d.get("versions"):
@@ -88,7 +88,7 @@ def version_base(song_dir: Path, version: str | None = None) -> dict:
 def _write_json(p: Path, d: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(json.dumps(d, ensure_ascii=False, indent=1))
         f.flush()
         os.fsync(f.fileno())
@@ -123,26 +123,26 @@ def _read(p: Path) -> dict:
     if not p.exists():
         return {"ops": [], "head": 0}
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         b = p.with_name(p.name + ".bak")
         if not b.exists():
             raise
         log_.warning("%s does not parse; using %s", p, b.name)
-        return json.loads(b.read_text())
+        return json.loads(b.read_text(encoding="utf-8"))
 
 
 def _write(p: Path, log: dict) -> None:
     """Atomic save; the previous version (if it parses) is kept as <name>.bak."""
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(json.dumps(log, ensure_ascii=False, indent=1))
         f.flush()
         os.fsync(f.fileno())
     if p.exists():
         try:
-            json.loads(p.read_text())
+            json.loads(p.read_text(encoding="utf-8"))
             shutil.copy2(p, p.with_name(p.name + ".bak"))  # only a version that parses replaces the backup
         except json.JSONDecodeError:
             pass

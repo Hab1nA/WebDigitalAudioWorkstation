@@ -137,7 +137,7 @@ def _locked(song_dir: Path):
 def _read(song_dir: Path) -> dict | None:
     p = _path(song_dir)
     try:
-        return json.loads(p.read_text()) if p.exists() else None
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
     except ValueError:
         return None
 
@@ -145,7 +145,7 @@ def _read(song_dir: Path) -> dict | None:
 def _write(song_dir: Path, d: dict) -> None:
     p = _path(song_dir)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(p)
 
 
@@ -158,7 +158,7 @@ def _tr_facts(p: Path) -> tuple[int, bool]:
     hit = _tr_cache.get(p)
     if hit and hit[0] == m:
         return hit[1]
-    hits = json.loads(p.read_text())["hits"]
+    hits = json.loads(p.read_text(encoding="utf-8"))["hits"]
     v = (len(hits), any(h.get("fine") for h in hits))
     _tr_cache[p] = (m, v)
     return v
