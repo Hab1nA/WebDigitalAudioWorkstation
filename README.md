@@ -258,6 +258,7 @@ node --test tests/frontend/*.test.cjs
 - [docs/transcription-quality.md](docs/transcription-quality.md)：扒谱质量与评测方法
 - [docs/synth-reproduction.md](docs/synth-reproduction.md)：参考驱动音色重建方法
 - [docs/install-linux.md](docs/install-linux.md)：Linux / WSL2（NVIDIA GPU）安装与运行
+- [docs/notes/HANDOFF.md](docs/notes/HANDOFF.md)：2026-12-17 会话交接（当前进度、验证记录、后续计划与约束）
 - [docs/archive/](docs/archive/)：旧 viewer / 旧平台方案 / 历史记录（仅存档）
 
 ## 已知边界
