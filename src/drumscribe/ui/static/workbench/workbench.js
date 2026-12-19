@@ -320,6 +320,7 @@ const S = {
   droppedFile: null,
   confirmAction: null,
   jobWatch: new Set(),
+  jobWatchIds: new Set(),
   history: { undo: [], redo: [], busy: false, projectId: null },
 };
 
@@ -2194,9 +2195,9 @@ function renderReviewTable() {
       <td data-label="位置"><div class="pos-main">${esc(pos)}</div><div class="pos-sub">${time != null ? fmtTime(Number(time)) : "—"}</div></td>
       <td data-label="当前">${esc(zhPhrase(it.current || ""))}</td>
       <td data-label="候选">${esc(cands)}</td>
-      <td data-label="原因">${esc(zhPhrase(it.reason || ""))}</td>
+      <td data-label="原因">${esc(zhPhrase(it.reason || ""))}${it.note ? `<div class="pos-sub" title="${esc(it.note)}">AI 备注：${esc(it.note)}</div>` : ""}</td>
       <td data-label="严重度"><span class="sev ${esc(it.severity || "")}">${esc(zhSev(it.severity))}</span></td>
-      <td data-label="复核标记"><div class="dec-btns">
+      <td data-label="复核标记">${it.decided_by === "agent" ? `<div class="pos-sub">AI 已判定</div>` : ""}<div class="dec-btns">
         <button type="button" class="btn${dec === "accepted" ? " active-ok" : ""}" data-decide="accepted" data-id="${esc(it.id || "")}" title="标记为已核对（仅记录复核状态，不改动音符）"${S.readOnly ? " disabled" : ""}>核对</button>
         <button type="button" class="btn${dec === "rejected" ? " active-no" : ""}" data-decide="rejected" data-id="${esc(it.id || "")}" title="标记为忽略（仅记录复核状态，不改动音符）"${S.readOnly ? " disabled" : ""}>忽略</button>
       </div></td></tr>`;
@@ -2618,6 +2619,17 @@ async function openProject(projectId) {
     updatePlayButton();
     updatePlayheadUI();
     if (model.has_sidecars) loadReview();
+    const activeJob = model.job && ["queued", "running"].includes(model.job.status) ? model.job : null;
+    if (activeJob) {
+      const label = activeJob.kind === "agent" ? "AI 校正" : "任务";
+      watchJob(activeJob.id, async (j) => {
+        if (S.view === "project" && S.projectId === projectId) {
+          if (j.status === "done") toast(`${label}完成，正在刷新工程`, "ok");
+          S.projectId = null;
+          await openProject(projectId);
+        }
+      }, label);
+    }
     if (firstCh) {
       const row = $(`#track-rows .track-row[data-ch="${CSS.escape(firstCh.id)}"]`);
       if (row) {
@@ -2666,12 +2678,15 @@ function route() {
 
 function watchJob(jobId, onDone, label = "任务") {
   if (!jobId) return;
+  if (S.jobWatchIds.has(jobId)) return;
+  S.jobWatchIds.add(jobId);
   const poll = async () => {
     try {
       const j = await api(`/api/jobs/${enc(jobId)}`);
       if (["done", "failed", "cancelled"].includes(j.status)) {
         clearInterval(timer);
         S.jobWatch.delete(timer);
+        S.jobWatchIds.delete(jobId);
         setStatus(`${label}${j.status === "done" ? "完成" : j.status === "failed" ? "失败" : "已取消"}${j.error ? "：" + j.error : ""}`);
         if (j.status === "done") toast(`${label}完成：${j.title || j.project_id}`, "ok");
         else if (j.status === "failed") toast(`${label}失败：${j.error || ""}`, "err");
@@ -2833,14 +2848,15 @@ async function startAgent() {
   if (["queued", "running"].includes(S.model?.job?.status || "")) return;
   try {
     const res = await api(`/api/projects/${enc(pid)}/agent`, { method: "POST" });
+    if (S.model) { S.model.job = res.job; updateRenderUI(); }
     toast("AI 校正已启动", "ok");
     setStatus("AI 校正运行中");
     await refreshHome(true);
     renderJobs();
     watchJob(res.job.id, async (j) => {
-      if (S.projectId === pid) {
-        if (j.status === "done") { S.projectId = null; await openProject(pid); }
-        else await refreshHome(true);
+      if (S.view === "project" && S.projectId === pid) {
+        S.projectId = null;
+        await openProject(pid);
       }
     }, "AI 校正");
   } catch (err) {

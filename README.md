@@ -18,8 +18,10 @@
 - **AI 自动校正 Agent**：扒谱完成后可自动拉起本机 ZCode CLI 会话（`options.agent=true`，新建模态默认勾选；
   也可在项目检查器点「AI 校正」手动触发）。Agent 通过 MCP 工具诊断全曲（review 队列、active 已做修改审计、
   相似小节不一致、覆盖漏音）、用 `score_edit` 做反事实验证、批量改音符或用 `rerun_stage` 调整参数重跑单个管线阶段，
-  最后写 `analysis/agent_report.{json,md}`。本地命令配置在 gitignored 的 `agent.local.json` 或 `DRUMSCRIBE_AGENT_CMD`
-  （不复制模型密钥，沿用用户级 ZCode 登录/配置）。
+  最后写 `analysis/agent_report.{json,md}`。鼓轨评分优先使用项目 `drumsep/` 子分轨（kick/snare/toms/hh/ride/crash）
+  与 hi-hat 开闭衰减特征区分同族鼓件，模式组提供证据支持的 hybrid 推荐与缺失起音候选鼓件/GM 音高。本地命令配置在
+  gitignored 的 `agent.local.json` 或 `DRUMSCRIBE_AGENT_CMD`（不复制模型密钥，沿用用户级 ZCode 登录/配置）。
+- **鼓轨多标签起音模型（v6）**：ADTOF 低阈值候选起音（训练/reference scale 0.30，生产推理候选 gate 0.20）+ 563 维音频特征（DrumSep 子轨校准/占比/存在性门控、逐子轨与全鼓轨谱形状/音色（起音-主体-尾部）、全鼓轨频带、衰减/高频）+ 5 维 ADTOF 激活，ExtraTrees 12 类独立二分类（700 棵、`max_features=0.7`、`log_loss`、`balanced_subsample`）支持同一拍同时 kick/hi-hat/crash 等；可演奏约束 + 物理空组门控 + crash/hh_open 强起音补偿 + 概率上下文消歧（crash/ride、tom_mid/tom_low、snare/snare_ghost） + 同类 40 ms NMS 去重；kick/snare 使用不依赖对应子轨名称特征的鲁棒模型（应对子轨缺失/串扰）；最终模型主体只用 MDBDrums 原始候选行训练，全混音缓存仅用于 orig+fullmix 联合阈值校准（`--threshold-domain combined`）；2026-12-20 起 `ride` 分类器额外使用 8 首 Enchor 日系/动漫/重型 fan chart 的候选行增广（仅替换 ride 类，其余 11 类/阈值不变；详见 `docs/drum-transcription.md` §4.10），无模型或无完整子轨时自动回退旧细分流程。训练与 MDBDrums/留出全混音/ENST/IDMT 评测说明见 [docs/drum-transcription.md](docs/drum-transcription.md)。
 - **编排工作台**：
   - 常驻走带条：播放/停止/回零/循环、小节.拍与时间 LCD、速度/拍号、监听来源（原曲 / 分轨 / MIDI）、
     主音量与电平表、时间轴缩放/适应窗口。
@@ -131,7 +133,7 @@ projects/<project-id>/
 | `src/drumscribe/ui/workbench_server.py` | FastAPI 应用：REST/OpenAPI、Pydantic 校验、只读中间件、上传/导入大小限制、内联/附件文件响应、静态前端托管。 |
 | `src/drumscribe/ui/static/workbench/` | 无构建 ES module 前端（`index.html`、`workbench.css`、`workbench.js`）：项目浏览器、DAW 编排、钢琴卷帘、检查器、复核、交付、分析、任务抽屉与 API 对话框。 |
 | `src/drumscribe/workbench/client.py` + `__main__.py` | 纯标准库 HTTP 客户端与 CLI（`python -m drumscribe.workbench` / `drumscribe` / `drumscribe-workbench`）。 |
-| `src/drumscribe/transcribe/` | 自动扒谱管线：分轨 → 节拍/拍号 → 鼓/贝斯/人声/和弦 → 主动评估 → 预览/FluidSynth/乐谱/PDF → Serum SFZ → DAWproject。 |
+| `src/drumscribe/transcribe/` | 自动扒谱管线：分轨 → 节拍/拍号 → 鼓/贝斯/人声/和弦 → 主动评估 → 预览/FluidSynth/乐谱/PDF → Serum SFZ → DAWproject。鼓细类使用 `drum_features.py`（563 维音频 + ADTOF 激活）+ `drum_models.py`（`DrumOnsetModel` 多标签 ET / 可演奏约束 / kick+snare 特征掩码）+ `drums_fine.py`（候选起音 0.30/推理 gate 0.20、空组门控、crash/hh_open 强起音补偿、概率上下文消歧、同类 40 ms NMS 去重、回退）；训练脚本 `scripts/train_drum_onset_model.py` 支持 `--criterion/--trees/--max-features/--threshold-domain`（v6 最终配置为 raw-only + log_loss + combined 阈值）。 |
 | `src/drumscribe/core/`、`parts/`、`dev/` | 共享音频/乐谱工具、鼓事件与量化、开发基准/评测辅助。 |
 
 完整数据模型、接口语义、渲染与安全细节见 [docs/workbench.md](docs/workbench.md)。

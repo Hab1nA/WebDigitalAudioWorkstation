@@ -256,6 +256,75 @@ def _bar_groups(coords: Coords, role: str, notes: list[dict]) -> list[dict]:
     return groups
 
 
+def _drum_bar_hybrid(cur: list[dict], template: list[dict], coords: Coords, ev) -> tuple[list[dict] | None, list[dict]]:
+    """Keep current drum notes where they match the audio better, adopt template notes where substem evidence supports it."""
+    cur_index = {id(n): i for i, n in enumerate(cur)}
+    by_t_cur: dict[float, list[dict]] = {}
+    by_t_tpl: dict[float, list[dict]] = {}
+    for n in cur:
+        by_t_cur.setdefault(round(float(n["time"]), 4), []).append(n)
+    for n in template:
+        by_t_tpl.setdefault(round(float(n["time"]), 4), []).append(n)
+    replace: dict[int, dict] = {}
+    remove: set[int] = set()
+    added: list[dict] = []
+    changes: list[dict] = []
+    for t in sorted(set(by_t_cur) | set(by_t_tpl)):
+        cns = sorted(by_t_cur.get(t, []), key=lambda n: int(n["pitch"]))
+        tns = sorted(by_t_tpl.get(t, []), key=lambda n: int(n["pitch"]))
+        used_c: set[int] = set()
+        used_t: set[int] = set()
+        for i, cn in enumerate(cns):
+            for j, tn in enumerate(tns):
+                if j not in used_t and int(cn["pitch"]) == int(tn["pitch"]):
+                    used_c.add(i)
+                    used_t.add(j)
+                    break
+        rem_c = [i for i in range(len(cns)) if i not in used_c]
+        rem_t = [j for j in range(len(tns)) if j not in used_t]
+        sec = coords.to_seconds(t)
+        for i, j in zip(rem_c, rem_t):
+            cn, tn = cns[i], tns[j]
+            kc, kt = evidence.gm_drum_key(int(cn["pitch"])), evidence.gm_drum_key(int(tn["pitch"]))
+            ec, et = ev.evidence(kc, sec), ev.evidence(kt, sec)
+            supported = (et >= active.DRUM_HIT_EXPECT
+                         and (ec < active.DRUM_HIT_EXPECT or et >= ec + evidence.DRUM_SWAP_MIN_GAIN))
+            fav = "template" if et > ec + 1e-6 else ("current" if ec > et + 1e-6 else "tie")
+            changes.append({"kind": "swap", "time": t, "current_pitch": int(cn["pitch"]),
+                            "template_pitch": int(tn["pitch"]), "current_key": kc, "template_key": kt,
+                            "current_evidence": round(float(ec), 3), "template_evidence": round(float(et), 3),
+                            "favours": fav, "supported": bool(supported)})
+            if supported:
+                replace[cur_index[id(cn)]] = dict(tn)
+        for j in rem_t[len(rem_c):]:
+            tn = tns[j]
+            kt = evidence.gm_drum_key(int(tn["pitch"]))
+            et = ev.evidence(kt, sec)
+            peak = ev.peak_near(sec, 0.06)
+            supported = et >= active.DRUM_HIT_EXPECT or (peak >= 0.9 and et >= 0.35)
+            changes.append({"kind": "add", "time": t, "template_pitch": int(tn["pitch"]),
+                            "template_key": kt, "template_evidence": round(float(et), 3),
+                            "favours": "template", "supported": bool(supported)})
+            if supported:
+                added.append(dict(tn))
+        for i in rem_c[len(rem_t):]:
+            cn = cns[i]
+            kc = evidence.gm_drum_key(int(cn["pitch"]))
+            ec = ev.evidence(kc, sec)
+            supported = ec <= evidence.DRUM_LOW_EVIDENCE_REMOVE
+            changes.append({"kind": "remove", "time": t, "current_pitch": int(cn["pitch"]),
+                            "current_key": kc, "current_evidence": round(float(ec), 3),
+                            "favours": "template", "supported": bool(supported)})
+            if supported:
+                remove.add(cur_index[id(cn)])
+    if not changes:
+        return None, []
+    hybrid = ([replace[idx] if idx in replace else dict(n) for idx, n in enumerate(cur) if idx not in remove]
+              + added)
+    hybrid.sort(key=lambda n: (float(n["time"]), int(n["pitch"]), float(n["duration"])))
+    return hybrid, changes
+
+
 def _pattern_diagnosis(project_dir: Path, coords: Coords, tracks: dict[str, dict],
                        tempo_beats: list[float], *, part: str = "",
                        bar_start: int | None = None, bar_end: int | None = None,
@@ -268,6 +337,12 @@ def _pattern_diagnosis(project_dir: Path, coords: Coords, tracks: dict[str, dict
         if not tinfo or not tinfo.get("notes"):
             continue
         notes = tinfo["notes"]
+        ev_drum = None
+        if role == "drums":
+            try:
+                ev_drum = evidence.project_drum_evidence(project_dir)
+            except Exception:  # noqa: BLE001
+                ev_drum = None
         groups = _bar_groups(coords, role, notes)
         for gi, g in enumerate(groups):
             if len(out) >= max_groups:
@@ -288,7 +363,7 @@ def _pattern_diagnosis(project_dir: Path, coords: Coords, tracks: dict[str, dict
                 cur = [n for n in notes if bar_lo - 1e-6 <= float(n["time"]) < bar_hi - 1e-6]
                 template = [{"time": round(bar_lo + float(p["offset"]), 4),
                              "duration": float(p["duration"]), "pitch": int(p["pitch"]),
-                             "velocity": 90, "channel": 0}
+                             "velocity": 90, "channel": 9 if role == "drums" else 0}
                             for p in g["majority_pattern"]]
                 cur_keys = {_note_key(n) for n in cur}
                 tpl_keys = {_note_key(n) for n in template}
@@ -301,18 +376,46 @@ def _pattern_diagnosis(project_dir: Path, coords: Coords, tracks: dict[str, dict
                 outl = {"bar": bar, "notes": [{k: n[k] for k in ("time", "duration", "pitch", "velocity") if k in n}
                                               for n in cur],
                         "template_notes": template, "diff": diff}
+                hybrid = None
+                if ev_drum is not None:
+                    hybrid, changes = _drum_bar_hybrid(cur, template, coords, ev_drum)
+                    if changes:
+                        outl["note_changes"] = changes
+                    if hybrid is not None and {_note_key(n) for n in hybrid} != cur_keys:
+                        outl["hybrid_notes"] = hybrid
+                        hybrid = hybrid if hybrid else None
                 if scored < max_outliers and tempo_beats:
                     try:
+                        base_others = [n for n in group_notes if _bar_of(coords, float(n["time"])) != bar]
                         sc = evidence.score_project_edit(
-                            project_dir, role, group_notes, [n for n in group_notes
-                                                            if _bar_of(coords, float(n["time"])) != bar] + template,
+                            project_dir, role, group_notes, base_others + template,
                             bar_start=bar, bar_end=bar)
+                        delta_tpl = float(sc["delta"])
                         outl["evidence"] = {
                             "cost_current": sc["cost_before"], "cost_template": sc["cost_after"],
-                            "delta_template_vs_current": sc["delta"],
-                            "favours": "template" if sc["delta"] < -1e-6 else
-                                       ("current" if sc["delta"] > 1e-6 else "tie"),
+                            "delta_template_vs_current": round(delta_tpl, 4),
+                            "favours": "template" if delta_tpl < -1e-6 else
+                                       ("current" if delta_tpl > 1e-6 else "tie"),
                         }
+                        best_delta, best_name, best_notes = delta_tpl, "template", template
+                        if outl.get("hybrid_notes") is not None:
+                            sh = evidence.score_project_edit(
+                                project_dir, role, group_notes,
+                                base_others + outl["hybrid_notes"], bar_start=bar, bar_end=bar)
+                            delta_h = float(sh["delta"])
+                            outl["hybrid_evidence"] = {
+                                "delta_hybrid_vs_current": round(delta_h, 4),
+                                "favours": "hybrid" if delta_h < -1e-6 else
+                                           ("current" if delta_h > 1e-6 else "tie"),
+                            }
+                            if delta_h < best_delta - 1e-9:
+                                best_delta, best_name, best_notes = delta_h, "hybrid", outl["hybrid_notes"]
+                        if best_delta < -1e-6:
+                            outl["recommended"] = best_name
+                            outl["recommended_notes"] = best_notes
+                            outl["recommended_delta"] = round(best_delta, 4)
+                        else:
+                            outl["recommended"] = "current"
                         scored += 1
                     except Exception as e:  # noqa: BLE001
                         outl["evidence_error"] = f"{type(e).__name__}: {e}"
@@ -449,10 +552,17 @@ def _drum_coverage(project_dir: Path, notes: list[dict], coords: Coords,
         out["error"] = "no drum stem"
         return out
     try:
-        ev = evidence.drum_evidence(wav)
+        ev = evidence.project_drum_evidence(project_dir)
     except Exception as exc:  # noqa: BLE001
         out["error"] = f"{type(exc).__name__}: {exc}"
         return out
+    out["substem_evidence"] = bool(getattr(ev, "substem_names", []))
+    if hasattr(ev, "prepare"):
+        try:
+            ev.prepare(list(getattr(ev, "peak_times", [])) +
+                       [coords.to_seconds(float(n["time"])) for n in notes])
+        except Exception:
+            pass
     hits = [(coords.to_seconds(float(n["time"])), int(n["pitch"])) for n in notes]
     for pt, ps in zip(ev.peak_times, ev.peak_strength):
         if ps < 0.80:
@@ -462,11 +572,20 @@ def _drum_coverage(project_dir: Path, notes: list[dict], coords: Coords,
             continue
         if any(abs(pt - ht) <= 0.06 for ht, _p in hits):
             continue
-        bands = {k: round(float(ev.evidence(k, pt)), 2) for k in ("kick", "snare", "tom", "hh_closed", "crash")}
-        best = max(bands.items(), key=lambda kv: kv[1])[0]
+        attribute = ev.attribute_peak(pt, max_keys=4) if hasattr(ev, "attribute_peak") else []
+        keys = ("kick", "snare", "tom_high", "hh_closed", "hh_open", "ride", "crash")
+        bands = {k: round(float(ev.evidence(k, pt)), 2) for k in keys}
+        if attribute:
+            likely_key = attribute[0]["key"]
+            likely_family = attribute[0]["family"]
+        else:
+            likely_key = max(bands.items(), key=lambda kv: kv[1])[0]
+            likely_family = evidence.active.DrumEvidence.family(likely_key)
         out["missing_onsets"].append({"bar": _bar_of(coords, pb), "time_s": round(float(pt), 3),
-                                      "strength": round(float(ps), 3), "likely_family": best,
-                                      "evidence": bands})
+                                      "strength": round(float(ps), 3), "likely_family": likely_family,
+                                      "likely_key": likely_key,
+                                      "likely_pitch": evidence.gm_pitch_for_drum_key(likely_key),
+                                      "attribute": attribute, "evidence": bands})
         if len(out["missing_onsets"]) >= max_events:
             break
     return out
@@ -574,8 +693,10 @@ def diagnose_project(project_dir: Path, model: dict, *, part: str = "", bar_star
         "untranscribed_stems": _extra_stems(pd, tracks),
         "notes": [
             "coordinates are project beats/bars; active_adjustments before/after remain raw song beats",
-            "pattern evidence: negative delta_template_vs_current favours the majority template",
-            "coverage lists stem energy/onsets/detector events not represented by current project notes",
+            "pattern evidence: negative delta_template_vs_current favours the majority template; for drums "
+            "hybrid_notes/recommended_notes keep evidence-supported current notes and adopt only supported template notes",
+            "coverage lists stem energy/onsets/detector events not represented by current project notes; "
+            "drum missing_onsets carry ranked attribute entries with GM pitch (likely_pitch/likely_key)",
         ],
     }
     cov: dict = {}

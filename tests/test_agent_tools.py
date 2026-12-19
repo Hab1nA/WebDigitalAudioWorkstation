@@ -189,6 +189,97 @@ class DiagnoseTest(unittest.TestCase):
             self.assertTrue(any(x["file"] == "audio/synth.wav" for x in res["untranscribed_stems"]))
 
 
+class DrumSubstemTest(unittest.TestCase):
+    def _project(self, root: Path) -> Path:
+        pd = root / "DrumsProj"
+        (pd / "audio").mkdir(parents=True)
+        (pd / "drumsep").mkdir(parents=True)
+        (pd / "analysis").mkdir(parents=True)
+        sr = 22050
+        n = int(sr * 2.6)
+        rng = np.random.default_rng(3)
+
+        def burst(t0: float, decay: float, amp: float = 0.5) -> np.ndarray:
+            y = np.zeros(n)
+            i = int(t0 * sr)
+            L = min(n - i, int(0.6 * sr))
+            tt = np.arange(L) / sr
+            noise = rng.standard_normal(L)
+            y[i:i + L] = amp * noise * np.exp(-tt * decay) * np.minimum(1.0, tt / 0.002)
+            return y
+
+        hh = burst(0.5, 60.0) + burst(1.0, 5.0)
+        crash = burst(2.0, 4.0)
+        drums = hh + crash
+        sf.write(str(pd / "drumsep" / "hh.wav"), hh.astype("float32"), sr)
+        sf.write(str(pd / "drumsep" / "crash.wav"), crash.astype("float32"), sr)
+        for name in ("kick", "snare", "toms", "ride"):
+            sf.write(str(pd / "drumsep" / f"{name}.wav"), np.zeros(n, dtype="float32"), sr)
+        sf.write(str(pd / "audio" / "drums.wav"), drums.astype("float32"), sr)
+        beats = [i * 0.5 for i in range(7)]
+        (pd / "analysis" / "tempo.json").write_text(json.dumps(_tempo_json(beats)), encoding="utf-8")
+        (pd / "analysis" / "run_options.json").write_text(json.dumps({"start_bar": 1}), encoding="utf-8")
+        return pd
+
+    def test_substem_evidence_distinguishes_kit_pieces_and_labels(self):
+        with tempfile.TemporaryDirectory() as d:
+            pd = self._project(Path(d))
+            beats = [i * 0.5 for i in range(7)]
+            coords = Coords(_tempo_json(beats), start_bar=1)
+            ev = evidence.drum_evidence(pd / "audio" / "drums.wav", pd)
+            self.assertIsInstance(ev, evidence.SubstemDrumEvidence)
+            self.assertIn("hh", ev.substem_names)
+            self.assertIn("crash", ev.substem_names)
+            # same-time labels: hh is not crash, open and closed hats separate by decay
+            self.assertGreater(ev.evidence("hh_closed", 0.5), ev.evidence("crash", 0.5))
+            self.assertGreater(ev.evidence("crash", 2.0), ev.evidence("hh_closed", 2.0))
+            self.assertGreater(ev.evidence("hh_closed", 0.5), ev.evidence("hh_open", 0.5))
+            self.assertGreater(ev.evidence("hh_open", 1.0), ev.evidence("hh_closed", 1.0))
+            attr = ev.attribute_peak(2.0)
+            self.assertEqual(attr[0]["key"], "crash")
+            self.assertEqual(attr[0]["pitch"], 49)
+            # fixing a mislabeled kit piece is counterfactually supported
+            current = [{"time": 1.0, "duration": 0.5, "pitch": 49, "velocity": 100, "channel": 9}]  # crash at hh time
+            fixed = [{"time": 1.0, "duration": 0.5, "pitch": 42, "velocity": 100, "channel": 9}]
+            s = evidence.score_drums(current, fixed, audio_path=pd / "audio" / "drums.wav",
+                                     tempo_beats=beats, coords=coords, substem_dir=pd)
+            self.assertTrue(s["substem_evidence"])
+            self.assertLess(s["delta"], 0.0)
+            self.assertTrue(s["improvement"], s)
+            # adding a hit at the unattributed crash onset is supported too
+            empty: list[dict] = []
+            added = [{"time": 4.0, "duration": 0.5, "pitch": 49, "velocity": 100, "channel": 9}]
+            s2 = evidence.score_drums(empty, added, audio_path=pd / "audio" / "drums.wav",
+                                      tempo_beats=beats, coords=coords, substem_dir=pd)
+            self.assertLess(s2["delta"], 0.0)
+            self.assertTrue(s2["improvement"], s2)
+            self.assertGreater(s2["penalty_detail"]["supported_changes"], 0)
+
+    def test_drum_bar_hybrid_keeps_current_when_template_is_worse(self):
+        from drumscribe.transcribe import diagnose
+
+        class FakeEv:
+            def evidence(self, key, t):
+                if abs(t) < 1e-6:
+                    return {"hh_closed": 1.0, "hh_open": 0.4}.get(key, 0.0)
+                return {"hh_closed": 0.5, "hh_open": 1.0}.get(key, 0.0)
+
+            def peak_near(self, t, tol=0.05):
+                return 0.0
+
+        beats = [i * 0.5 for i in range(9)]
+        coords = Coords(_tempo_json(beats), start_bar=1)
+        cur = [{"time": 0.0, "duration": 0.5, "pitch": 46, "velocity": 90, "channel": 9},
+               {"time": 0.5, "duration": 0.5, "pitch": 46, "velocity": 90, "channel": 9}]
+        template = [{"time": 0.0, "duration": 0.5, "pitch": 42, "velocity": 90, "channel": 9},
+                    {"time": 0.5, "duration": 0.5, "pitch": 42, "velocity": 90, "channel": 9}]
+        hybrid, changes = diagnose._drum_bar_hybrid(cur, template, coords, FakeEv())
+        self.assertEqual(len(changes), 2)
+        self.assertTrue(changes[0]["supported"])   # t=0 template is better
+        self.assertFalse(changes[1]["supported"])  # t=0.5 current is better
+        self.assertEqual([n["pitch"] for n in hybrid], [42, 46])
+
+
 class RestageValidationTest(unittest.TestCase):
     def test_catalog_and_param_validation(self):
         stages = restage.STAGES

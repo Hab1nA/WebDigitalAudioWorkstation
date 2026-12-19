@@ -1202,6 +1202,44 @@ class AgentWorkbenchTest(unittest.TestCase):
                                         "options": {"agent": True}})
             self.assertEqual(start.call_count, 1)
 
+    def test_agent_monitor_emits_progress_and_event_logs(self):
+        from drumscribe.workbench import agent as agent_mod
+
+        script = (
+            "import json, pathlib, sys, time\n"
+            "prompt = pathlib.Path(sys.argv[1])\n"
+            "pdir = prompt.parents[3]\n"
+            "time.sleep(0.3)\n"
+            "edits = pdir / 'edits.json'\n"
+            "d = json.loads(edits.read_text(encoding='utf-8')) if edits.is_file() "
+            "else {'revision': 0, 'tracks': {}, 'notes': {}}\n"
+            "d['revision'] = int(d.get('revision') or 0) + 1\n"
+            "d['notes'] = d.get('notes') or {}\n"
+            "d['notes']['tBass'] = []\n"
+            "edits.write_text(json.dumps(d), encoding='utf-8')\n"
+            "time.sleep(0.25)\n"
+            "print('ZCode Built-in skipped (not-due)')\n"
+            "print('monitor test done')\n"
+        )
+        env = {"DRUMSCRIBE_AGENT_CMD": json.dumps([sys.executable, "-c", script, "{prompt_file}"])}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(agent_mod, "MONITOR_INTERVAL", 0.05), \
+                mock.patch.object(agent_mod, "HEARTBEAT_SECONDS", 0.1):
+            job = self.store.start_agent(self.pid)
+            deadline = time.time() + 10
+            cur = None
+            while time.time() < deadline:
+                cur = self.store.jobs.get(job["id"])
+                if cur and cur.get("status") not in ("queued", "running"):
+                    break
+                time.sleep(0.05)
+        self.assertEqual(cur["status"], "done", cur)
+        log = self.store.job_log(job["id"])
+        self.assertIn("已修改音符", log)
+        self.assertIn("运行中", log)
+        self.assertFalse(any(line.startswith("ZCode Built-in") for line in log.splitlines()))
+        self.assertIn("monitor test done", log)
+
 
 if __name__ == "__main__":
     unittest.main()

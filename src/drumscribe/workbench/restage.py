@@ -54,6 +54,8 @@ STAGES: dict[str, dict] = {
         {
             "use_mvsep": {"type": "boolean", "default": False,
                           "description": "allow MVSEP DrumSep when substems are not cached"},
+            "use_onset_model": {"type": "boolean", "default": True,
+                                "description": "use the audio multi-label onset model (candidate onsets + substems)"},
             "adtf_threshold": {"type": "number", "default": 0.20, "min": 0.05, "max": 0.9},
             "snare_add_rs": {"type": "number", "default": 16.0, "min": 4.0, "max": 40.0},
             "snare_add_ls": {"type": "number", "default": 2.0, "min": 0.0, "max": 20.0},
@@ -64,6 +66,8 @@ STAGES: dict[str, dict] = {
                    "drums",
                    {
                        "use_mvsep": {"type": "boolean", "default": False},
+                       "use_onset_model": {"type": "boolean", "default": True,
+                                           "description": "use the audio multi-label onset model"},
                        "adtf_threshold": {"type": "number", "default": 0.20, "min": 0.05, "max": 0.9},
                        "snare_add_rs": {"type": "number", "default": 16.0, "min": 4.0, "max": 40.0},
                        "snare_add_ls": {"type": "number", "default": 2.0, "min": 0.0, "max": 20.0},
@@ -272,6 +276,7 @@ def _stage_drums(project_dir: Path, model: dict, coords: Coords, tempo, p: dict,
             try:
                 fine_meta = drums_fine.label_fine(
                     hits, drums_wav, project_dir, out_dir, use_mvsep=bool(p["use_mvsep"]),
+                    use_onset_model=bool(p.get("use_onset_model", True)),
                     adtf_threshold=float(p.get("adtf_threshold", 0.20)),
                     snare_add_rs=float(p.get("snare_add_rs", 16.0)),
                     snare_add_ls=float(p.get("snare_add_ls", 2.0)),

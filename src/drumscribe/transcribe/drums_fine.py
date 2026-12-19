@@ -386,14 +386,202 @@ def refine_with_substems(hits: list[Hit], paths: dict[str, Path], drums_wav: Pat
     return report
 
 
+# Low-threshold ADTOF candidate onset groups + audio multi-label classifier.  At the default
+# thresholds ADTOF misses ~11% of MDB reference onset groups (mostly ghost snares); scaling
+# every threshold to 0.3 lifts group recall to ~97% while audio classification removes the
+# false groups and the duplicate-channel false positives (ADTOF commonly emits a spurious
+# hi-hat/tom hit on real kick/snare/cross-stick onsets).
+ONSET_CANDIDATE_SCALE = 0.30  # training/reference candidate scale (scripts/train_drum_onset_model.py)
+# The deployed v6 weights are applied at inference with a wider 0.20 candidate gate: fixed
+# 5-fold OOF mean4 +0.0014, five random 5-fold splits mean +0.0010 (4 wins / 1 loss),
+# external ENST neutral (-0.0003 fine / +0.0002 family) and IDMT full-95 +0.0008.
+ONSET_DETECT_SCALE = 0.20
+ONSET_CANDIDATE_GAP = 0.025
+ONSET_TIME_OFFSET = 0.010  # ADTOF peaks sit ~10 ms before the annotated attack (MDB median)
+ONSET_EMPTY_GATE_DB = 0.0  # drop a candidate group only when no substem/band has any attack rise
+# Crash-rescue rule: a strong crash-substem attack (>= +25 dB rise) plus a moderate model
+# probability (>= 0.20 instead of the OOF-optimal ~0.4 threshold) is accepted as crash.
+# Tuned on v4 orig+fullmix OOF; recovers real crashes on dense modern mixes where
+# probability scores are compressed.
+CRASH_RESCUE_MIN_P = 0.20
+CRASH_RESCUE_MIN_RISE_DB = 25.0
+# Open hi-hat rescue: a small hh gap depth (sustained ring <= 8 dB drop) plus a moderate
+# probability (>= 0.15) is accepted as hh_open (swapping a co-predicted closed hat).
+# Gap/probability tuned jointly on v4 orig+fullmix OOF to reduce false opens on full mixes.
+HH_OPEN_RESCUE_MIN_P = 0.15
+HH_OPEN_RESCUE_MAX_GAP_DB = 8.0
+# Context disambiguation on the model probabilities (v6 OOF nested 5-fold CV and all five
+# independent random 5-fold splits improved; ENST/IDMT external neutral).  A crash
+# co-predicted with a plausible ride is mostly a ride false positive; tom_mid with a likely
+# low tom is a tom_low confusion; a high-probability ghost overrides a co-predicted snare.
+CRASH_PREFER_RIDE_MIN_P = 0.30
+TOM_MID_PREFER_LOW_MIN_P = 0.20
+SNARE_PREFER_GHOST_MIN_P = 0.40
+# Per-class minimum inter-onset gap for duplicate suppression: adjacent candidate groups can
+# both fire the same class within 50 ms (one match + one FP).  Keeping the higher-confidence
+# hit improved all five frozen@scale20 random-split OOFs, ENST was neutral and IDMT full-95
+# gained +0.0020 F1.
+ONSET_DUPLICATE_MIN_GAP = 0.040
+
+
+def _group_hits(hits: list[Hit], gap: float = ONSET_CANDIDATE_GAP) -> list[list[Hit]]:
+    groups: list[list[Hit]] = []
+    for h in sorted(hits, key=lambda x: (float(x.time), x.inst)):
+        if groups and float(h.time) - float(groups[-1][-1].time) <= gap:
+            groups[-1].append(h)
+        else:
+            groups.append([h])
+    return groups
+
+
+def refine_hits_with_model(hits: list[Hit], paths: dict[str, Path], drums_wav: Path, *,
+                           model=None, act=None, scale: float = ONSET_DETECT_SCALE,
+                           time_offset: float = ONSET_TIME_OFFSET) -> tuple[list[Hit], dict]:
+    """Re-detect and label drum hits from low-threshold ADTOF onsets + audio features.
+
+    Deterministic from the drum stem and substems (ignores the incoming hit list, which makes
+    restage / agent reruns idempotent).  Requires all six DrumSep substems and a trained
+    `data/drum_onset_model.joblib`; callers fall back to the legacy path otherwise.
+    """
+    from .drum_features import load_track_features
+    from .drum_models import DrumOnsetModel, constrain_active, coarse_for_class
+
+    if model is None:
+        model = DrumOnsetModel.load()
+    if model is None:
+        return list(hits), {"skipped": "onset model missing"}
+    if not all(k in paths for k in _ALL_KINDS):
+        return list(hits), {"skipped": f"substems incomplete: {sorted(k for k in _ALL_KINDS if k not in paths)}"}
+    try:
+        ctx = load_track_features(Path(drums_wav), {k: paths[k] for k in _ALL_KINDS})
+    except Exception as e:
+        return list(hits), {"skipped": f"features failed: {type(e).__name__}: {e}"}
+    if model.feature_names:
+        expected = tuple(model.feature_names)
+        audio_names = tuple(ctx.feature_names)
+        ok = expected == audio_names or (len(expected) == len(audio_names) + 5
+                                         and expected[:len(audio_names)] == audio_names)
+        if not ok:
+            return list(hits), {"skipped": "feature version mismatch"}
+    if act is None:
+        try:
+            from ..parts.drums.transcribe import activations, pick_hits, DEFAULT_THRESHOLDS
+
+            act = activations(Path(drums_wav))
+            cand = pick_hits(act, tuple(float(t) * float(scale) for t in DEFAULT_THRESHOLDS))
+        except Exception as e:
+            return list(hits), {"skipped": f"ADTOF candidate detection failed: {type(e).__name__}: {e}"}
+    else:
+        from ..parts.drums.transcribe import pick_hits, DEFAULT_THRESHOLDS
+
+        cand = pick_hits(act, tuple(float(t) * float(scale) for t in DEFAULT_THRESHOLDS))
+    groups = _group_hits(cand)
+    if not groups:
+        return [], {"candidates": 0, "kept": 0, "counts": {}, "dropped_empty": 0,
+                    "method": "onset-model"}
+    times = [float(np.mean([h.time for h in g])) + float(time_offset) for g in groups]
+    try:
+        X = ctx.features(times)
+        expected = tuple(model.feature_names or ())
+        audio_names = tuple(ctx.feature_names)
+        if expected and len(expected) == len(audio_names) + 5 and expected[:len(audio_names)] == audio_names:
+            from .drum_features import adtof_activation_features
+
+            X = np.hstack([X, adtof_activation_features(act, times)])
+        P = model.predict_proba(X)
+    except Exception as e:
+        return list(hits), {"skipped": f"onset model failed: {type(e).__name__}: {e}"}
+    out: list[Hit] = []
+    counts: dict[str, int] = {}
+    dropped = 0
+    gate_drops = 0
+    ghost_gate = 0
+    # Physical onset gate: drop a low-threshold candidate group only when neither any
+    # substem nor any full-stem band shows an attack rise.  Silent groups were previously
+    # misclassified as high-confidence ghost snares; background negatives in training plus
+    # this gate fix that, while a snare-stem-only ghost gate was removed because real ghost
+    # notes on MDB often have weak snare-stem rise under a simultaneous loud drum.
+    names_audio = list(ctx.feature_names)
+    sub_r = [i for i, n in enumerate(names_audio) if n.startswith("sub_") and n.endswith("_w0_rise")]
+    band_r = [i for i, n in enumerate(names_audio) if n.startswith("band_") and n.endswith("_w0_rise")]
+    crash_rise_idx = names_audio.index("sub_crash_w0_rise") if "sub_crash_w0_rise" in names_audio else None
+    hh_gap_idx = names_audio.index("sub_hh_gap") if "sub_hh_gap" in names_audio else None
+    max_sub_rise = X[:, sub_r].max(axis=1) if sub_r else np.zeros(len(X))
+    max_band_rise = X[:, band_r].max(axis=1) if band_r else np.zeros(len(X))
+    for gi, (group, t, row) in enumerate(zip(groups, times, P)):
+        if float(max_sub_rise[gi]) < ONSET_EMPTY_GATE_DB and float(max_band_rise[gi]) < ONSET_EMPTY_GATE_DB:
+            gate_drops += 1
+            dropped += 1
+            continue
+        probs = {c: float(row[j]) for j, c in enumerate(model.classes)}
+        labs = constrain_active(probs, model.thresholds)
+        if ("hh_open" not in labs and hh_gap_idx is not None
+                and probs.get("hh_open", 0.0) >= HH_OPEN_RESCUE_MIN_P
+                and float(X[gi, hh_gap_idx]) <= HH_OPEN_RESCUE_MAX_GAP_DB):
+            labs = [c for c in labs if c != "hh_closed"]
+            labs.append("hh_open")
+        if ("crash" not in labs and crash_rise_idx is not None
+                and probs.get("crash", 0.0) >= CRASH_RESCUE_MIN_P
+                and float(X[gi, crash_rise_idx]) >= CRASH_RESCUE_MIN_RISE_DB):
+            labs.append("crash")
+        if "crash" in labs and probs.get("ride", 0.0) >= CRASH_PREFER_RIDE_MIN_P:
+            labs = [c for c in labs if c != "crash"]
+            if "ride" not in labs:
+                labs.append("ride")
+        if "tom_mid" in labs and probs.get("tom_low", 0.0) >= TOM_MID_PREFER_LOW_MIN_P:
+            labs = [c for c in labs if c != "tom_mid"]
+            if "tom_low" not in labs:
+                labs.append("tom_low")
+        if "snare" in labs and probs.get("snare_ghost", 0.0) >= SNARE_PREFER_GHOST_MIN_P:
+            labs = [c for c in labs if c != "snare"]
+            if "snare_ghost" not in labs:
+                labs.append("snare_ghost")
+        if not labs:
+            dropped += 1
+            continue
+        for c in labs:
+            inst = coarse_for_class(c)
+            fine = None if c in ("kick", "snare") else c
+            p = float(probs.get(c, 0.0))
+            vel = int(np.clip(35.0 + 90.0 * p, 1, 127))
+            out.append(Hit(time=round(float(t), 3), inst=inst, velocity=vel,
+                           confidence=round(p, 3), fine=fine))
+            counts[c] = counts.get(c, 0) + 1
+    nms_dropped = 0
+    if ONSET_DUPLICATE_MIN_GAP > 0 and len(out) > 1:
+        kept: list[Hit] = []
+        last_idx: dict[str, int] = {}
+        for h in sorted(out, key=lambda h: (h.time, h.inst, h.fine or "")):
+            key = h.fine or h.inst
+            idx = last_idx.get(key)
+            if idx is not None and float(h.time) - float(kept[idx].time) < ONSET_DUPLICATE_MIN_GAP:
+                if float(h.confidence or 0.0) > float(kept[idx].confidence or 0.0):
+                    kept[idx] = h
+                nms_dropped += 1
+                continue
+            last_idx[key] = len(kept)
+            kept.append(h)
+        out = kept
+        counts = {}
+        for h in out:
+            key = h.fine or h.inst
+            counts[key] = counts.get(key, 0) + 1
+    out.sort(key=lambda h: (h.time, h.inst, h.fine or ""))
+    return out, {"candidates": len(groups), "kept": len(out), "dropped_empty": dropped,
+                 "empty_gate_drops": gate_drops, "ghost_gate_drops": ghost_gate,
+                 "duplicate_suppressed": nms_dropped,
+                 "counts": counts, "method": "onset-model"}
+
+
 def label_fine(hits: list[Hit], drums_wav: Path, source: Path | None, out_dir: Path,
                upload_audio: Path | None = None, *, use_mvsep: bool = True,
                adtf_threshold: float = ADTOF_SNARE_ADD_THRESHOLD,
                snare_add_rs: float = SNARE_ADD_RS, snare_add_ls: float = SNARE_ADD_LS,
-               snare_add_diff: float = SNARE_ADD_DIFF) -> dict:
+               snare_add_diff: float = SNARE_ADD_DIFF,
+               use_onset_model: bool = True) -> dict:
     """Set `fine` on hits in place. Returns metadata about the path and label counts."""
-    if not hits:
-        return {"method": "none", "labeled": 0, "counts": {}}
+    # Note: empty hits are allowed — the onset model re-detects its own candidates from
+    # the drum stem, so a quiet track with no default-threshold hits can still produce hits.
     source_paths = substem_paths(source, None, include_all=True)
     paths = source_paths
     method = "full-stem-fallback"
@@ -415,6 +603,27 @@ def label_fine(hits: list[Hit], drums_wav: Path, source: Path | None, out_dir: P
         if all(k in cached for k in _KINDS):
             paths = cached
             used_mvsep = True
+    # New multi-label onset model (audio-based, requires all six substems).
+    if use_onset_model and all(k in paths for k in _ALL_KINDS):
+        try:
+            from .drum_models import DrumOnsetModel
+
+            model = DrumOnsetModel.load()
+            if model is not None:
+                new_hits, rep = refine_hits_with_model(hits, paths, drums_wav, model=model)
+                if rep.get("skipped") is None:
+                    hits[:] = new_hits
+                    counts: dict[str, int] = dict(rep.get("counts") or {})
+                    if not counts:
+                        for h in hits:
+                            if h.fine:
+                                counts[h.fine] = counts.get(h.fine, 0) + 1
+                    base = "mvsep-drumsep-onset-model" if used_mvsep else "drumsep-onset-model"
+                    return {"method": base, "labeled": len(hits), "counts": counts,
+                            "substem_refine": {"skipped": None, "onset_model": rep},
+                            "onset_model": rep}
+        except Exception:
+            pass
     labeled = 0
     refine_report: dict = {"skipped": "substems unavailable"}
     if all(k in paths for k in _KINDS):
@@ -446,7 +655,7 @@ def label_fine(hits: list[Hit], drums_wav: Path, source: Path | None, out_dir: P
             labeled = label_full_hits(Transcription(str(drums_wav), hits, [], []), drums_wav)
         except Exception:
             labeled = 0
-    counts: dict[str, int] = {}
+    counts = {}
     for h in hits:
         if h.fine:
             counts[h.fine] = counts.get(h.fine, 0) + 1

@@ -31,6 +31,8 @@ from ..core import paths as core_paths
 from .store import _terminate_process
 
 _PROMPT_PATH = Path(__file__).with_name("prompts") / "agent_review.md"
+MONITOR_INTERVAL = 3.0
+HEARTBEAT_SECONDS = 30.0
 
 
 def _parse_command(raw) -> list[str] | None:
@@ -170,6 +172,33 @@ def _log_line(path: Path, latest: Path, line: str) -> None:
             pass
 
 
+def _agent_snapshot(pdir: Path) -> dict:
+    """Cheap snapshot of project artifacts the running agent may be changing."""
+    snap = {"revision": 0, "tracks": {}, "decisions": 0, "stages": 0, "stage": None,
+            "report": False, "diag": False}
+    try:
+        d = json.loads((pdir / "edits.json").read_text(encoding="utf-8"))
+        snap["revision"] = int(d.get("revision") or 0)
+        snap["tracks"] = {str(k): len(v) for k, v in (d.get("notes") or {}).items() if isinstance(v, list)}
+    except (OSError, ValueError):
+        pass
+    try:
+        dec = json.loads((pdir / "analysis" / "review_decisions.json").read_text(encoding="utf-8"))
+        snap["decisions"] = len(dec) if isinstance(dec, dict) else 0
+    except (OSError, ValueError):
+        pass
+    try:
+        runs = json.loads((pdir / "analysis" / "stage_runs.json").read_text(encoding="utf-8"))
+        if isinstance(runs, list):
+            snap["stages"] = len(runs)
+            snap["stage"] = runs[-1] if runs and isinstance(runs[-1], dict) else None
+    except (OSError, ValueError):
+        pass
+    snap["report"] = (pdir / "analysis" / "agent_report.json").is_file()
+    snap["diag"] = (pdir / "analysis" / "agent_diagnosis.json").is_file()
+    return snap
+
+
 def run_agent_job(store, job_id: str) -> None:
     """Execute one agent job: backup, build workspace, launch CLI, stream log, finalize job."""
     job = store.jobs.get(job_id)
@@ -189,16 +218,31 @@ def run_agent_job(store, job_id: str) -> None:
         create_agent_backup(pdir, job_id)
     except OSError:
         pass
+    lines: list[str] = []
+    lines_lock = threading.Lock()
+
+    def _record(line: str) -> None:
+        _log_line(log_path, latest, line)
+        with lines_lock:
+            lines.append(line)
+            if len(lines) > 400:
+                del lines[:-400]
+
+    def _tail() -> list[str]:
+        with lines_lock:
+            return list(lines[-40:])
+
     workdir, prompt_file = _setup_workspace(store, project_id, job_id, token, base_url, cfg)
     prompt_text = ("请阅读当前工作区的 AGENTS.md 与 prompt.md，并严格按其中的流程与规则，"
                    f"对项目 {project_id} 执行主动校正任务。先调用 guide 和 get_brief。")
     command = _build_command(cfg, workdir, prompt_file, prompt_text, project_id)
-    _log_line(log_path, latest, f"[agent] project={project_id} job={job_id} started={time.strftime('%Y-%m-%d %H:%M:%S')}")
+    _record(f"[agent] project={project_id} job={job_id} started={time.strftime('%Y-%m-%d %H:%M:%S')}")
+    store.jobs.update(job_id, progress=0.05, log_tail=_tail())
     if not command:
         msg = ("未配置 AI 校正 CLI 命令：请在仓库根目录创建 agent.local.json（见 workbench/agent.py 说明）"
                "或设置环境变量 DRUMSCRIBE_AGENT_CMD。")
-        _log_line(log_path, latest, f"[agent] {msg}")
-        store.jobs.update(job_id, status="failed", finished=time.time(), error=msg[:500])
+        _record(f"[agent] {msg}")
+        store.jobs.update(job_id, status="failed", finished=time.time(), error=msg[:500], log_tail=_tail())
         return
     _log_line(log_path, latest, "[agent] command: " + " ".join(command))
     env = dict(os.environ)
@@ -220,12 +264,14 @@ def run_agent_job(store, job_id: str) -> None:
                                 cwd=str(workdir), env=env, **popen_kw)
     except OSError as exc:
         msg = f"无法启动 AI 校正 CLI：{exc}"
-        _log_line(log_path, latest, f"[agent] {msg}")
-        store.jobs.update(job_id, status="failed", finished=time.time(), error=msg[:500])
+        _record(f"[agent] {msg}")
+        store.jobs.update(job_id, status="failed", finished=time.time(), error=msg[:500], log_tail=_tail())
         return
     store.jobs.set_proc(job_id, proc)
     timeout = float(cfg.get("timeout_seconds") or 1800)
     timed_out = {"v": False}
+    started_at = time.time()
+    store.jobs.update(job_id, progress=0.08, log_tail=_tail())
 
     def _timeout():
         timed_out["v"] = True
@@ -234,23 +280,58 @@ def run_agent_job(store, job_id: str) -> None:
     timer = threading.Timer(timeout, _timeout)
     timer.daemon = True
     timer.start()
-    lines: list[str] = []
+
+    stop_monitor = threading.Event()
+
+    def _monitor():
+        prev = _agent_snapshot(pdir)
+        last_hb = started_at
+        while not stop_monitor.wait(MONITOR_INTERVAL):
+            now = time.time()
+            snap = _agent_snapshot(pdir)
+            events = []
+            if snap["revision"] > prev["revision"]:
+                total = sum(snap["tracks"].values())
+                events.append(f"[agent] 已修改音符 revision {snap['revision']} · {total} 音符 / {len(snap['tracks'])} 轨")
+            if snap["decisions"] > prev["decisions"]:
+                events.append(f"[agent] 复核决定 {snap['decisions']} 条")
+            if snap["stages"] > prev["stages"]:
+                st = snap["stage"] or {}
+                events.append(f"[agent] 阶段重跑 {st.get('stage')} (changed_notes={st.get('changed_notes')})")
+            if snap["report"] and not prev["report"]:
+                events.append("[agent] 已提交结构化报告")
+            if snap["diag"] and not prev["diag"]:
+                events.append("[agent] 已生成诊断")
+            for ev in events:
+                _record(ev)
+            elapsed = now - started_at
+            if now - last_hb >= HEARTBEAT_SECONDS:
+                _record(f"[agent] 运行中 {int(elapsed // 60):02d}:{int(elapsed % 60):02d} · "
+                        f"revision {snap['revision']} · 阶段 {snap['stages']} · 复核 {snap['decisions']}")
+                last_hb = now
+            prog = min(0.9, 0.08 + 0.82 * elapsed / max(60.0, timeout))
+            store.jobs.update(job_id, progress=round(prog, 3), log_tail=_tail())
+            prev = snap
+
+    monitor = threading.Thread(target=_monitor, name=f"workbench-agent-monitor-{job_id}", daemon=True)
+    monitor.start()
     last_save = 0.0
     try:
         assert proc.stdout is not None
         with log_path.open("a", encoding="utf-8") as logf, latest.open("a", encoding="utf-8") as latestf:
             for raw in proc.stdout:
                 line = raw.rstrip("\r\n").split("\r")[-1].rstrip()
-                if not line:
+                if not line or line.startswith("ZCode Built-in "):
                     continue
                 for f in (logf, latestf):
                     f.write(line + "\n")
                     f.flush()
-                lines.append(line)
-                if len(lines) > 400:
-                    lines = lines[-400:]
+                with lines_lock:
+                    lines.append(line)
+                    if len(lines) > 400:
+                        del lines[:-400]
                 if time.time() - last_save > 0.8:
-                    store.jobs.update(job_id, log_tail=lines[-40:])
+                    store.jobs.update(job_id, log_tail=_tail())
                     last_save = time.time()
             code = proc.wait()
         try:
@@ -259,36 +340,41 @@ def run_agent_job(store, job_id: str) -> None:
             pass
     except Exception as exc:  # noqa: BLE001
         timer.cancel()
+        stop_monitor.set()
         _terminate_process(proc)
         store.jobs.clear_proc(job_id)
         cur = store.jobs.get(job_id)
         if cur is not None and cur.get("status") != "cancelled":
             store.jobs.update(job_id, status="failed", finished=time.time(),
-                              error=f"AI 校正任务异常：{type(exc).__name__}: {exc}"[:500], log_tail=lines[-40:])
+                              error=f"AI 校正任务异常：{type(exc).__name__}: {exc}"[:500], log_tail=_tail())
         return
     finally:
         timer.cancel()
+        stop_monitor.set()
+        monitor.join(timeout=2.0)
     store.jobs.clear_proc(job_id)
     cur = store.jobs.get(job_id) or {}
     if cur.get("status") == "cancelled":
         return
     if timed_out["v"]:
         msg = f"AI 校正超时（{int(timeout)} 秒）"
-        _log_line(log_path, latest, f"[agent] {msg}")
-        store.jobs.update(job_id, status="failed", finished=time.time(), error=msg, log_tail=lines[-40:])
+        _record(f"[agent] {msg}")
+        store.jobs.update(job_id, status="failed", finished=time.time(), error=msg, log_tail=_tail())
         return
     report_path = pdir / "analysis" / "agent_report.json"
     has_report = report_path.is_file()
     if code == 0:
         msg = "AI 校正完成" + ("（已提交报告）" if has_report else "（未提交结构化报告）")
-        _log_line(log_path, latest, f"[agent] {msg}")
+        _record(f"[agent] {msg}")
         store.jobs.update(job_id, status="done", finished=time.time(), progress=1.0, error=None,
-                          log_tail=lines[-40:], has_report=has_report,
+                          log_tail=_tail(), has_report=has_report,
                           report_path="analysis/agent_report.json" if has_report else None)
     else:
-        err = next((x for x in reversed(lines) if "Error" in x or "Traceback" in x), "")
-        if not err and lines:
-            err = lines[-1]
-        _log_line(log_path, latest, f"[agent] exit {code}: {err}")
+        with lines_lock:
+            snapshot_lines = list(lines)
+        err = next((x for x in reversed(snapshot_lines) if "Error" in x or "Traceback" in x), "")
+        if not err and snapshot_lines:
+            err = snapshot_lines[-1]
+        _record(f"[agent] exit {code}: {err}")
         store.jobs.update(job_id, status="failed", finished=time.time(),
-                          error=f"AI 校正退出码 {code}: {err}"[:500], log_tail=lines[-40:])
+                          error=f"AI 校正退出码 {code}: {err}"[:500], log_tail=_tail())

@@ -410,7 +410,7 @@ def run(opts: Options) -> TranscribeResult:
     warnings += tempo.warnings
     drum_stem = st.by_role("drums")
     fine_meta = None
-    if opts.do_drums and tempo.hits and drum_stem is not None and drum_stem.ok and drum_stem.wav:
+    if opts.do_drums and drum_stem is not None and drum_stem.ok and drum_stem.wav:
         try:
             from . import drums_fine
 
@@ -420,8 +420,13 @@ def run(opts: Options) -> TranscribeResult:
                 Transcription(audio=str(drum_stem.wav), hits=tempo.hits, beats=tempo.beats,
                               downbeats=tempo.downbeats).save(out / "analysis" / "drums_raw.json")
                 print(f"      drum fine labels ({fine_meta['method']}): {fine_meta['counts']}")
+                _om = fine_meta.get("onset_model") or {}
                 _ref = fine_meta.get("substem_refine") or {}
-                if _ref.get("skipped") is None and not _ref.get("error"):
+                if _om:
+                    print(f"      onset model: {_om.get('candidates', 0)} candidate onsets -> "
+                          f"{_om.get('kept', 0)} hits ({_om.get('dropped_empty', 0)} empty dropped, "
+                          f"{_om.get('ghost_gate_drops', 0)} ghost-gated)")
+                elif _ref.get("skipped") is None and not _ref.get("error"):
                     print(f"      substem snare/tom refine: +{_ref.get('snare_added', 0)} snare "
                           f"(adtf {_ref.get('snare_added_adtf', 0)} + spectral {_ref.get('snare_added_spectral', 0)}), "
                           f"{_ref.get('tom_to_snare', 0)} tom->snare, "

@@ -19,7 +19,8 @@ drumscribe 把自动扒谱、DAWproject 播放、轨道/音符编辑、复核、
 | `src/drumscribe/workbench/agent_tools.py` | `AgentToolsMixin`：批量音符 ops、`diagnose`、`score_edit`、`rerun_stage`、`agent_brief`、`finish_agent_session`。 |
 | `src/drumscribe/workbench/restage.py` | 选择性阶段重跑（`drums_fine/drums/bass/vocals/chords/active/sections/key`），参数校验、dry-run 与 sidecar 输出。 |
 | `src/drumscribe/workbench/prompts/agent_review.md` | AI 校正 Agent 的定制提示词（工作流、证据原则、预算与报告格式）。 |
-| `src/drumscribe/transcribe/{coords,evidence,diagnose}.py` | 项目拍 ↔ 歌曲拍/秒换算、公开反事实评分 API 与特征缓存、全曲诊断（active 审计/模式组/覆盖漏音）。 |
+| `src/drumscribe/transcribe/{coords,evidence,diagnose}.py` | 项目拍 ↔ 歌曲拍/秒换算、公开反事实评分 API 与特征缓存、全曲诊断（active 审计/模式组/覆盖漏音）。鼓评分在有 `drumsep/` 子分轨时优先使用 `ModelDrumEvidence`（新多标签起音模型的类概率 + 同款起音门控），模型缺失时回退 `SubstemDrumEvidence`（kick/snare/toms/hh/ride/crash 独立证据与 hi-hat 开闭衰减），给出缺失起音候选鼓件/GM 音高排序与模式组 hybrid 推荐。 |
+| `src/drumscribe/transcribe/{drum_features,drum_models,drums_fine}.py` | 鼓轨多标签起音模型（v6）：563 维音频特征（DrumSep 子轨公共尺度校准、族内/全声部占比、存在性门控、逐子轨/全鼓轨谱形状与音色（起音/主体/尾部）、全鼓轨频带、衰减/高频）+ 5 维 ADTOF 激活；ExtraTrees 12 类分类（700 棵/`max_features=0.7`/`log_loss`）、可演奏约束、空组起音门控（推理候选 gate 0.20；训练/reference 候选 scale 0.30）、crash/hh_open 强起音补偿、概率上下文消歧（crash→ride、tom_mid→tom_low、snare→snare_ghost）、同类 40 ms NMS 去重、kick/snare 无同名子轨特征掩码；`label_fine` 优先新模型并回退旧细分路径。训练脚本 `scripts/train_drum_onset_model.py` 支持 `--criterion/--trees/--max-features/--threshold-domain` 及可选增强/全混音缓存行实验（v6 最终模型为 raw-only 训练 + combined 阈值校准；2026-12-20 起仅 `ride` 类替换为 MDB raw + 8 首 Enchor fan chart 行增广的适配器，其余类/阈值不变，见 `docs/drum-transcription.md` §4.10），评测与边界见 `docs/drum-transcription.md`。 |
 | `src/drumscribe/ui/workbench_server.py` | FastAPI 应用：REST 接口、Pydantic 模型/OpenAPI、只读中间件、上传/导入限额、静态工作台托管。 |
 | `src/drumscribe/ui/desktop.py` | 桌面壳（pywebview / WebView2）：后台线程启动同一 FastAPI 服务并打开原生窗口；已运行服务时附着连接；关闭时确认运行中任务并停服；`--debug` 打开 DevTools。 |
 | `src/drumscribe/ui/static/workbench/{index.html,workbench.css,workbench.js}` | 无构建步骤的原生 ES module 前端：项目浏览器、走带条、编排时间轴、钢琴卷帘/力度轨、检查器、复核、交付、分析、任务抽屉、新建扒谱/重命名/API 对话框。 |
@@ -301,7 +302,7 @@ AI 校正 Agent：`options.agent=true`（新建界面默认勾选）会在扒谱
   （guide/import/analysis/artifacts/inline/review/编辑/render/上传校验/malformed XML 400/只读 403）。
 - `tests/test_audio_metrics.py`：音频体检字段（peak/RMS/crest、stereo、频段、分段）、静音/削波、范围校验与 WAV 切片。
 - `tests/test_workbench_mcp.py`：MCP 握手、`tools/list`、工具参数到 `WorkbenchClient` 的映射、参数校验/错误、`audition_audio` 预览文件与 stdio 循环。
-- `tests/test_agent_tools.py`：坐标换算、反事实评分（bass/drums/chords）、诊断（active 审计/模式组/覆盖漏音/未转谱分轨）、阶段目录与参数校验。
+- `tests/test_agent_tools.py`：坐标换算、反事实评分（bass/drums/chords）、子分轨鼓件区分与 hi-hat 开闭/标签修正、模式组 hybrid 推荐、诊断（active 审计/模式组/覆盖漏音/未转谱分轨）、阶段目录与参数校验。
 - `tests/test_workbench.py` 的 `AgentWorkbenchTest`：批量音符 ops、score/diagnose/stages/brief/report API、agent 假 CLI 任务、备份恢复、token 写保护与自动触发。
 - `tests/test_workbench.py` 其余：解析器、存储、编辑/渲染、选项与 CLI 映射、任务队列、REST API 等原有覆盖。
 - `tests/frontend/workbench.test.cjs`：hold/linear tempo 积分与反算、多拍号变化下的小节/拍计算、复核过滤、
@@ -322,6 +323,8 @@ AI 校正 Agent：`options.agent=true`（新建界面默认勾选）会在扒谱
   管线分部序列变更时需同步维护并由测试覆盖。
 - AI 校正 Agent 只拿到数值证据与分轨指标（`audition_audio` 返回 WAV 路径，仅支持音频输入的模型能真正“听”）。
   未配置 `agent.local.json` / `DRUMSCRIBE_AGENT_CMD` 时 agent job 会失败并在日志/错误字段说明原因。
+- 鼓的子分轨评分依赖项目内 `drumsep/`（kick/snare/toms/hh/ride/crash）；没有子分轨时回退四频段 `DrumEvidence`。
+  同一子分轨内的细节（snare vs snare_ghost vs cross_stick、ride vs ride_bell）仍视为等价；hi-hat 开/闭用子分轨衰减特征区分。
 - 鼓谱重建依赖鼓量化器 bars，当前跳过；`serum`/`audit`/`report` 不在 render 重建范围。
 - DAWproject 1.0 无 pitch bend 字段；滑音通过 MIDI 文件中的 RPN/pitchwheel、预览音频与 MusicXML glissando 表达，工程内为 legato 双音。
   工作台 `render` 会从 `analysis/bass.json`（含新扒谱写入的项目坐标 `shift` 与 `slides.details`）回挂滑音：无关编辑后保留，

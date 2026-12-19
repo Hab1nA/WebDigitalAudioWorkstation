@@ -293,8 +293,9 @@ TOOLS = {
     ),
     "diagnose": (
         "Full diagnosis: active-edit audit (applied/reverted/changed + possible-over-edit), repeated-rhythm bar "
-        "pattern groups with majority template and audio-evidence comparison, coverage gaps/missing onsets/"
-        "unmatched detector events, review/audit summary, untranscribed stems.",
+        "pattern groups with majority template and audio-evidence comparison (drums: note_changes/hybrid_notes/"
+        "recommended_notes from substem evidence), coverage gaps/missing onsets (drums: ranked attribute with "
+        "likely_key/likely_pitch), review/audit summary, untranscribed stems.",
         _obj({"project_id": _TEXT, "part": {"type": "string", "enum": ["", "drums", "bass", "vocal", "chords"]},
               "bar_start": {"type": "integer", "minimum": 1}, "bar_end": {"type": "integer", "minimum": 1}},
              ("project_id",)), _tool_diagnose,
@@ -314,8 +315,10 @@ TOOLS = {
     ),
     "score_edit": (
         "Counterfactually score current vs candidate notes on a bass/vocal/drum track using audio evidence "
-        "(lower cost is better; delta<0 means the candidate improves audio fit). Pass ops (same syntax as "
-        "apply_note_edits) or full candidate_notes; optional bar_start/bar_end limit scoring.",
+        "(lower cost is better; delta_with_edit_penalty<0 means the candidate improves audio fit). Drums use "
+        "DrumSep substem evidence (kit-piece labels, hi-hat open/closed decay) with penalty_detail separating "
+        "supported (low penalty) from speculative changes. Pass ops (same syntax as apply_note_edits) or full "
+        "candidate_notes; optional bar_start/bar_end limit scoring.",
         _obj({"project_id": _TEXT, "track_id": _TEXT,
               "ops": {"type": "array", "minItems": 1, "items": {"type": "object"}},
               "candidate_notes": {"type": "array", "items": {"type": "object"}},

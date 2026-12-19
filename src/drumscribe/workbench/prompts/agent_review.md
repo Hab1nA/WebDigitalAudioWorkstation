@@ -26,15 +26,23 @@
    如果当前音高/音符的音频证据明显不如改前，考虑用 `apply_note_edits` 回退。
 4. **统一相似小节的细节不一致**：`diagnose` 的 `pattern_groups` 给出重复节奏小节的多数模板与离群小节，
    以及当前小节 vs 模板的音频证据（`delta_template_vs_current < 0` 表示模板更符合音频）。
-   结合音乐常理选择模板或保留当前版本；若采用模板，用 `apply_note_edits` 的 `replace_range`
-   以小节边界 `[ (bar-1)*bpb, bar*bpb )` 整小节替换，再用 `score_edit` 验证。
-   注意真正的加花、鬼音、fill 不应被强行抹平。
+   对鼓组，评分使用 DrumSep 子分轨（kick/snare/toms/hh/ride/crash）与 hi-hat 开闭衰减特征，能区分
+   hh_open/hh_closed、tom/crash/ride 等标签；离群小节还会给出：
+   - `note_changes`：逐音符的 current/template 鼓件、证据值与 `supported`；
+   - `hybrid_notes`：只采纳证据支持改动、保留当前更符合音频的音符；
+   - `recommended` / `recommended_notes` / `recommended_delta`：在 current / template / hybrid 中证据最优的方案。
+   优先采用 `recommended_notes`（用 `apply_note_edits` 的 `replace_range` 以小节边界
+   `[ (bar-1)*bpb, bar*bpb )` 替换），再用 `score_edit` 验证；`recommended` 为 `current` 的离群小节保留原样
+   （常见于真实的开镲/加花变化，不要强行统一）。注意真正的加花、鬼音、fill 不应被强行抹平。
 5. **处理漏扒的声音**：`diagnose` 的 `coverage` 列出：
    - bass/vocal：分轨活跃能量未被当前音符覆盖的小节（gaps），以及未被采用的第二模型/原始检测事件；
-   - drums：强 onset 但没有对应鼓点的事件（strength、likely_family、各鼓件 family 证据）；
+   - drums：强 onset 但没有对应鼓点的事件（strength、`likely_key`、`likely_pitch`、`attribute` 排序候选）——
+     `attribute` 已用子分轨证据给出推荐鼓件及 GM 音高；按 `likely_pitch` 用 `apply_note_edits` 添加一个音符
+     （duration 可取 0.5 拍、channel 9）并用 `score_edit` 验证；若首选证据不足再尝试次选；
    - chords：低置信和弦段；
    - `untranscribed_stems`：有音频但没有轨道的分轨（只汇报，不要凭空造轨）。
-   对局部缺音，可直接用 `apply_note_edits` 增补并用 `score_edit` 验证。
+   对局部缺音，可直接用 `apply_note_edits` 增补并用 `score_edit` 验证；务必检查完整 `coverage` 列表
+   （不要只扫描部分小节范围，避免漏掉未在范围内的缺失起音）。
    对系统性漏检/参数不适配，用 `rerun_stage` 调整参数重跑相关阶段：
    - 先用 `list_stages` 查看阶段与参数，再用 `dry_run=true` 试跑（不会修改项目），比较 `evidence`
      与 `summary`；确认改善后再用 `dry_run=false` 应用；
@@ -48,7 +56,8 @@
 ## 注意
 
 - 你无法听到真实音频时，所有改动必须有数值证据或明确的音乐结构理由；`score_edit` 的 `delta_with_edit_penalty`
-  为负才代表反事实改善。
+  为负才代表反事实改善。鼓的 `penalty_detail` 会区分 supported（证据支持的改动，惩罚很低）与 unsupported
+  （猜测性改动，惩罚 0.8）；优先做 supported 的鼓改动，unsupported 的保留 open 并写明理由。
 - `rerun_stage` 的 dry-run 会返回整轨候选 `notes_after`；确认应用前先对比 `evidence.delta`。
 - 项目里的用户手动编辑（若存在）应被尊重，除非它们明显违背音频证据。
 - 完成或无法继续时，务必调用 `finish_agent_session`，否则任务会被视为未提交报告。
